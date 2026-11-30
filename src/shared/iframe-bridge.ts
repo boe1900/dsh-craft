@@ -3,7 +3,7 @@
  * srcDoc pages. Provides:
  * - DOM hover/click inspection with [data-art-id] / [data-testid] / CSS path + React Fiber hint
  * - Form control state capture & restoration by element id
- * - Declarative tweaks synchronization (--tweak-* CSS vars + window.__ARTIDECK_TWEAKS__)
+ * - Declarative tweaks synchronization (--tweak-* CSS vars + window.__CRAFT_TWEAKS__)
  * - Uncaught runtime error / unhandled rejection reporting
  * - Content size & overflow measurement
  */
@@ -18,25 +18,25 @@ export function buildIframeBridgeSource(options: {
     JSON.stringify(val ?? {}).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 
   const tokensTag = options.sharedTokensCss
-    ? `<style id="artideck-shared-tokens">${options.sharedTokensCss.replace(/<\/style/gi, '<\\/style')}</style>`
+    ? `<style id="craft-shared-tokens">${options.sharedTokensCss.replace(/<\/style/gi, '<\\/style')}</style>`
     : '';
 
   return `${tokensTag}
 <script>
 (function () {
-  if (window.__ARTIDECK_BRIDGE_INSTALLED__) return;
-  window.__ARTIDECK_BRIDGE_INSTALLED__ = true;
+  if (window.__CRAFT_BRIDGE_INSTALLED__) return;
+  window.__CRAFT_BRIDGE_INSTALLED__ = true;
 
   var VARIANT_ID = ${safeJson(options.variantId ?? 'main')};
-  window.__ARTIDECK_PROPS__ = ${safeJson(options.props ?? {})};
-  window.__ARTIDECK_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
+  window.__CRAFT_PROPS__ = ${safeJson(options.props ?? {})};
+  window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
 
   var inspectMode = false;
   var hoverBox = null;
 
   function applyTweaks(tweaks) {
     if (!tweaks || typeof tweaks !== 'object') return;
-    window.__ARTIDECK_TWEAKS__ = tweaks;
+    window.__CRAFT_TWEAKS__ = tweaks;
     var root = document.documentElement;
     for (var key in tweaks) {
       if (!Object.prototype.hasOwnProperty.call(tweaks, key)) continue;
@@ -45,7 +45,7 @@ export function buildIframeBridgeSource(options: {
       root.setAttribute('data-tweak-' + key, String(val));
     }
     try {
-      document.dispatchEvent(new CustomEvent('artideck-tweaks', { detail: tweaks }));
+      document.dispatchEvent(new CustomEvent('craft-tweaks', { detail: tweaks }));
     } catch (_) {}
   }
 
@@ -136,7 +136,7 @@ export function buildIframeBridgeSource(options: {
 
   function post(type, payload) {
     try {
-      window.parent.postMessage({ source: 'dsh-artideck-iframe', variantId: VARIANT_ID, type: type, payload: payload }, '*');
+      window.parent.postMessage({ source: 'dsh-craft-iframe', variantId: VARIANT_ID, type: type, payload: payload }, '*');
     } catch (_) {}
   }
 
@@ -186,7 +186,7 @@ export function buildIframeBridgeSource(options: {
 
   window.addEventListener('message', function (e) {
     var msg = e.data;
-    if (!msg || msg.target !== 'dsh-artideck-iframe') return;
+    if (!msg || msg.target !== 'dsh-craft-iframe') return;
     if (msg.type === 'SET_INSPECT_MODE') {
       inspectMode = Boolean(msg.enabled);
       if (!inspectMode && hoverBox) hoverBox.style.display = 'none';
@@ -211,7 +211,7 @@ export function buildIframeBridgeSource(options: {
   });
 
   function init() {
-    applyTweaks(window.__ARTIDECK_TWEAKS__);
+    applyTweaks(window.__CRAFT_TWEAKS__);
     restoreControlState(${safeJson(options.initialControlState ?? {})});
     var clipped = document.documentElement.scrollWidth > window.innerWidth + 2 ||
                   document.documentElement.scrollHeight > window.innerHeight + 2;
@@ -231,7 +231,7 @@ export function buildIframeBridgeSource(options: {
 </script>`;
 }
 
-/** Inject the Artideck bridge snippet cleanly into an arbitrary HTML document. */
+/** Inject the Craft bridge snippet cleanly into an arbitrary HTML document. */
 export function injectIframeBridge(
   html: string,
   options: Parameters<typeof buildIframeBridgeSource>[0],

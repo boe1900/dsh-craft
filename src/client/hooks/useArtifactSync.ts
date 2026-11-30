@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ARTIDECK_RPC_CHANNEL,
-  type ArtideckRpcResult,
+  CRAFT_RPC_CHANNEL,
+  type CraftRpcResult,
   type ReportRuntimeDiagnosticsRequest,
   type SubmitFeedbackRequest,
   type UserEditOperation,
@@ -16,7 +16,7 @@ export interface RpcCaller {
   }>;
 }
 
-export interface ArtideckClientApi {
+export interface CraftClientApi {
   readonly sessionId: string;
   getArtifact(artifactId: string): Promise<Artifact>;
   listArtifacts(): Promise<Artifact[]>;
@@ -49,15 +49,15 @@ export class ClientConflictError extends Error {
   }
 }
 
-export function createArtideckClient(rpc: RpcCaller, sessionId: string): ArtideckClientApi {
+export function createCraftClient(rpc: RpcCaller, sessionId: string): CraftClientApi {
   async function invoke<T>(endpoint: string, payload: Record<string, unknown>): Promise<T> {
-    const outer = await rpc.call(ARTIDECK_RPC_CHANNEL, endpoint, { ...payload, sessionId });
+    const outer = await rpc.call(CRAFT_RPC_CHANNEL, endpoint, { ...payload, sessionId });
     if (!outer.ok) {
       throw new Error(outer.error?.message ?? 'RPC call failed');
     }
-    const inner = outer.value as ArtideckRpcResult<T> | undefined;
+    const inner = outer.value as CraftRpcResult<T> | undefined;
     if (!inner || typeof inner !== 'object' || !('status' in inner)) {
-      throw new Error('Invalid Artideck RPC envelope');
+      throw new Error('Invalid Craft RPC envelope');
     }
     if (inner.status === 'error') {
       if (inner.error.code === 'CONFLICT' && inner.error.latestArtifact) {
@@ -107,7 +107,7 @@ export function createArtideckClient(rpc: RpcCaller, sessionId: string): Artidec
 }
 
 export function useArtifactSync(
-  client: ArtideckClientApi | null,
+  client: CraftClientApi | null,
   artifactId: string | null,
   pollIntervalMs = 2000,
 ) {

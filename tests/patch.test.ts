@@ -8,7 +8,7 @@ let tmpDir: string;
 let store: ArtifactStore;
 
 beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-artideck-patch-'));
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-patch-'));
   store = new ArtifactStore(tmpDir);
 });
 
@@ -146,7 +146,7 @@ describe('Incremental patching, human-edit protection, and comment preservation'
       title: '调参保留',
       payload: {
         kind: 'html',
-        html: '<script type="application/json" data-artideck-tweaks>{"version":1,"controls":{"radius":{"type":"range","min":0,"max":24,"default":8}}}</script><input id="speed" type="range"/>',
+        html: '<script type="application/json" data-craft-tweaks>{"version":1,"controls":{"radius":{"type":"range","min":0,"max":24,"default":8}}}</script><input id="speed" type="range"/>',
         controlState: {},
         tweakValues: {},
       },
@@ -167,7 +167,7 @@ describe('Incremental patching, human-edit protection, and comment preservation'
 
     const updated = await store.updateHtml({
       artifactId: artifact.id,
-      html: '<script type="application/json" data-artideck-tweaks>{"version":1,"controls":{"radius":{"type":"range","min":0,"max":24,"default":8},"gap":{"type":"number","default":12}}}</script><input id="speed" type="range"/>',
+      html: '<script type="application/json" data-craft-tweaks>{"version":1,"controls":{"radius":{"type":"range","min":0,"max":24,"default":8},"gap":{"type":"number","default":12}}}</script><input id="speed" type="range"/>',
     });
 
     if (updated.artifact.payload.kind !== 'html') throw new Error('Expected html');

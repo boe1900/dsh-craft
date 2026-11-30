@@ -40,7 +40,7 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
 
   useEffect(() => {
     iframeRef.current?.contentWindow?.postMessage(
-      { target: 'dsh-artideck-iframe', type: 'SET_INSPECT_MODE', enabled: pinMode },
+      { target: 'dsh-craft-iframe', type: 'SET_INSPECT_MODE', enabled: pinMode },
       '*',
     );
   }, [pinMode]);
@@ -48,7 +48,7 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
   useEffect(() => {
     iframeRef.current?.contentWindow?.postMessage(
       {
-        target: 'dsh-artideck-iframe',
+        target: 'dsh-craft-iframe',
         type: 'APPLY_TWEAKS',
         tweakValues: payload.tweakValues,
       },
@@ -64,7 +64,7 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
         type?: string;
         payload?: Record<string, unknown>;
       };
-      if (!msg || msg.source !== 'dsh-artideck-iframe' || msg.variantId !== 'html-bench') return;
+      if (!msg || msg.source !== 'dsh-craft-iframe' || msg.variantId !== 'html-bench') return;
 
       if (msg.type === 'STATE_CHANGE' && msg.payload?.controlState) {
         const nextState = msg.payload.controlState as Record<string, string | number | boolean>;
@@ -125,7 +125,7 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
         onLoad={() => {
           iframeRef.current?.contentWindow?.postMessage(
             {
-              target: 'dsh-artideck-iframe',
+              target: 'dsh-craft-iframe',
               type: 'RESTORE_STATE',
               controlState: payload.controlState,
             },
@@ -133,7 +133,7 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
           );
           iframeRef.current?.contentWindow?.postMessage(
             {
-              target: 'dsh-artideck-iframe',
+              target: 'dsh-craft-iframe',
               type: 'APPLY_TWEAKS',
               tweakValues: payload.tweakValues,
             },

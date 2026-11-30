@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { ArtideckClientApi } from '../hooks/useArtifactSync.js';
+import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { PresenterView } from './PresenterView.js';
 import { WorkspaceModal } from './WorkspaceModal.js';
 import type { Artifact } from '../../shared/schema.js';
@@ -15,7 +15,7 @@ export interface ArtifactSummaryMeta {
 }
 
 interface ArtifactCardProps {
-  client: ArtideckClientApi | null;
+  client: CraftClientApi | null;
   meta: ArtifactSummaryMeta;
   phase: 'preparing' | 'start' | 'result';
   isError?: boolean;

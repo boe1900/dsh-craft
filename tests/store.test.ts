@@ -8,7 +8,7 @@ let tmpDir: string;
 let store: ArtifactStore;
 
 beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-artideck-store-'));
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-store-'));
   store = new ArtifactStore(tmpDir);
 });
 
@@ -81,7 +81,7 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
       title: '弹簧调参台',
       payload: {
         kind: 'html',
-        html: '<script type="application/json" data-artideck-tweaks>{"version":1,"controls":{"stiffness":{"type":"range","min":50,"max":500,"default":200}}}</script><input id="damp" type="range"/>',
+        html: '<script type="application/json" data-craft-tweaks>{"version":1,"controls":{"stiffness":{"type":"range","min":50,"max":500,"default":200}}}</script><input id="damp" type="range"/>',
         controlState: {},
         tweakValues: {},
       },

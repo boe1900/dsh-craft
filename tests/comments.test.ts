@@ -9,7 +9,7 @@ let tmpDir: string;
 let store: ArtifactStore;
 
 beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-artideck-comments-'));
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-comments-'));
   store = new ArtifactStore(tmpDir);
 });
 
@@ -143,7 +143,7 @@ describe('Comment Unread Guard, Verify Reject lock, and feedback formatting', ()
     ).rejects.toBeInstanceOf(UnreadCommentError);
 
     const notice = buildFeedbackNoticeText(patched.artifact);
-    expect(notice).toContain('[Artideck 反馈]');
+    expect(notice).toContain('[Craft 反馈]');
     expect(notice).toContain('cl_api');
   });
 });

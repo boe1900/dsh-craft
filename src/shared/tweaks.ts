@@ -8,11 +8,11 @@ export const TweakManifestSchema = z.object({
 export type TweakManifest = z.infer<typeof TweakManifestSchema>;
 
 const TWEAK_SCRIPT_REGEX =
-  /<script\b[^>]*\bdata-artideck-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
+  /<script\b[^>]*\bdata-craft-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
 
 /**
  * Extract and validate declarative parameter controls embedded in HTML via
- * `<script type="application/json" data-artideck-tweaks>...</script>`.
+ * `<script type="application/json" data-craft-tweaks>...</script>`.
  */
 export function parseTweaksFromHtml(html: string): {
   controls: Record<string, TweakControlDef>;
@@ -27,7 +27,7 @@ export function parseTweaksFromHtml(html: string): {
   } catch (err) {
     return {
       controls: {},
-      errors: [`Invalid JSON in data-artideck-tweaks: ${err instanceof Error ? err.message : String(err)}`],
+      errors: [`Invalid JSON in data-craft-tweaks: ${err instanceof Error ? err.message : String(err)}`],
     };
   }
 

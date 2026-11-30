@@ -197,7 +197,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel(`dsh-artideck-presenter:${artifactId}`);
+    const ch = new BroadcastChannel(`dsh-craft-presenter:${artifactId}`);
     channelRef.current = ch;
     ch.onmessage = (e) => {
       const msg = e.data as PresenterSyncMessage;

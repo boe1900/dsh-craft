@@ -98,7 +98,7 @@ const ResolveCommentsArgsSchema = z.object({
     .min(1),
 });
 
-export function registerArtideckTools(ctx: Context, resolveStore: StoreResolver): void {
+export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): void {
   const toolsRuntime = (ctx as unknown as {
     tools?: { register(def: unknown): () => void };
   }).tools;
@@ -108,7 +108,7 @@ export function registerArtideckTools(ctx: Context, resolveStore: StoreResolver)
     defineTool({
       name: 'artifact_create',
       description:
-        'Create an interactive Artideck artifact (slides, artboard, html, document, or verify) and render its card in the conversation.',
+        'Create an interactive Craft artifact (slides, artboard, html, document, or verify) and render its card in the conversation.',
       parameters: {
         id: { type: 'string', description: 'Optional lowercase kebab-case slug id' },
         title: { type: 'string', required: true, description: 'Human-readable artifact title' },

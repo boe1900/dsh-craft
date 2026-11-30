@@ -8,7 +8,7 @@ let tmpDir: string;
 let store: ArtifactStore;
 
 beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-artideck-diag-'));
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-diag-'));
   store = new ArtifactStore(tmpDir);
 });
 

@@ -188,7 +188,7 @@ export function runStaticDiagnostics(
         code: 'E_TWEAKS_MANIFEST',
         severity: 'error',
         source: 'static',
-        location: 'data-artideck-tweaks',
+        location: 'data-craft-tweaks',
         message: err,
       });
     }

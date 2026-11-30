@@ -2,12 +2,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@rstest/core';
-import { apply, ARTIDECK_SERVICE, type ArtideckHostService } from '../src/host/index.js';
+import { apply, CRAFT_SERVICE, type CraftHostService } from '../src/host/index.js';
 
 let tmpDir: string;
 
 beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-artideck-host-'));
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-host-'));
 });
 
 afterEach(async () => {
@@ -20,11 +20,11 @@ describe('Host plugin Cordis integration and feedback wake loop', () => {
     const promptSections: string[] = [];
     const followups: unknown[] = [];
     let rpcHandler: ((endpoint: string, payload: unknown) => Promise<unknown>) | null = null;
-    let providedService: ArtideckHostService | undefined;
+    let providedService: CraftHostService | undefined;
 
     const mockCtx = {
-      provide(key: symbol, val: ArtideckHostService) {
-        if (key === ARTIDECK_SERVICE) providedService = val;
+      provide(key: symbol, val: CraftHostService) {
+        if (key === CRAFT_SERVICE) providedService = val;
       },
       effect(fn: () => () => void) {
         fn();
@@ -80,7 +80,7 @@ describe('Host plugin Cordis integration and feedback wake loop', () => {
     await apply(mockCtx as never, { artifactsDir: '.dsh-artifacts' });
 
     expect(providedService).toBeDefined();
-    expect(promptSections).toEqual(['dsh-artideck']);
+    expect(promptSections).toEqual(['dsh-craft']);
     expect([...registeredTools.keys()].sort()).toEqual([
       'artifact_create',
       'artifact_get',

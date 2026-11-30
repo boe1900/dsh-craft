@@ -1,30 +1,30 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
-import { ARTIDECK_RPC_CHANNEL, type ArtideckRpcResult } from '../shared/protocol.js';
+import { CRAFT_RPC_CHANNEL, type CraftRpcResult } from '../shared/protocol.js';
 import type { Artifact } from '../shared/schema.js';
 import { deliverFeedbackWake } from './feedback.js';
-import { registerArtideckPrompt } from './prompt.js';
+import { registerCraftPrompt } from './prompt.js';
 import { ArtifactStore, ConflictError } from './store.js';
-import { registerArtideckTools, type StoreResolver } from './tools.js';
+import { registerCraftTools, type StoreResolver } from './tools.js';
 
-export const name = 'dsh-artideck';
+export const name = 'dsh-craft';
 export const inject = ['connection'];
 
 export const Config = z.object({
   artifactsDir: z.string().default('.dsh-artifacts'),
 });
 
-export const ARTIDECK_SERVICE = Symbol.for('dsh-artideck.service');
+export const CRAFT_SERVICE = Symbol.for('dsh-craft.service');
 
-export interface ArtideckHostService {
+export interface CraftHostService {
   readonly artifactsDir: string;
   getStoreForWorkspace(workspaceRoot: string): ArtifactStore;
   resolveStoreForSession(sessionId?: string, agent?: { id?: string }): Promise<ArtifactStore>;
   onArtifactUpdated(listener: (artifact: Artifact) => void): () => void;
 }
 
-export function createArtideckService(ctx: Context, artifactsDir = '.dsh-artifacts'): ArtideckHostService {
+export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'): CraftHostService {
   const stores = new Map<string, ArtifactStore>();
   const globalListeners = new Set<(artifact: Artifact) => void>();
 
@@ -35,7 +35,7 @@ export function createArtideckService(ctx: Context, artifactsDir = '.dsh-artifac
       store = new ArtifactStore(key, artifactsDir);
       store.onUpdate((artifact) => {
         (ctx as unknown as { emit?(event: string, data: Artifact): void }).emit?.(
-          'artideck/updated',
+          'craft/updated',
           artifact,
         );
         for (const l of globalListeners) l(artifact);
@@ -92,11 +92,11 @@ export function createArtideckService(ctx: Context, artifactsDir = '.dsh-artifac
   };
 }
 
-function makeRpcHandler(ctx: Context, service: ArtideckHostService) {
+function makeRpcHandler(ctx: Context, service: CraftHostService) {
   return async (
     endpoint: string,
     rawPayload: unknown,
-  ): Promise<ArtideckRpcResult<unknown>> => {
+  ): Promise<CraftRpcResult<unknown>> => {
     const payload = (rawPayload ?? {}) as Record<string, unknown>;
     const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : undefined;
 
@@ -177,7 +177,7 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
   webCtx.effect(() =>
     webServer.register({
       kind: 'prefix',
-      path: ARTIDECK_RPC_CHANNEL,
+      path: CRAFT_RPC_CHANNEL,
       handler: async (req, res) => {
         if (req.method !== 'POST') {
           res.setHeader('Allow', 'POST');
@@ -218,8 +218,8 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
         }
 
         const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-        const endpoint = pathname.startsWith(`${ARTIDECK_RPC_CHANNEL}/`)
-          ? pathname.slice(ARTIDECK_RPC_CHANNEL.length + 1)
+        const endpoint = pathname.startsWith(`${CRAFT_RPC_CHANNEL}/`)
+          ? pathname.slice(CRAFT_RPC_CHANNEL.length + 1)
           : '';
         const result = await rpcHandler(endpoint, body.payload);
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -239,9 +239,9 @@ export async function apply(
   ctx: Context,
   config: { artifactsDir?: string } = {},
 ): Promise<void> {
-  const service = createArtideckService(ctx, config.artifactsDir ?? '.dsh-artifacts');
-  (ctx as unknown as { provide(key: symbol, val: ArtideckHostService): void }).provide(
-    ARTIDECK_SERVICE,
+  const service = createCraftService(ctx, config.artifactsDir ?? '.dsh-artifacts');
+  (ctx as unknown as { provide(key: symbol, val: CraftHostService): void }).provide(
+    CRAFT_SERVICE,
     service,
   );
 
@@ -262,7 +262,7 @@ export async function apply(
         };
       }).connection;
       conn?.rpc?.handle?.(
-        ARTIDECK_RPC_CHANNEL,
+        CRAFT_RPC_CHANNEL,
         async (endpoint, payload) => ({ ok: true, value: await rpcHandler(endpoint, payload) }),
         { authority: 'trusted-host' },
       );
@@ -276,11 +276,11 @@ export async function apply(
   const resolver: StoreResolver = (exec) =>
     service.resolveStoreForSession(exec.agent?.id, exec.agent);
   if ((ctx as unknown as { tools?: unknown }).tools) {
-    registerArtideckTools(ctx, resolver);
+    registerCraftTools(ctx, resolver);
   }
   if ((ctx as unknown as { systemPrompt?: unknown }).systemPrompt) {
-    registerArtideckPrompt(ctx);
+    registerCraftPrompt(ctx);
   }
 }
 
-export { registerArtideckPrompt, registerArtideckTools };
+export { registerCraftPrompt, registerCraftTools };

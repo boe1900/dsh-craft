@@ -1,4 +1,4 @@
-const STYLE_TAG_ID = 'dsh-artideck-styles';
+const STYLE_TAG_ID = 'dsh-craft-styles';
 
 const CSS = `
 .adk-card {
@@ -346,12 +346,12 @@ const CSS = `
 }
 `;
 
-export function ensureArtideckStyles(): void {
+export function ensureCraftStyles(): void {
   if (typeof document === 'undefined') return;
   if (document.getElementById(STYLE_TAG_ID)) return;
   const tag = document.createElement('style');
   tag.id = STYLE_TAG_ID;
-  tag.dataset.plugin = 'dsh-artideck';
+  tag.dataset.plugin = 'dsh-craft';
   tag.textContent = CSS;
   document.head.appendChild(tag);
 }

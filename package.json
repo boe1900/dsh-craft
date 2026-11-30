@@ -1,10 +1,10 @@
 {
-  "name": "dsh-artideck",
+  "name": "dsh-craft",
   "version": "0.1.0",
   "description": "Pure TypeScript DeepSeek Harness native plugin for interactive Slides, Artboard, HTML Bench, Document, and Verify artifacts",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/boe1900/dsh-artideck.git"
+    "url": "git+https://github.com/boe1900/dsh-craft.git"
   },
   "type": "module",
   "engines": {
@@ -12,7 +12,7 @@
   },
   "keywords": [
     "dsh-plugin",
-    "artideck",
+    "craft",
     "slides",
     "artboard",
     "artifacts"
@@ -37,14 +37,14 @@
       "default": "./dist/client/index.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./presets/artideck.patch.yml": "./presets/artideck.patch.yml",
+    "./presets/craft.patch.yml": "./presets/craft.patch.yml",
     "./package.json": "./package.json"
   },
   "dsh": {
     "bundle": {
       "patch": [
         "./cordis.patch.yml",
-        "./presets/artideck.patch.yml"
+        "./presets/craft.patch.yml"
       ]
     },
     "client": {
@@ -109,6 +109,6 @@
   "files": [
     "dist",
     "cordis.patch.yml",
-    "presets/artideck.patch.yml"
+    "presets/craft.patch.yml"
   ]
 }

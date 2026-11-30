@@ -125,7 +125,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     setPresenterMode('presenter');
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
-      url.searchParams.set('artideck-audience', artifact.id);
+      url.searchParams.set('craft-audience', artifact.id);
       url.searchParams.set('sessionId', artifact.sessionId);
       window.open(url.toString(), `adk-audience-${artifact.id}`, 'width=1280,height=760');
     }

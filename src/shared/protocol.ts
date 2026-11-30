@@ -5,9 +5,9 @@ import type {
   InspectorTweak,
 } from './schema.js';
 
-export const ARTIDECK_RPC_CHANNEL = '/dsh-artideck';
+export const CRAFT_RPC_CHANNEL = '/dsh-craft';
 
-export const ARTIDECK_TOOLS = [
+export const CRAFT_TOOLS = [
   'artifact_create',
   'artifact_get',
   'artifact_patch_slides',
@@ -17,9 +17,9 @@ export const ARTIDECK_TOOLS = [
   'artifact_resolve_comments',
 ] as const;
 
-export type ArtideckToolName = (typeof ARTIDECK_TOOLS)[number];
+export type CraftToolName = (typeof CRAFT_TOOLS)[number];
 
-export type ArtideckRpcResult<T> =
+export type CraftRpcResult<T> =
   | { status: 'ok'; data: T }
   | { status: 'error'; error: { code: string; message: string; latestArtifact?: Artifact } };
 

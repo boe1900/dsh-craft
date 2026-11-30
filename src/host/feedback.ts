@@ -32,7 +32,7 @@ function formatAnchor(anchor: CommentAnchor): string {
  */
 export function buildFeedbackNoticeText(artifact: Artifact): string {
   const lines: string[] = [
-    `[Artideck 反馈] Artifact: "${artifact.title}" (id: ${artifact.id}, kind: ${artifact.payload.kind}, rev: ${artifact.rev})`,
+    `[Craft 反馈] Artifact: "${artifact.title}" (id: ${artifact.id}, kind: ${artifact.payload.kind}, rev: ${artifact.rev})`,
   ];
 
   const unconsumed = artifact.pendingHumanChanges.filter((c) => c.seq > artifact.agentAckedSeq);

@@ -1,6 +1,6 @@
-# DSH host plugin registration for dsh-artideck.
+# DSH host plugin registration for dsh-craft.
 - insert:
-    - id: dsh-artideck
-      name: 'dsh-artideck'
+    - id: dsh-craft
+      name: 'dsh-craft'
       config:
         artifactsDir: '.dsh-artifacts'

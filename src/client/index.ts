@@ -2,11 +2,11 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { ARTIDECK_TOOLS } from '../shared/protocol.js';
+import { CRAFT_TOOLS } from '../shared/protocol.js';
 import { ArtifactCard, type ArtifactSummaryMeta } from './components/ArtifactCard.js';
 import { PresenterView } from './components/PresenterView.js';
-import { createArtideckClient, type RpcCaller } from './hooks/useArtifactSync.js';
-import { ensureArtideckStyles } from './styles.js';
+import { createCraftClient, type RpcCaller } from './hooks/useArtifactSync.js';
+import { ensureCraftStyles } from './styles.js';
 
 export const inject = ['slots', 'connection'];
 
@@ -54,11 +54,11 @@ function parseMetaFromProps(props: ToolCallViewProps): ArtifactSummaryMeta {
 function mountAudienceMirrorIfRequested(rpc?: RpcCaller): void {
   if (typeof window === 'undefined' || !rpc) return;
   const params = new URLSearchParams(window.location.search);
-  const artifactId = params.get('artideck-audience');
+  const artifactId = params.get('craft-audience');
   const sessionId = params.get('sessionId') ?? 'default';
   if (!artifactId) return;
 
-  const client = createArtideckClient(rpc, sessionId);
+  const client = createCraftClient(rpc, sessionId);
   void client
     .getArtifact(artifactId)
     .then((artifact) => {
@@ -82,7 +82,7 @@ function mountAudienceMirrorIfRequested(rpc?: RpcCaller): void {
 }
 
 export function apply(ctx: Context): void {
-  ensureArtideckStyles();
+  ensureCraftStyles();
 
   const connection = (ctx as unknown as {
     connection?: { rpc?: RpcCaller };
@@ -100,7 +100,7 @@ export function apply(ctx: Context): void {
         },
         component: React.FC<
           ToolCallViewProps & {
-            artideckClient?: ReturnType<typeof createArtideckClient> | null;
+            craftClient?: ReturnType<typeof createCraftClient> | null;
           }
         >,
       ): () => void;
@@ -110,10 +110,10 @@ export function apply(ctx: Context): void {
   if (!slots) return;
 
   const makeInjection = (sessionId: string) => ({
-    artideckClient: connection?.rpc ? createArtideckClient(connection.rpc, sessionId) : null,
+    craftClient: connection?.rpc ? createCraftClient(connection.rpc, sessionId) : null,
   });
 
-  for (const toolName of ARTIDECK_TOOLS) {
+  for (const toolName of CRAFT_TOOLS) {
     slots.inject('tool.call.toolview', () =>
       slots.register(
         {
@@ -125,7 +125,7 @@ export function apply(ctx: Context): void {
           const meta = parseMetaFromProps(props);
           const isError = props.phase === 'result' && Boolean(props.block.isError);
           return React.createElement(ArtifactCard, {
-            client: props.artideckClient ?? null,
+            client: props.craftClient ?? null,
             meta,
             phase: props.phase,
             isError,

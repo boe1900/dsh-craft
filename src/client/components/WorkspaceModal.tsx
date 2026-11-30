@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { Artifact, CommentAnchor } from '../../shared/schema.js';
-import type { ArtideckClientApi } from '../hooks/useArtifactSync.js';
+import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { useArtifactSync } from '../hooks/useArtifactSync.js';
 import { ArtboardView } from './ArtboardView.js';
 import { DocumentView } from './DocumentView.js';
@@ -12,7 +12,7 @@ import { HtmlTweaksPanel, SlideLookPanel } from './TweakPanel.js';
 import { VerifyView } from './VerifyView.js';
 
 interface WorkspaceModalProps {
-  client: ArtideckClientApi;
+  client: CraftClientApi;
   artifactId: string;
   onClose: () => void;
 }

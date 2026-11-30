@@ -40,7 +40,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
   useEffect(() => {
     for (const iframe of iframeRefs.current.values()) {
       iframe.contentWindow?.postMessage(
-        { target: 'dsh-artideck-iframe', type: 'SET_INSPECT_MODE', enabled: pinMode },
+        { target: 'dsh-craft-iframe', type: 'SET_INSPECT_MODE', enabled: pinMode },
         '*',
       );
     }
@@ -54,7 +54,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
         type?: string;
         payload?: Record<string, unknown>;
       };
-      if (!msg || msg.source !== 'dsh-artideck-iframe' || !msg.variantId) return;
+      if (!msg || msg.source !== 'dsh-craft-iframe' || !msg.variantId) return;
 
       if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
         const selector = String(msg.payload.selector ?? 'body');
@@ -113,7 +113,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
     const iframe = iframeRefs.current.get(pickedElement.variantId);
     iframe?.contentWindow?.postMessage(
       {
-        target: 'dsh-artideck-iframe',
+        target: 'dsh-craft-iframe',
         type: 'APPLY_CSS_TWEAK',
         selector: pickedElement.selector,
         property: tweakProp,
@@ -213,7 +213,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
             onClick={() => {
               const iframe = iframeRefs.current.get(pickedElement.variantId);
               iframe?.contentWindow?.postMessage(
-                { target: 'dsh-artideck-iframe', type: 'REMOVE_ELEMENT', selector: pickedElement.selector },
+                { target: 'dsh-craft-iframe', type: 'REMOVE_ELEMENT', selector: pickedElement.selector },
                 '*',
               );
               void onCommitEdit({

@@ -1,8 +1,8 @@
-# `dsh-artideck` 详细设计文档（Pure TypeScript · DeepSeek Harness 原生插件）
+# `dsh-craft` 详细设计文档（Pure TypeScript · DeepSeek Harness 原生插件）
 
-本文档面向 AI 编程助手与开发者，定义了基于 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 的交互式 Artifact 插件 `dsh-artideck` 的完整架构、数据契约、宿主插件接口、协同防冲突协议、前端渲染规范与实施步骤。
+本文档面向 AI 编程助手与开发者，定义了基于 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 的交互式 Artifact 插件 `dsh-craft` 的完整架构、数据契约、宿主插件接口、协同防冲突协议、前端渲染规范与实施步骤。
 
-> 本文档在初版基础上，结合对原版 [Innei/artideck](https://github.com/Innei/artideck) 核心运行时（`adeck-daemon`、`document-engine`、`dist/viewer`、`dist/runtime` 及 `.dsh` 接入层）的架构逆向分析，吸收了其**人类编辑防覆盖保护、批注快照回执状态机、静态+浏览器双阶段校验、Slides 受控排版与自由降级/演讲者同步、Artboard `props` 复用与流程连线、HTML 声明式参数面板、Verify 证据锚定校验**等核心设计精髓，并将其全部重构为 **100% Pure TypeScript + DSH Cordis 原生内嵌架构**。
+> 本文档在初版基础上，结合对原版 [Innei/craft](https://github.com/Innei/artideck) 核心运行时（`adeck-daemon`、`document-engine`、`dist/viewer`、`dist/runtime` 及 `.dsh` 接入层）的架构逆向分析，吸收了其**人类编辑防覆盖保护、批注快照回执状态机、静态+浏览器双阶段校验、Slides 受控排版与自由降级/演讲者同步、Artboard `props` 复用与流程连线、HTML 声明式参数面板、Verify 证据锚定校验**等核心设计精髓，并将其全部重构为 **100% Pure TypeScript + DSH Cordis 原生内嵌架构**。
 
 ---
 
@@ -12,9 +12,9 @@
 
 让 DeepSeek Harness 中的 Coding Agent 在需要演示文稿（PPT/Slides）、方案对比、UI 调参、设计评审或验收核查时，不再输出大段 Markdown 文字墙，而是通过 DSH 原生工具调用在 Web/Desktop 界面中渲染可交互的 Artifact 卡片与工作区；用户在界面上的选型、直接编辑、样式微调、划句/定点批注与验收结论，通过 DSH 原生会话唤醒机制回传给当前 Agent 并触发下一轮增量修改。
 
-### 1.2 与原版 Artideck 的架构取舍对比
+### 1.2 与原版 Craft 的架构取舍对比
 
-| 维度 | 原版 Artideck 架构 | `dsh-artideck` 原生重构架构 | 设计收益 |
+| 维度 | 原版 Craft 架构 | `dsh-craft` 原生重构架构 | 设计收益 |
 | :--- | :--- | :--- | :--- |
 | **进程模型** | 独立 `adeck` CLI + Rust `adeck-daemon` + Node `document-engine`（Unix Socket 通信）+ `adeck-hook` 监听二进制 | **单进程 Cordis 原生插件**：宿主引擎、工具集与状态存储直接运行在 DSH Cordis `ctx` 内 | 零外部二进制依赖、零跨进程 Socket 握手、无需维护独立 CLI 与 Hook 守护进程 |
 | **协作与防覆盖** | Document 使用 4MB WASM Loro CRDT；Slides 使用字段级人类编辑审计账本与 `W_HUMAN_EDIT_OVERWRITTEN` | **Pure TS 块级版本 + `pendingHumanChanges` 变更账本**：记录人类编辑 Diff 与消费游标，实现零 WASM 的软保护与增量告警 | 保持轻量化 Pure TS 体积，同时彻底解决 Agent 静默覆盖用户手改内容的问题 |
@@ -28,7 +28,7 @@
 * **MVP 核心范围**：一期重点实现 **5 种核心 Artifact**（其中 **Slides** 为核心刚需）：
   1. **Slides（演示文稿 / PPT）**：结构化多页幻灯片生成、受控布局与自由坐标拖拽降级、块级 Look 样式微调面板、分组缩略图 Grid、1280×720 溢出检测、全屏放映与双屏演讲者模式（页码/步序/激光笔/墨迹同步）、`.pptx` 与 PDF 导出。
   2. **Artboard**：多方案并排预览（支持共享 `tokens.css` + `props` 变体复用）、流程连线视图（Flows）、多轮选型提交/撤回生命周期、iframe DOM 节点定位/Inspector 微调与定点 Pin 批注。
-  3. **HTML Bench**：单页交互调参台，支持表单控件按 `id` 持久化与声明式参数面板（`data-artideck-tweaks`），Agent 重写代码时不丢失前端控件与参数状态。
+  3. **HTML Bench**：单页交互调参台，支持表单控件按 `id` 持久化与声明式参数面板（`data-craft-tweaks`），Agent 重写代码时不丢失前端控件与参数状态。
   4. **Document**：基于块级 ID（`blockId`）的协同设计文档，支持局部 Patch、内联结构化提问（`<ask>`）、跨 Artifact 状态引用芯片（`<ref>`）、图表/Mermaid 块与划块批注。
   5. **Verify**：验收对照视图（Approved vs Built）与自动化检查项清单，支持 **Copier 标量证据锚定校验**、未验证缺口声明（`gaps`）及 **Reject 人类锁定原则**。
 * **明确不做**：不做多轨视频剪辑（Storyboard）、不做独立数据脚本沙箱（Report）、不做独立无限画布矢量白板（Whiteboard）、不做跨机器云端发布（Cloud Publish）。
@@ -47,7 +47,7 @@
 ### 2.2 仓库目录结构
 
 ```text
-dsh-artideck/
+dsh-craft/
 ├── package.json                  # 声明 name, dsh.bundle.patch, exports (host & client)
 ├── cordis.patch.yml              # Cordis 插件挂载配置
 ├── tsconfig.json
@@ -55,7 +55,7 @@ dsh-artideck/
 ├── src/
 │   ├── shared/
 │   │   ├── schema.ts             # Zod Schemas：Artifact、5类Payload、CommentPin、HumanChange、Diagnostics
-│   │   ├── tweaks.ts             # HTML/Artboard 声明式参数面板（data-artideck-tweaks）校验与变量映射
+│   │   ├── tweaks.ts             # HTML/Artboard 声明式参数面板（data-craft-tweaks）校验与变量映射
 │   │   ├── protocol.ts           # Host <-> Client RPC 接口与 Cordis 事件类型定义
 │   │   └── iframe-bridge.ts      # 注入到 Artboard/HTML Bench iframe 内的轻量化通信脚本源码
 │   ├── host/
@@ -96,7 +96,7 @@ dsh-artideck/
 
 ```json
 {
-  "name": "dsh-artideck",
+  "name": "dsh-craft",
   "version": "0.1.0",
   "type": "module",
   "dsh": {
@@ -337,7 +337,7 @@ export const ArtboardVariantSchema = z.object({
   h: z.number().int().min(120).max(2560).default(400),
   x: z.number().optional(),                       // 可选画布坐标（缺省由前端自动网格排布）
   y: z.number().optional(),
-  // 完整自包含 HTML；或共享模板 HTML + 差异化 props（注入为 window.__ARTIDECK_PROPS__）
+  // 完整自包含 HTML；或共享模板 HTML + 差异化 props（注入为 window.__CRAFT_PROPS__）
   html: z.string(),
   props: z.record(z.string(), z.unknown()).optional(),
 });
@@ -556,7 +556,7 @@ export const ArtifactSchema = z.object({
 2. **乐观锁（`rev`）**：
    * 前端提交用户修改时必须携带当前持有的 `expectedRev`。
    * 若磁盘上的 `rev !== expectedRev`，宿主返回 `CONFLICT` 错误并推送最新状态，避免覆盖 Agent 刚写入的更新。
-3. **进程内事件广播**：由于宿主与 Web Server 共享同一个 Cordis 上下文，所有写入成功后直接通过 Cordis 事件（如 `ctx.emit('artideck/updated', artifact)`）通知已连接的 Web 前端，**不需要使用 `chokidar` 监听文件变化**。
+3. **进程内事件广播**：由于宿主与 Web Server 共享同一个 Cordis 上下文，所有写入成功后直接通过 Cordis 事件（如 `ctx.emit('craft/updated', artifact)`）通知已连接的 Web 前端，**不需要使用 `chokidar` 监听文件变化**。
 
 ### 4.3 人类编辑防覆盖保护（`W_HUMAN_EDIT_OVERWRITTEN`）
 
@@ -577,7 +577,7 @@ export const ArtifactSchema = z.object({
   * Document `<ref>` 跨 Artifact 引用有效性检查（目标或子 ID 缺失生成 `W_BROKEN_REF`）；
   * **Verify 标量锚定检查**：若 `judge === 'agent'` 的 Claim 声明了 `copiedScalars`，宿主检查每个标量字符串是否真实存在于 `rawOutput` 子串中，若不存在或缺少 `rawOutput`/`from`，强制将 `status` 降级为 `'unverified'` 并生成 `E_VERIFY_UNANCHORED` 告警。
 * **浏览器运行时校验（前端渲染后 RPC 上报）**：
-  * **Slides 1280×720 溢出检测**：前端在 `SlidesView` 渲染基准画布后，通过 `scrollHeight > clientHeight` / `scrollWidth > clientWidth` 测量每个非隐藏页是否溢出，并通过 RPC `artideck.reportRuntimeDiagnostics({ artifactId, rev, issues })` 回传 `W_SLIDE_OVERFLOW`。
+  * **Slides 1280×720 溢出检测**：前端在 `SlidesView` 渲染基准画布后，通过 `scrollHeight > clientHeight` / `scrollWidth > clientWidth` 测量每个非隐藏页是否溢出，并通过 RPC `craft.reportRuntimeDiagnostics({ artifactId, rev, issues })` 回传 `W_SLIDE_OVERFLOW`。
   * **iframe 异常与裁剪检测**：`iframe-bridge.ts` 捕获 `window.onerror`、`unhandledrejection` 与容器溢出（`W_BOARD_CLIPPED`），实时回报宿主。
   * **Pending 语义**：只要 `diagnostics.browserCheckedRev < artifact.rev`，UI 与 `artifact_get` 均展示 `browserPending: true`（提示“改动尚未经浏览器画面核验”）。
 
@@ -607,18 +607,18 @@ export const ArtifactSchema = z.object({
 ### 5.2 Chat 内嵌节点（`SessionEventMap` + `ConversationNodeDefinition`）
 
 * 当 `artifact_create` 执行成功时，宿主向当前会话追加一条自定义会话事件（或写入结构化 Tool Result），使 DSH Chat 历史记录中持久保留该 Artifact 卡片的引用（`artifactId`、`title`、`kind`）。
-* 即使刷新浏览器或重启 DSH，前端也能通过 `ConversationNodeDefinition` 渲染出对应的 Artifact 入口卡片，并实时订阅 `artideck/updated` 刷新卡片上的状态徽章（未解决批注数、人类未提交草稿、溢出/错误诊断角标）。
+* 即使刷新浏览器或重启 DSH，前端也能通过 `ConversationNodeDefinition` 渲染出对应的 Artifact 入口卡片，并实时订阅 `craft/updated` 刷新卡片上的状态徽章（未解决批注数、人类未提交草稿、溢出/错误诊断角标）。
 
 ### 5.3 反馈回传与双态唤醒闭环（`src/host/feedback.ts`）
 
 参考原版 `.dsh/index.mjs` 对 DSH 会话控制器的真实调用方式，当用户在前端工作区点击 **“提交反馈给 Agent (Submit Feedback)”** 时：
 
-1. 前端通过 RPC 调用宿主接口 `artideck.submitFeedback({ artifactId, expectedRev, action, selectedVariantId?, groupDecisions?, askAnswers?, claimVerdicts?, newComments })`。
+1. 前端通过 RPC 调用宿主接口 `craft.submitFeedback({ artifactId, expectedRev, action, selectedVariantId?, groupDecisions?, askAnswers?, claimVerdicts?, newComments })`。
 2. 宿主执行原子校验与落盘（`rev + 1`），若是 Artboard 选型则将 `roundStatus` 置为 `'submitted'`（支持用户随后点 Withdraw 撤回）。
-3. 宿主构造结构化、紧凑且带明确操作指引的 `user` 角色消息（`source: { kind: 'plugin:dsh-artideck', form: 'notice', summary }`），例如：
+3. 宿主构造结构化、紧凑且带明确操作指引的 `user` 角色消息（`source: { kind: 'plugin:dsh-craft', form: 'notice', summary }`），例如：
 
 ```text
-[Artideck 反馈] Artifact: "Q4 架构演进汇报" (id: art_01J..., kind: slides, rev: 4)
+[Craft 反馈] Artifact: "Q4 架构演进汇报" (id: art_01J..., kind: slides, rev: 4)
 - 人类未消费编辑 (1项):
   * slide sl_02 / block sb_01 (title): "Q4 架构规划" -> "Q4 架构演进与降本实践"
 - 浏览器运行时诊断:
@@ -665,7 +665,7 @@ export const ArtifactSchema = z.object({
    * 点击画布上任意块（或框选多块 `blockIds`）挂载 `kind: 'slide_block'` Pin 气泡。
 5. **全屏放映与双屏演讲者模式（`PresenterView.tsx`）**：
    * **全屏放映**：Fullscreen API 隐藏编辑 UI，自动过滤 `hidden: true` 页，支持 `←` / `→` / `Space` / `Esc` 翻页与步进。
-   * **双屏演讲者模式**：通过 `window.open` 打开独立子窗口，两者通过 `BroadcastChannel('dsh-artideck-presenter:' + artifactId)` 实时双向同步：
+   * **双屏演讲者模式**：通过 `window.open` 打开独立子窗口，两者通过 `BroadcastChannel('dsh-craft-presenter:' + artifactId)` 实时双向同步：
      * **页码与动画步序（`slideIndex` + `stepIndex`）**；
      * **激光笔坐标（`laser: { x, y } | null`）**；
      * **实时手绘批注墨迹（`ink` 矢量笔画增删与 `reset`）**。
@@ -680,7 +680,7 @@ export const ArtifactSchema = z.object({
   * 支持无限画布缩放/平移（网格背景 + 卡片编组边框），每个分组标明 `choose`（选型模式，单选 + `Recommended` 徽章）或 `verify`（验收模式，默认 2 列对照布局，展示 `from` 与 `capturedAt`）。
   * 当存在 `edges` 时，画布自动绘制 SVG 贝塞尔连线与 `conditions` 分支菱形节点，清晰呈现多屏交互跳转路径。
 * **共享 Tokens + `props` 注入与设备外壳**：
-  * 渲染每个 Variant 的 `<iframe sandbox="allow-scripts" srcDoc={wrappedHtml} />` 前，宿主/前端自动注入 `<style id="artideck-tokens">{sharedTokensCss}</style>`、`<script>window.__ARTIDECK_PROPS__ = ...</script>` 与 `iframe-bridge.ts`。
+  * 渲染每个 Variant 的 `<iframe sandbox="allow-scripts" srcDoc={wrappedHtml} />` 前，宿主/前端自动注入 `<style id="craft-tokens">{sharedTokensCss}</style>`、`<script>window.__CRAFT_PROPS__ = ...</script>` 与 `iframe-bridge.ts`。
   * 若 `deviceFrame === 'phone'`，外层包裹标准 402×874 移动端仿真壳（含状态栏与 Home Indicator 占位），免去 Agent 手写设备壳的冗余 HTML。
 * **DOM 节点定位与 Inspector 微调**：
   * 注入的 `iframe-bridge.ts` 在批注/检视模式下悬停高亮目标元素，点击时通过 `postMessage` 回传：`selector`（优先 `[data-art-id]` / `[data-testid]` / `#id` / CSS 路径）、`text` 摘要、React Fiber 组件名（如可读取）、源码位置与 `xRatio`/`yRatio`。
@@ -690,7 +690,7 @@ export const ArtifactSchema = z.object({
 
 * **双轨状态持久化**：
   1. **控件状态托管**：`iframe-bridge.ts` 监听表单变化并通过 `postMessage({ type: 'STATE_CHANGE', state })` 实时同步给 `controlState`；Agent 更新 `html` 导致重载后，父组件在 `iframe.onload` 后立即下发 `RESTORE_STATE`。
-  2. **声明式参数面板（`data-artideck-tweaks`）**：若 HTML 中包含 `<script type="application/json" data-artideck-tweaks>`（或 Payload 携带 `tweakSchema`），右侧自动生成统一的 `TweakPanel`（支持 `color | range | number | boolean | enum | text`），并将参数实时写入 iframe `<html>` 的 CSS 变量 `--tweak-<key>` 与 `window.__ARTIDECK_TWEAKS__`，支持一键 Reset，且代码重写时不丢失仍有效的参数值。
+  2. **声明式参数面板（`data-craft-tweaks`）**：若 HTML 中包含 `<script type="application/json" data-craft-tweaks>`（或 Payload 携带 `tweakSchema`），右侧自动生成统一的 `TweakPanel`（支持 `color | range | number | boolean | enum | text`），并将参数实时写入 iframe `<html>` 的 CSS 变量 `--tweak-<key>` 与 `window.__CRAFT_TWEAKS__`，支持一键 Reset，且代码重写时不丢失仍有效的参数值。
 * **运行时异常捕获**：`iframe-bridge.ts` 监听 `error` 与 `unhandledrejection`，回传给宿主记录到 `diagnostics.runtimeIssues`。
 
 #### Document 视图（`DocumentView.tsx`）
@@ -721,10 +721,10 @@ export const ArtifactSchema = z.object({
    * 看到 `W_SLIDE_OVERFLOW` 诊断告警时，主动精简文案、拆分页面或微调 `zoom`/`fit: 'shrink'`。
 3. **Artboard 与 HTML Bench 约束**：
    * 多方案仅局部 token/开关不同时，优先使用 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数，不要复制粘贴多份冗长 HTML。
-   * 需要用户调节 UI/动画参数时，优先通过 `tweakSchema`（或 `<script type="application/json" data-artideck-tweaks>`）声明参数，而非手写重复的滑块 DOM；关键容器必须标注 `data-art-id="..."`。
+   * 需要用户调节 UI/动画参数时，优先通过 `tweakSchema`（或 `<script type="application/json" data-craft-tweaks>`）声明参数，而非手写重复的滑块 DOM；关键容器必须标注 `data-art-id="..."`。
 4. **Document 增量规范**：修改已有 Document 时必须调用 `artifact_patch_doc` 并严格引用原有的 `blockId`，跨页面引用使用 `refs` 而不是手写链接文本。
 5. **Verify 反幻觉约束**：`judge === 'agent'` 的 Claim 必须附上真实命令输出的 `rawOutput`、`from` 与 `capturedAt`，且 `copiedScalars` 中的数值必须与日志逐字一致；无法验证的项目诚实写入 `gaps`，禁止伪造通过状态。
-6. **人类编辑保护与批注闭环**：收到 `[Artideck 反馈]` 或遇到 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` 提示时，**必须先调用 `artifact_get`** 消费人类最新编辑与 `snapshotRev`，再逐条增量更新并回复 `commentId`。
+6. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或遇到 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` 提示时，**必须先调用 `artifact_get`** 消费人类最新编辑与 `snapshotRev`，再逐条增量更新并回复 `commentId`。
 
 ---
 

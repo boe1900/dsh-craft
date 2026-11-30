@@ -1,4 +1,0 @@
-# DSH agent-preset child registration for dsh-artideck tools and system prompt.
-- insert:
-    - id: dsh-artideck-preset
-      name: 'dsh-artideck/preset'

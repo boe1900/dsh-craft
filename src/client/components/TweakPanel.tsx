@@ -235,7 +235,7 @@ export const HtmlTweaksPanel: React.FC<HtmlTweaksPanelProps> = ({
   if (entries.length === 0) {
     return (
       <div style={{ padding: 14, fontSize: 12, opacity: 0.7 }}>
-        当前 HTML 未声明 `data-artideck-tweaks` 参数清单；页面内的原生表单控件状态仍会自动托管保留。
+        当前 HTML 未声明 `data-craft-tweaks` 参数清单；页面内的原生表单控件状态仍会自动托管保留。
       </div>
     );
   }

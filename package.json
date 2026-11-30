@@ -18,22 +18,22 @@
     "artifacts"
   ],
   "main": "./dist/host/index.js",
-  "types": "./dist/host/src/host/index.d.ts",
+  "types": "./dist/host/host/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/host/src/host/index.d.ts",
+      "types": "./dist/host/host/index.d.ts",
       "default": "./dist/host/index.js"
     },
     "./host": {
-      "types": "./dist/host/src/host/index.d.ts",
+      "types": "./dist/host/host/index.d.ts",
       "default": "./dist/host/index.js"
     },
     "./preset": {
-      "types": "./dist/host/src/host/preset.d.ts",
+      "types": "./dist/host/host/preset.d.ts",
       "default": "./dist/host/preset.js"
     },
     "./client": {
-      "types": "./dist/client/src/client/index.d.ts",
+      "types": "./dist/client/client/index.d.ts",
       "default": "./dist/client/index.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",

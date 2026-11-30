@@ -5,15 +5,16 @@ export default defineConfig({
   lib: [
     {
       id: 'host',
+      format: 'esm',
+      syntax: 'es2022',
+      dts: true,
       source: {
         entry: {
           index: './src/host/index.ts',
           preset: './src/host/preset.ts',
         },
+        tsconfigPath: './tsconfig.build.json',
       },
-      format: 'esm',
-      syntax: 'es2022',
-      dts: true,
       output: {
         target: 'node',
         distPath: {
@@ -31,6 +32,7 @@ export default defineConfig({
         entry: {
           index: './src/client/index.ts',
         },
+        tsconfigPath: './tsconfig.build.json',
       },
       plugins: [pluginReact()],
       format: 'cjs',

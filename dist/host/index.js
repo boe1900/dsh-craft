@@ -1,0 +1,2577 @@
+import schemastery from "@deepseek-ai/schemastery";
+import { createUserMessage } from "@deepseek-ai/dsh-llm";
+import { randomUUID } from "node:crypto";
+import node_fs from "node:fs";
+import promises from "node:fs/promises";
+import node_path from "node:path";
+import { z } from "zod";
+import { defineTool } from "@deepseek-ai/dsh-tools";
+const CRAFT_RPC_CHANNEL = '/dsh-craft';
+function formatAnchor(anchor) {
+    switch(anchor.kind){
+        case 'slide_block':
+            return anchor.blockIds.length > 0 ? `slide ${anchor.slideId}, blocks [${anchor.blockIds.join(', ')}]` : `slide ${anchor.slideId}`;
+        case 'element':
+            return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
+        case 'block':
+            return `doc block ${anchor.blockId}`;
+        case 'verify_item':
+            return `verify item ${anchor.itemId}`;
+    }
+}
+function buildFeedbackNoticeText(artifact) {
+    const lines = [
+        `[Craft 反馈] Artifact: "${artifact.title}" (id: ${artifact.id}, kind: ${artifact.payload.kind}, rev: ${artifact.rev})`
+    ];
+    const unconsumed = artifact.pendingHumanChanges.filter((c)=>c.seq > artifact.agentAckedSeq);
+    if (unconsumed.length > 0) {
+        lines.push(`- 用户未消费的直接编辑 (${unconsumed.length}项):`);
+        for (const ch of unconsumed.slice(0, 10))lines.push(`  * [${ch.targetType}] ${ch.targetId}.${ch.field}: ${JSON.stringify(ch.previousValue)} -> ${JSON.stringify(ch.currentValue)}`);
+    }
+    if ('artboard' === artifact.payload.kind) {
+        const p = artifact.payload;
+        lines.push(`- Artboard 轮次状态: ${p.roundStatus}`);
+        if (p.selectedVariantId) lines.push(`- 已选方案: ${p.selectedVariantId}`);
+        for (const grp of p.groups){
+            if (grp.selectedVariantId) lines.push(`  * 分组 "${grp.title}" (${grp.id}) 已选: ${grp.selectedVariantId}`);
+            if (grp.verdict && 'pending' !== grp.verdict) lines.push(`  * 验收组 "${grp.title}" (${grp.id}) 结论: ${grp.verdict}`);
+        }
+        if (p.inspectorTweaks.length > 0) {
+            lines.push(`- Inspector 样式微调 (${p.inspectorTweaks.length}项):`);
+            for (const tw of p.inspectorTweaks.slice(0, 8))lines.push(`  * ${tw.variantId} ${tw.selector}: ${tw.property} = ${tw.toValue}`);
+        }
+        if (p.removedElements.length > 0) {
+            lines.push(`- 用户标记移除元素 (${p.removedElements.length}项):`);
+            for (const rm of p.removedElements.slice(0, 8))lines.push(`  * ${rm.variantId} ${rm.selector}`);
+        }
+    } else if ('document' === artifact.payload.kind) {
+        const answered = artifact.payload.blocks.flatMap((b)=>(b.asks ?? []).filter((a)=>void 0 !== a.chosenValue).map((a)=>`block ${b.blockId} / ask ${a.askId}: ${a.chosenValue}`));
+        if (answered.length > 0) {
+            lines.push(`- 文档内联问题选择 (${answered.length}项):`);
+            for (const item of answered)lines.push(`  * ${item}`);
+        }
+    } else if ('verify' === artifact.payload.kind) {
+        const p = artifact.payload;
+        lines.push(`- 验收总结论: ${p.overallVerdict}`);
+        const rejected = p.claims.filter((c)=>'reject' === c.userVerdict);
+        if (rejected.length > 0) {
+            lines.push(`- 人工驳回项 (${rejected.length}条):`);
+            for (const c of rejected)lines.push(`  * [${c.id}] ${c.claim}`);
+        }
+    }
+    const runtimeWarnings = artifact.diagnostics.runtimeIssues;
+    if (runtimeWarnings.length > 0) {
+        lines.push(`- 浏览器运行时诊断 (${runtimeWarnings.length}条):`);
+        for (const w of runtimeWarnings.slice(0, 6))lines.push(`  * [${w.code}] ${w.location ?? ''} ${w.message}`.trim());
+    }
+    const openForAgent = artifact.comments.filter((c)=>'open' === c.status && 'agent' === c.waitingOn);
+    if (openForAgent.length > 0) {
+        lines.push(`- 未解决批注 (${openForAgent.length}条):`);
+        for (const [idx, c] of openForAgent.entries()){
+            const latestText = c.replies.length > 0 ? c.replies[c.replies.length - 1].body : c.body;
+            lines.push(`  ${idx + 1}. [comment_id: ${c.id} | 锚点: ${formatAnchor(c.anchor)}${c.orphan ? ' (孤儿锚点)' : ''}]: "${latestText}"`);
+        }
+    }
+    lines.push('请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。');
+    return lines.join('\n');
+}
+async function deliverFeedbackWake(ctx, artifact) {
+    const sid = artifact.sessionId;
+    const agentsSvc = ctx.agents;
+    let agent = agentsSvc?.get?.(sid);
+    if (!agent) {
+        const controller = ctx.sessionController;
+        agent = await controller?.resolveAgent?.(sid);
+    }
+    if (!agent || agent.meta?.origin === 'subagent') return {
+        delivered: false
+    };
+    const text = buildFeedbackNoticeText(artifact);
+    const message = createUserMessage({
+        content: [
+            {
+                type: 'text',
+                text
+            }
+        ],
+        source: {
+            kind: 'user'
+        }
+    });
+    if ('idle' === agent.status && 'function' == typeof agent.followup) {
+        agent.followup(message);
+        return {
+            delivered: true,
+            mode: 'followup'
+        };
+    }
+    if ('function' == typeof agent.inject) {
+        agent.inject(message);
+        return {
+            delivered: true,
+            mode: 'inject'
+        };
+    }
+    if ('function' == typeof agent.steer) {
+        agent.steer(message);
+        return {
+            delivered: true,
+            mode: 'steer'
+        };
+    }
+    if ('function' == typeof agent.followup) {
+        agent.followup(message);
+        return {
+            delivered: true,
+            mode: 'followup'
+        };
+    }
+    return {
+        delivered: false
+    };
+}
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document**：增量修改必须调用 `artifact_patch_doc` 并保持 `blockId` 不变；跨产物引用使用 `refs` 字段。\n4. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n5. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
+function registerCraftPrompt(ctx) {
+    const sp = ctx.systemPrompt;
+    if (!sp?.section) return;
+    ctx.effect(()=>sp.section({
+            name: 'dsh-craft',
+            order: 45,
+            text: CRAFT_PROMPT_SECTION,
+            interpolate: false
+        }));
+}
+const StableIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
+const ArtifactTypeSchema = z["enum"]([
+    'slides',
+    'artboard',
+    'html',
+    'document',
+    'verify'
+]);
+const CommentAnchorSchema = z.discriminatedUnion('kind', [
+    z.object({
+        kind: z.literal('slide_block'),
+        slideId: z.string(),
+        blockIds: z.array(z.string()).default([]),
+        xRatio: z.number().min(0).max(1).optional(),
+        yRatio: z.number().min(0).max(1).optional(),
+        quote: z.string().max(240).optional()
+    }),
+    z.object({
+        kind: z.literal('element'),
+        variantId: z.string(),
+        selector: z.string(),
+        reactComponent: z.string().optional(),
+        sourceLocation: z.object({
+            file: z.string(),
+            line: z.number().int().positive().optional()
+        }).optional(),
+        xRatio: z.number().min(0).max(1),
+        yRatio: z.number().min(0).max(1),
+        quote: z.string().max(240).optional()
+    }),
+    z.object({
+        kind: z.literal('block'),
+        blockId: z.string(),
+        quote: z.string().max(240).optional()
+    }),
+    z.object({
+        kind: z.literal('verify_item'),
+        itemId: z.string()
+    })
+]);
+const CommentMessageSchema = z.object({
+    id: z.string(),
+    author: z["enum"]([
+        'user',
+        'agent'
+    ]),
+    body: z.string(),
+    createdAt: z.string()
+});
+const CommentPinSchema = z.object({
+    id: z.string(),
+    author: z["enum"]([
+        'user',
+        'agent'
+    ]),
+    anchor: CommentAnchorSchema,
+    body: z.string(),
+    status: z["enum"]([
+        'open',
+        'resolved'
+    ]).default('open'),
+    waitingOn: z["enum"]([
+        'agent',
+        'human'
+    ]).default('agent'),
+    unreadByAgent: z.boolean().default(true),
+    orphan: z.boolean().default(false),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    replies: z.array(CommentMessageSchema).default([])
+});
+const HumanChangeEntrySchema = z.object({
+    seq: z.number().int().positive(),
+    targetType: z["enum"]([
+        'slide',
+        'slide_block',
+        'slide_order',
+        'doc_block',
+        'artboard_tweak',
+        'html_tweak'
+    ]),
+    targetId: z.string(),
+    field: z.string(),
+    previousValue: z.unknown().optional(),
+    currentValue: z.unknown().optional(),
+    editedAt: z.string()
+});
+const DiagnosticItemSchema = z.object({
+    code: z.string(),
+    severity: z["enum"]([
+        'error',
+        'warning'
+    ]),
+    source: z["enum"]([
+        'static',
+        'browser'
+    ]),
+    location: z.string().optional(),
+    message: z.string()
+});
+const ArtifactDiagnosticsSchema = z.object({
+    staticIssues: z.array(DiagnosticItemSchema).default([]),
+    runtimeIssues: z.array(DiagnosticItemSchema).default([]),
+    browserCheckedRev: z.number().int().min(0).default(0)
+});
+const ThemeColorRefSchema = z.union([
+    z["enum"]([
+        'paper',
+        'surface',
+        'ink',
+        'muted',
+        'faint',
+        'accent',
+        'info'
+    ]),
+    z.string().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, 'Expected #RRGGBB or #RRGGBBAA')
+]);
+const SlideBlockStyleSchema = z.object({
+    x: z.number().min(0).max(1280).optional(),
+    y: z.number().min(0).max(720).optional(),
+    w: z.union([
+        z.number().min(20).max(1280),
+        z.literal('fill')
+    ]).optional(),
+    h: z.number().min(20).max(720).optional(),
+    fit: z["enum"]([
+        'clip',
+        'shrink'
+    ]).optional(),
+    size: z.number().min(8).max(400).optional(),
+    weight: z.number().int().min(100).max(900).optional(),
+    font: z.string().max(80).optional(),
+    leading: z.number().min(0.8).max(3).optional(),
+    tracking: z.number().min(-20).max(100).optional(),
+    align: z["enum"]([
+        'left',
+        'center',
+        'right',
+        'justify'
+    ]).optional(),
+    color: ThemeColorRefSchema.optional(),
+    pad: z.number().min(0).max(200).optional(),
+    fill: ThemeColorRefSchema.optional(),
+    opacity: z.number().min(0).max(100).optional(),
+    radius: z.number().min(0).max(360).optional(),
+    border: z["enum"]([
+        'solid',
+        'dashed',
+        'dotted'
+    ]).optional(),
+    shadow: z.string().max(64).optional()
+});
+const SlideBlockSchema = z.object({
+    blockId: StableIdSchema,
+    type: z["enum"]([
+        'title',
+        'subtitle',
+        'label',
+        'bullets',
+        'text',
+        'code',
+        'magic_move',
+        'callout',
+        'metric',
+        'quote',
+        'mermaid',
+        'math',
+        'image',
+        'html_embed',
+        'artifact_embed'
+    ]),
+    content: z.string(),
+    items: z.array(z.string()).optional(),
+    codeLang: z.string().optional(),
+    codeHighlightLines: z.string().optional(),
+    codeDiff: z.boolean().optional(),
+    magicSteps: z.array(z.string()).min(2).optional(),
+    embedTarget: z.object({
+        artifactId: z.string(),
+        subId: z.string().optional()
+    }).optional(),
+    step: z.union([
+        z.number().int().min(1),
+        z.literal('with')
+    ]).optional(),
+    steps: z.boolean().optional(),
+    morphKey: z.string().optional(),
+    slot: z["enum"]([
+        'header',
+        'main',
+        'left',
+        'right',
+        'footer'
+    ]).default('main'),
+    style: SlideBlockStyleSchema.optional()
+});
+const SlideLayoutSchema = z["enum"]([
+    'cover',
+    'section',
+    'statement',
+    'two_column',
+    'image',
+    'quote',
+    'fact',
+    'code',
+    'metrics_grid',
+    'end',
+    'blank'
+]);
+const SlideTransitionSchema = z["enum"]([
+    'view',
+    'fade',
+    'slide-left',
+    'slide-up',
+    'none'
+]);
+const SlideSchema = z.object({
+    slideId: StableIdSchema,
+    layout: SlideLayoutSchema,
+    title: z.string().optional(),
+    groupId: z.string().optional(),
+    free: z.boolean().default(false),
+    hidden: z.boolean().default(false),
+    zoom: z.number().min(0.3).max(1).optional(),
+    transition: SlideTransitionSchema.optional(),
+    notes: z.string().default(''),
+    blocks: z.array(SlideBlockSchema)
+});
+const SlideGroupSchema = z.object({
+    id: StableIdSchema,
+    title: z.string()
+});
+const SlidesPayloadSchema = z.object({
+    kind: z.literal('slides'),
+    aspectRatio: z["enum"]([
+        '16:9',
+        '4:3'
+    ]).default('16:9'),
+    themePreset: z["enum"]([
+        'paper',
+        'mono'
+    ]).default('paper'),
+    theme: z["enum"]([
+        'auto',
+        'light',
+        'dark'
+    ]).default('auto'),
+    accentColor: z.string().default('#3186ff'),
+    defaultTransition: SlideTransitionSchema.default('view'),
+    groups: z.array(SlideGroupSchema).default([]),
+    slides: z.array(SlideSchema).min(1)
+});
+const ArtboardVariantSchema = z.object({
+    id: StableIdSchema,
+    title: z.string(),
+    summary: z.string().optional(),
+    recommended: z.boolean().default(false),
+    deviceFrame: z["enum"]([
+        'desktop',
+        'phone',
+        'tablet',
+        'component'
+    ]).default('component'),
+    w: z.number().int().min(120).max(2560).default(640),
+    h: z.number().int().min(120).max(2560).default(400),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    html: z.string(),
+    props: z.record(z.string(), z.unknown()).optional()
+});
+const ArtboardGroupSchema = z.object({
+    id: StableIdSchema,
+    title: z.string(),
+    mode: z["enum"]([
+        'organize',
+        'choose',
+        'verify'
+    ]).default('choose'),
+    variantIds: z.array(z.string()),
+    recommendedVariantId: z.string().optional(),
+    selectedVariantId: z.string().optional(),
+    verdict: z["enum"]([
+        'pending',
+        'pass',
+        'reject'
+    ]).optional(),
+    from: z.string().optional(),
+    capturedAt: z.string().optional()
+});
+const ArtboardFlowEdgeSchema = z.object({
+    id: StableIdSchema,
+    from: z.string(),
+    to: z.string(),
+    label: z.string().max(32).optional()
+});
+const ArtboardFlowConditionSchema = z.object({
+    id: StableIdSchema,
+    text: z.string(),
+    x: z.number().optional(),
+    y: z.number().optional()
+});
+const InspectorTweakSchema = z.object({
+    variantId: z.string(),
+    selector: z.string(),
+    property: z.string(),
+    fromValue: z.string(),
+    toValue: z.string()
+});
+const ArtboardPayloadSchema = z.object({
+    kind: z.literal('artboard'),
+    prompt: z.string(),
+    roundStatus: z["enum"]([
+        'draft',
+        'submitted'
+    ]).default('draft'),
+    sharedTokensCss: z.string().optional(),
+    selectedVariantId: z.string().optional(),
+    variants: z.array(ArtboardVariantSchema).min(1).max(12),
+    groups: z.array(ArtboardGroupSchema).default([]),
+    edges: z.array(ArtboardFlowEdgeSchema).default([]),
+    conditions: z.array(ArtboardFlowConditionSchema).default([]),
+    inspectorTweaks: z.array(InspectorTweakSchema).default([]),
+    removedElements: z.array(z.object({
+        variantId: z.string(),
+        selector: z.string(),
+        text: z.string().optional()
+    })).default([])
+});
+const TweakControlDefSchema = z.discriminatedUnion('type', [
+    z.object({
+        type: z.literal('color'),
+        default: z.string(),
+        label: z.string().optional(),
+        section: z.string().optional(),
+        options: z.array(z.string()).max(32).optional()
+    }),
+    z.object({
+        type: z.literal('range'),
+        default: z.number(),
+        min: z.number(),
+        max: z.number(),
+        step: z.number().positive().default(1),
+        label: z.string().optional(),
+        section: z.string().optional()
+    }),
+    z.object({
+        type: z.literal('number'),
+        default: z.number(),
+        min: z.number().optional(),
+        max: z.number().optional(),
+        step: z.number().positive().optional(),
+        label: z.string().optional(),
+        section: z.string().optional()
+    }),
+    z.object({
+        type: z.literal('boolean'),
+        default: z.boolean(),
+        label: z.string().optional(),
+        section: z.string().optional()
+    }),
+    z.object({
+        type: z.literal('enum'),
+        default: z.string(),
+        options: z.array(z.union([
+            z.string(),
+            z.object({
+                value: z.string(),
+                label: z.string()
+            })
+        ])).min(1).max(32),
+        label: z.string().optional(),
+        section: z.string().optional()
+    }),
+    z.object({
+        type: z.literal('text'),
+        default: z.string().max(512),
+        label: z.string().optional(),
+        section: z.string().optional()
+    })
+]);
+const HtmlBenchPayloadSchema = z.object({
+    kind: z.literal('html'),
+    html: z.string(),
+    controlState: z.record(z.string(), z.union([
+        z.string(),
+        z.number(),
+        z.boolean()
+    ])).default({}),
+    tweakSchema: z.record(z.string(), TweakControlDefSchema).optional(),
+    tweakValues: z.record(z.string(), z.union([
+        z.string(),
+        z.number(),
+        z.boolean()
+    ])).default({})
+});
+const DocAskSchema = z.object({
+    askId: StableIdSchema,
+    prompt: z.string(),
+    options: z.array(z.object({
+        value: z.string(),
+        label: z.string()
+    })).optional(),
+    recommend: z.string().optional(),
+    chosenValue: z.string().optional(),
+    submitted: z.boolean().default(false)
+});
+const DocRefSchema = z.object({
+    targetKind: ArtifactTypeSchema,
+    artifactId: z.string(),
+    subId: z.string().optional(),
+    label: z.string().optional()
+});
+const DocBlockSchema = z.object({
+    blockId: StableIdSchema,
+    type: z["enum"]([
+        'heading',
+        'paragraph',
+        'list',
+        'checklist',
+        'code',
+        'mermaid',
+        'math',
+        'chart',
+        'callout',
+        'details',
+        'question'
+    ]),
+    level: z.number().int().min(1).max(4).optional(),
+    markdown: z.string(),
+    summary: z.string().optional(),
+    chartSpec: z.record(z.string(), z.unknown()).optional(),
+    asks: z.array(DocAskSchema).optional(),
+    refs: z.array(DocRefSchema).optional(),
+    options: z.array(z.string()).optional(),
+    chosenOption: z.string().optional()
+});
+const DocumentPayloadSchema = z.object({
+    kind: z.literal('document'),
+    blocks: z.array(DocBlockSchema)
+});
+const VerifyClaimSchema = z.object({
+    id: StableIdSchema,
+    judge: z["enum"]([
+        'agent',
+        'human'
+    ]).default('agent'),
+    claim: z.string(),
+    resultSummary: z.string().optional(),
+    copiedScalars: z.array(z.string()).default([]),
+    command: z.string().optional(),
+    from: z.string().optional(),
+    capturedAt: z.string().optional(),
+    status: z["enum"]([
+        'verified',
+        'failed',
+        'unverified'
+    ]),
+    rawOutput: z.string().optional(),
+    userVerdict: z["enum"]([
+        'pending',
+        'pass',
+        'reject',
+        'waive'
+    ]).default('pending'),
+    humanLockedRejected: z.boolean().default(false)
+});
+const VerifyGapSchema = z.object({
+    id: StableIdSchema,
+    title: z.string(),
+    why: z.string(),
+    needs: z.string(),
+    waived: z.boolean().default(false)
+});
+const VerifyPayloadSchema = z.object({
+    kind: z.literal('verify'),
+    approvedVariantHtml: z.string().optional(),
+    builtUrlOrHtml: z.string().optional(),
+    linkedArtifactIds: z.array(z.string()).default([]),
+    claims: z.array(VerifyClaimSchema),
+    gaps: z.array(VerifyGapSchema).default([]),
+    overallVerdict: z["enum"]([
+        'pending',
+        'pass',
+        'reject'
+    ]).default('pending')
+});
+const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
+    SlidesPayloadSchema,
+    ArtboardPayloadSchema,
+    HtmlBenchPayloadSchema,
+    DocumentPayloadSchema,
+    VerifyPayloadSchema
+]);
+const ArtifactSchema = z.object({
+    id: z.string(),
+    sessionId: z.string(),
+    title: z.string(),
+    rev: z.number().int().min(1),
+    lastEditedBy: z["enum"]([
+        'user',
+        'agent'
+    ]).default('agent'),
+    updatedAt: z.string(),
+    humanEditSeq: z.number().int().min(0).default(0),
+    agentAckedSeq: z.number().int().min(0).default(0),
+    pendingHumanChanges: z.array(HumanChangeEntrySchema).default([]),
+    diagnostics: ArtifactDiagnosticsSchema.default({}),
+    payload: ArtifactPayloadSchema,
+    comments: z.array(CommentPinSchema).default([])
+});
+const SlidePatchOpSchema = z.discriminatedUnion('op', [
+    z.object({
+        op: z.literal('replaceSlide'),
+        slide: SlideSchema
+    }),
+    z.object({
+        op: z.literal('insertSlideAfter'),
+        afterSlideId: z.string().nullable(),
+        slide: SlideSchema
+    }),
+    z.object({
+        op: z.literal('deleteSlide'),
+        slideId: z.string()
+    }),
+    z.object({
+        op: z.literal('reorderSlides'),
+        slideIds: z.array(z.string()).min(1)
+    }),
+    z.object({
+        op: z.literal('patchBlock'),
+        slideId: z.string(),
+        blockId: z.string(),
+        patch: SlideBlockSchema.partial().omit({
+            blockId: true
+        })
+    }),
+    z.object({
+        op: z.literal('setTheme'),
+        themePreset: z["enum"]([
+            'paper',
+            'mono'
+        ]).optional(),
+        theme: z["enum"]([
+            'auto',
+            'light',
+            'dark'
+        ]).optional(),
+        accentColor: z.string().optional(),
+        aspectRatio: z["enum"]([
+            '16:9',
+            '4:3'
+        ]).optional()
+    })
+]);
+const DocPatchOpSchema = z.discriminatedUnion('op', [
+    z.object({
+        op: z.literal('replace'),
+        block: DocBlockSchema
+    }),
+    z.object({
+        op: z.literal('insertAfter'),
+        afterBlockId: z.string().nullable(),
+        block: DocBlockSchema
+    }),
+    z.object({
+        op: z.literal('delete'),
+        blockId: z.string()
+    })
+]);
+const CommentReplyInputSchema = z.object({
+    commentId: z.string(),
+    reply: z.string(),
+    resolve: z.boolean().default(true)
+});
+const TweakManifestSchema = z.object({
+    version: z.literal(1).default(1),
+    controls: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/), TweakControlDefSchema)
+});
+const TWEAK_SCRIPT_REGEX = /<script\b[^>]*\bdata-craft-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
+function parseTweaksFromHtml(html) {
+    const match = TWEAK_SCRIPT_REGEX.exec(html);
+    if (!match) return {
+        controls: {},
+        errors: []
+    };
+    let rawJson;
+    try {
+        rawJson = JSON.parse(match[1].trim());
+    } catch (err) {
+        return {
+            controls: {},
+            errors: [
+                `Invalid JSON in data-craft-tweaks: ${err instanceof Error ? err.message : String(err)}`
+            ]
+        };
+    }
+    const parsed = TweakManifestSchema.safeParse(rawJson);
+    if (!parsed.success) return {
+        controls: {},
+        errors: parsed.error.issues.map((i)=>`${i.path.join('.')}: ${i.message}`)
+    };
+    const keys = Object.keys(parsed.data.controls);
+    if (keys.length > 32) return {
+        controls: {},
+        errors: [
+            `Too many tweak controls (${keys.length} > max 32)`
+        ]
+    };
+    return {
+        controls: parsed.data.controls,
+        errors: []
+    };
+}
+function resolveTweakValues(schema, existing) {
+    if (!schema) return existing ? {
+        ...existing
+    } : {};
+    const result = {};
+    for (const [key, def] of Object.entries(schema)){
+        const candidate = existing?.[key];
+        result[key] = isTweakValueValid(def, candidate) ? candidate : def.default;
+    }
+    return result;
+}
+function isTweakValueValid(def, val) {
+    switch(def.type){
+        case 'color':
+            return 'string' == typeof val && /^#[0-9a-fA-F]{6}$/.test(val);
+        case 'range':
+            return 'number' == typeof val && Number.isFinite(val) && val >= def.min && val <= def.max;
+        case 'number':
+            return 'number' == typeof val && Number.isFinite(val) && (void 0 === def.min || val >= def.min) && (void 0 === def.max || val <= def.max);
+        case 'boolean':
+            return 'boolean' == typeof val;
+        case 'enum':
+            return 'string' == typeof val && def.options.some((opt)=>'string' == typeof opt ? opt === val : opt.value === val);
+        case 'text':
+            return 'string' == typeof val && val.length <= 512;
+    }
+}
+function validateVerifyClaims(claims) {
+    const issues = [];
+    const seen = new Set();
+    const normalizedClaims = claims.map((claim)=>{
+        if (seen.has(claim.id)) issues.push({
+            code: 'E_DUPLICATE_ID',
+            severity: 'error',
+            source: 'static',
+            location: claim.id,
+            message: `Duplicate verify claim id "${claim.id}".`
+        });
+        seen.add(claim.id);
+        if ('agent' !== claim.judge) return claim;
+        const missingMeta = [];
+        if (!claim.from) missingMeta.push('from');
+        if (!claim.rawOutput) missingMeta.push('rawOutput');
+        const unanchoredScalars = (claim.copiedScalars ?? []).filter((scalar)=>!claim.rawOutput || !claim.rawOutput.includes(scalar));
+        if (missingMeta.length > 0 || unanchoredScalars.length > 0) {
+            const reasons = [];
+            if (missingMeta.length > 0) reasons.push(`missing ${missingMeta.join(', ')}`);
+            if (unanchoredScalars.length > 0) reasons.push(`scalars not found in rawOutput: ${unanchoredScalars.join(', ')}`);
+            issues.push({
+                code: 'E_VERIFY_UNANCHORED',
+                severity: 'warning',
+                source: 'static',
+                location: claim.id,
+                message: `Claim "${claim.id}" downgraded to unverified (${reasons.join('; ')}).`
+            });
+            if ('verified' === claim.status) return {
+                ...claim,
+                status: 'unverified'
+            };
+        }
+        return claim;
+    });
+    return {
+        normalizedClaims,
+        issues
+    };
+}
+function runStaticDiagnostics(artifact, lookup) {
+    const issues = [];
+    const p = artifact.payload;
+    if ('slides' === p.kind) {
+        const slideIds = new Set();
+        const groupIds = new Set(p.groups.map((g)=>g.id));
+        for (const slide of p.slides){
+            if (slideIds.has(slide.slideId)) issues.push({
+                code: 'E_DUPLICATE_ID',
+                severity: 'error',
+                source: 'static',
+                location: slide.slideId,
+                message: `Duplicate slideId "${slide.slideId}".`
+            });
+            slideIds.add(slide.slideId);
+            if (slide.groupId && !groupIds.has(slide.groupId)) issues.push({
+                code: 'W_UNKNOWN_GROUP',
+                severity: 'warning',
+                source: 'static',
+                location: slide.slideId,
+                message: `Slide "${slide.slideId}" references unknown groupId "${slide.groupId}".`
+            });
+            const blockIds = new Set();
+            for (const block of slide.blocks){
+                if (blockIds.has(block.blockId)) issues.push({
+                    code: 'E_DUPLICATE_ID',
+                    severity: 'error',
+                    source: 'static',
+                    location: `${slide.slideId}:${block.blockId}`,
+                    message: `Duplicate blockId "${block.blockId}" on slide "${slide.slideId}".`
+                });
+                blockIds.add(block.blockId);
+                if (slide.free && (block.style?.x === void 0 || block.style?.y === void 0 || block.style?.w === void 0)) issues.push({
+                    code: 'W_FREE_COORDS_MISSING',
+                    severity: 'warning',
+                    source: 'static',
+                    location: `${slide.slideId}:${block.blockId}`,
+                    message: `Block "${block.blockId}" on free slide "${slide.slideId}" is missing x/y/w coordinates.`
+                });
+                if ('artifact_embed' === block.type && block.embedTarget && lookup) {
+                    const target = lookup(block.embedTarget.artifactId);
+                    if (!target) issues.push({
+                        code: 'W_BROKEN_REF',
+                        severity: 'warning',
+                        source: 'static',
+                        location: `${slide.slideId}:${block.blockId}`,
+                        message: `Embedded artifact "${block.embedTarget.artifactId}" was not found.`
+                    });
+                }
+            }
+        }
+    } else if ('artboard' === p.kind) {
+        const variantIds = new Set();
+        for (const v of p.variants){
+            if (variantIds.has(v.id)) issues.push({
+                code: 'E_DUPLICATE_ID',
+                severity: 'error',
+                source: 'static',
+                location: v.id,
+                message: `Duplicate variant id "${v.id}".`
+            });
+            variantIds.add(v.id);
+        }
+        const nodeIds = new Set([
+            ...variantIds,
+            ...p.conditions.map((c)=>c.id)
+        ]);
+        for (const edge of p.edges)if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to)) issues.push({
+            code: 'W_BROKEN_FLOW_EDGE',
+            severity: 'warning',
+            source: 'static',
+            location: edge.id,
+            message: `Flow edge "${edge.id}" references missing node (${edge.from} -> ${edge.to}).`
+        });
+        for (const grp of p.groups)if ('verify' === grp.mode && (!grp.from || !grp.capturedAt)) issues.push({
+            code: 'W_VERIFY_METADATA_MISSING',
+            severity: 'warning',
+            source: 'static',
+            location: grp.id,
+            message: `Verify group "${grp.id}" should specify both "from" and "capturedAt".`
+        });
+    } else if ('html' === p.kind) {
+        const { errors } = parseTweaksFromHtml(p.html);
+        for (const err of errors)issues.push({
+            code: 'E_TWEAKS_MANIFEST',
+            severity: 'error',
+            source: 'static',
+            location: 'data-craft-tweaks',
+            message: err
+        });
+    } else if ('document' === p.kind) {
+        const blockIds = new Set();
+        for (const block of p.blocks){
+            if (blockIds.has(block.blockId)) issues.push({
+                code: 'E_DUPLICATE_ID',
+                severity: 'error',
+                source: 'static',
+                location: block.blockId,
+                message: `Duplicate doc blockId "${block.blockId}".`
+            });
+            blockIds.add(block.blockId);
+            if (lookup && block.refs) for (const ref of block.refs){
+                const target = lookup(ref.artifactId);
+                if (target) {
+                    if (ref.subId && !hasSubTarget(target, ref.subId)) issues.push({
+                        code: 'W_BROKEN_REF',
+                        severity: 'warning',
+                        source: 'static',
+                        location: block.blockId,
+                        message: `Reference sub-target "${ref.subId}" not found in "${ref.artifactId}".`
+                    });
+                } else issues.push({
+                    code: 'W_BROKEN_REF',
+                    severity: 'warning',
+                    source: 'static',
+                    location: block.blockId,
+                    message: `Reference to missing ${ref.targetKind} "${ref.artifactId}".`
+                });
+            }
+        }
+    } else if ('verify' === p.kind) {
+        const { issues: claimIssues } = validateVerifyClaims(p.claims);
+        issues.push(...claimIssues);
+    }
+    return issues;
+}
+function hasSubTarget(target, subId) {
+    const p = target.payload;
+    switch(p.kind){
+        case 'slides':
+            return p.slides.some((s)=>s.slideId === subId);
+        case 'artboard':
+            return p.variants.some((v)=>v.id === subId) || p.groups.some((g)=>g.id === subId);
+        case 'document':
+            return p.blocks.some((b)=>b.blockId === subId);
+        case 'verify':
+            return p.claims.some((c)=>c.id === subId);
+        case 'html':
+            return true;
+    }
+}
+function detectSlideHumanOverwrites(pendingHumanChanges, slideId, nextSlide) {
+    const warnings = [];
+    const relevant = pendingHumanChanges.filter((c)=>'slide' === c.targetType && c.targetId === slideId || 'slide_block' === c.targetType && c.targetId.startsWith(`${slideId}:`));
+    if (0 === relevant.length) return warnings;
+    if (!nextSlide) {
+        warnings.push({
+            code: 'W_HUMAN_EDIT_OVERWRITTEN',
+            severity: 'warning',
+            source: 'static',
+            location: slideId,
+            message: `Slide "${slideId}" was edited by the user and then deleted by the agent.`
+        });
+        return warnings;
+    }
+    for (const change of relevant)if ('slide' === change.targetType) {
+        const nextVal = nextSlide[change.field];
+        if (!deepEqual(nextVal, change.currentValue)) warnings.push({
+            code: 'W_HUMAN_EDIT_OVERWRITTEN',
+            severity: 'warning',
+            source: 'static',
+            location: slideId,
+            message: `On slide "${slideId}", user set ${change.field} to ${JSON.stringify(change.currentValue)}; patch changed it to ${JSON.stringify(nextVal)}.`
+        });
+    } else if ('slide_block' === change.targetType) {
+        const blockId = change.targetId.slice(slideId.length + 1);
+        const nextBlock = nextSlide.blocks.find((b)=>b.blockId === blockId);
+        if (!nextBlock) {
+            warnings.push({
+                code: 'W_HUMAN_EDIT_OVERWRITTEN',
+                severity: 'warning',
+                source: 'static',
+                location: change.targetId,
+                message: `On slide "${slideId}", user edited block "${blockId}", which is no longer present after patch.`
+            });
+            continue;
+        }
+        const nextVal = readFieldPath(nextBlock, change.field);
+        if (!deepEqual(nextVal, change.currentValue)) warnings.push({
+            code: 'W_HUMAN_EDIT_OVERWRITTEN',
+            severity: 'warning',
+            source: 'static',
+            location: change.targetId,
+            message: `On slide "${slideId}" block "${blockId}", user set ${change.field} to ${JSON.stringify(change.currentValue)}; patch changed it to ${JSON.stringify(nextVal)}.`
+        });
+    }
+    return warnings;
+}
+function readFieldPath(obj, fieldPath) {
+    let cur = obj;
+    for (const seg of fieldPath.split('.')){
+        if (!cur || 'object' != typeof cur) return;
+        cur = cur[seg];
+    }
+    return cur;
+}
+function deepEqual(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+class ConflictError extends Error {
+    code = 'CONFLICT';
+    latestArtifact;
+    constructor(message, latestArtifact){
+        super(message);
+        this.name = 'ConflictError';
+        this.latestArtifact = latestArtifact;
+    }
+}
+class UnconsumedHumanEditsError extends Error {
+    code = 'E_UNCONSUMED_HUMAN_EDITS';
+    changes;
+    constructor(artifactId, changes){
+        super(`Artifact "${artifactId}" has ${changes.length} unconsumed human edit(s). Call artifact_get first to inspect user edits before patching.`);
+        this.name = 'UnconsumedHumanEditsError';
+        this.changes = changes;
+    }
+}
+class UnreadCommentError extends Error {
+    code = 'E_REJECT_OPEN';
+    constructor(message){
+        super(message);
+        this.name = 'UnreadCommentError';
+    }
+}
+class ArtifactStore {
+    rootDir;
+    cache = new Map();
+    listeners = new Set();
+    constructor(workspaceRoot, artifactsSubdir = '.dsh-artifacts'){
+        this.rootDir = node_path.resolve(workspaceRoot, artifactsSubdir);
+    }
+    get baseDir() {
+        return this.rootDir;
+    }
+    onUpdate(listener) {
+        this.listeners.add(listener);
+        return ()=>this.listeners.delete(listener);
+    }
+    emitUpdate(artifact) {
+        for (const listener of this.listeners)try {
+            listener(artifact);
+        } catch  {}
+    }
+    filePath(artifactId) {
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(artifactId)) throw new Error(`Invalid artifactId "${artifactId}"`);
+        return node_path.join(this.rootDir, artifactId, 'artifact.json');
+    }
+    lookupSync = (artifactId)=>{
+        if (this.cache.has(artifactId)) return this.cache.get(artifactId);
+        try {
+            const raw = node_fs.readFileSync(this.filePath(artifactId), 'utf8');
+            const parsed = ArtifactSchema.parse(JSON.parse(raw));
+            this.cache.set(artifactId, parsed);
+            return parsed;
+        } catch  {
+            return;
+        }
+    };
+    async read(artifactId) {
+        try {
+            const raw = await promises.readFile(this.filePath(artifactId), 'utf8');
+            const parsed = ArtifactSchema.parse(JSON.parse(raw));
+            this.cache.set(artifactId, parsed);
+            return parsed;
+        } catch (err) {
+            if (err?.code === 'ENOENT') return;
+            throw err;
+        }
+    }
+    async require(artifactId) {
+        const artifact = await this.read(artifactId);
+        if (!artifact) throw new Error(`Artifact "${artifactId}" not found.`);
+        return artifact;
+    }
+    async listBySession(sessionId) {
+        let entries;
+        try {
+            entries = await promises.readdir(this.rootDir, {
+                withFileTypes: true
+            });
+        } catch (err) {
+            if (err?.code === 'ENOENT') return [];
+            throw err;
+        }
+        const items = [];
+        for (const entry of entries){
+            if (!entry.isDirectory()) continue;
+            const art = await this.read(entry.name);
+            if (art && (!sessionId || art.sessionId === sessionId)) items.push(art);
+        }
+        items.sort((a, b)=>b.updatedAt.localeCompare(a.updatedAt));
+        return items;
+    }
+    async writeAtomic(artifact) {
+        const target = this.filePath(artifact.id);
+        const dir = node_path.dirname(target);
+        await promises.mkdir(dir, {
+            recursive: true
+        });
+        const tmp = `${target}.tmp.${process.pid}.${randomUUID().slice(0, 8)}`;
+        const normalized = ArtifactSchema.parse(artifact);
+        await promises.writeFile(tmp, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
+        await promises.rename(tmp, target);
+        this.cache.set(normalized.id, normalized);
+        this.emitUpdate(normalized);
+        return normalized;
+    }
+    finalizeAgentArtifact(artifact) {
+        let next = artifact;
+        if ('verify' === next.payload.kind) {
+            const { normalizedClaims } = validateVerifyClaims(next.payload.claims);
+            next = {
+                ...next,
+                payload: {
+                    ...next.payload,
+                    claims: normalizedClaims
+                }
+            };
+        }
+        if ('html' === next.payload.kind) {
+            const parsed = parseTweaksFromHtml(next.payload.html);
+            const tweakSchema = Object.keys(parsed.controls).length > 0 ? parsed.controls : next.payload.tweakSchema;
+            next = {
+                ...next,
+                payload: {
+                    ...next.payload,
+                    tweakSchema,
+                    tweakValues: resolveTweakValues(tweakSchema, next.payload.tweakValues)
+                }
+            };
+        }
+        const staticIssues = runStaticDiagnostics(next, this.lookupSync);
+        const updatedComments = markOrphanedComments(next);
+        return {
+            ...next,
+            comments: updatedComments,
+            diagnostics: {
+                ...next.diagnostics,
+                staticIssues
+            }
+        };
+    }
+    async create(input) {
+        const id = input.id ?? `art_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const now = new Date().toISOString();
+        const initial = {
+            id,
+            sessionId: input.sessionId,
+            title: input.title,
+            rev: 1,
+            lastEditedBy: 'agent',
+            updatedAt: now,
+            humanEditSeq: 0,
+            agentAckedSeq: 0,
+            pendingHumanChanges: [],
+            diagnostics: {
+                staticIssues: [],
+                runtimeIssues: [],
+                browserCheckedRev: 0
+            },
+            payload: input.payload,
+            comments: []
+        };
+        const finalized = this.finalizeAgentArtifact(initial);
+        const saved = await this.writeAtomic(finalized);
+        return {
+            artifact: saved,
+            warnings: saved.diagnostics.staticIssues
+        };
+    }
+    async getForAgent(artifactId, ackHumanChanges = true) {
+        const current = await this.require(artifactId);
+        const unconsumedHumanChanges = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
+        const hasUnread = current.comments.some((c)=>c.unreadByAgent);
+        const needsAck = ackHumanChanges && (current.agentAckedSeq < current.humanEditSeq || hasUnread);
+        if (!needsAck) return {
+            artifact: current,
+            snapshotRev: current.rev,
+            unconsumedHumanChanges
+        };
+        const updated = {
+            ...current,
+            agentAckedSeq: current.humanEditSeq,
+            comments: current.comments.map((c)=>c.unreadByAgent ? {
+                    ...c,
+                    unreadByAgent: false
+                } : c)
+        };
+        const saved = await this.writeAtomic(updated);
+        return {
+            artifact: saved,
+            snapshotRev: saved.rev,
+            unconsumedHumanChanges
+        };
+    }
+    async patchSlides(input) {
+        const current = await this.require(input.artifactId);
+        if ('slides' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not slides.`);
+        const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
+        if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
+        let slides = [
+            ...current.payload.slides
+        ];
+        let nextPayload = {
+            ...current.payload
+        };
+        const overwriteWarnings = [];
+        for (const op of input.ops)switch(op.op){
+            case 'replaceSlide':
+                {
+                    const idx = slides.findIndex((s)=>s.slideId === op.slide.slideId);
+                    if (-1 === idx) throw new Error(`Slide "${op.slide.slideId}" not found.`);
+                    overwriteWarnings.push(...detectSlideHumanOverwrites(current.pendingHumanChanges, op.slide.slideId, op.slide));
+                    slides[idx] = op.slide;
+                    break;
+                }
+            case 'insertSlideAfter':
+                if (slides.some((s)=>s.slideId === op.slide.slideId)) throw new Error(`Slide "${op.slide.slideId}" already exists.`);
+                if (null === op.afterSlideId) slides.unshift(op.slide);
+                else {
+                    const idx = slides.findIndex((s)=>s.slideId === op.afterSlideId);
+                    if (-1 === idx) throw new Error(`afterSlideId "${op.afterSlideId}" not found.`);
+                    slides.splice(idx + 1, 0, op.slide);
+                }
+                break;
+            case 'deleteSlide':
+                {
+                    const idx = slides.findIndex((s)=>s.slideId === op.slideId);
+                    if (-1 === idx) throw new Error(`Slide "${op.slideId}" not found.`);
+                    if (slides.length <= 1) throw new Error('Cannot delete the last slide in a deck.');
+                    overwriteWarnings.push(...detectSlideHumanOverwrites(current.pendingHumanChanges, op.slideId, null));
+                    slides.splice(idx, 1);
+                    break;
+                }
+            case 'reorderSlides':
+                {
+                    const map = new Map(slides.map((s)=>[
+                            s.slideId,
+                            s
+                        ]));
+                    const reordered = op.slideIds.map((id)=>{
+                        const found = map.get(id);
+                        if (!found) throw new Error(`Unknown slideId "${id}" in reorderSlides.`);
+                        map.delete(id);
+                        return found;
+                    });
+                    slides = [
+                        ...reordered,
+                        ...map.values()
+                    ];
+                    break;
+                }
+            case 'patchBlock':
+                {
+                    const idx = slides.findIndex((s)=>s.slideId === op.slideId);
+                    if (-1 === idx) throw new Error(`Slide "${op.slideId}" not found.`);
+                    const targetSlide = slides[idx];
+                    const bIdx = targetSlide.blocks.findIndex((b)=>b.blockId === op.blockId);
+                    if (-1 === bIdx) throw new Error(`Block "${op.blockId}" not found on slide "${op.slideId}".`);
+                    const updatedSlide = {
+                        ...targetSlide,
+                        blocks: targetSlide.blocks.map((b, i)=>i === bIdx ? {
+                                ...b,
+                                ...op.patch,
+                                style: op.patch.style ? {
+                                    ...b.style,
+                                    ...op.patch.style
+                                } : b.style
+                            } : b)
+                    };
+                    overwriteWarnings.push(...detectSlideHumanOverwrites(current.pendingHumanChanges, op.slideId, updatedSlide));
+                    slides[idx] = updatedSlide;
+                    break;
+                }
+            case 'setTheme':
+                nextPayload = {
+                    ...nextPayload,
+                    ...void 0 !== op.themePreset ? {
+                        themePreset: op.themePreset
+                    } : {},
+                    ...void 0 !== op.theme ? {
+                        theme: op.theme
+                    } : {},
+                    ...void 0 !== op.accentColor ? {
+                        accentColor: op.accentColor
+                    } : {},
+                    ...void 0 !== op.aspectRatio ? {
+                        aspectRatio: op.aspectRatio
+                    } : {}
+                };
+                break;
+        }
+        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        const next = this.finalizeAgentArtifact({
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'agent',
+            updatedAt: new Date().toISOString(),
+            payload: {
+                ...nextPayload,
+                slides
+            },
+            comments: updatedComments
+        });
+        if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
+        const saved = await this.writeAtomic(next);
+        return {
+            artifact: saved,
+            warnings: saved.diagnostics.staticIssues
+        };
+    }
+    async updateHtml(input) {
+        const current = await this.require(input.artifactId);
+        let nextPayload;
+        if ('html' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            html: input.html
+        };
+        else if ('artboard' === current.payload.kind) {
+            const targetId = input.variantId ?? current.payload.variants[0]?.id;
+            const idx = current.payload.variants.findIndex((v)=>v.id === targetId);
+            if (-1 === idx) throw new Error(`Artboard variant "${targetId}" not found.`);
+            const variants = current.payload.variants.map((v, i)=>i === idx ? {
+                    ...v,
+                    html: input.html
+                } : v);
+            nextPayload = {
+                ...current.payload,
+                variants,
+                ...void 0 !== input.sharedTokensCss ? {
+                    sharedTokensCss: input.sharedTokensCss
+                } : {}
+            };
+        } else throw new Error(`Artifact "${input.artifactId}" (${current.payload.kind}) does not support HTML updates.`);
+        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        const next = this.finalizeAgentArtifact({
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'agent',
+            updatedAt: new Date().toISOString(),
+            payload: nextPayload,
+            comments: updatedComments
+        });
+        const saved = await this.writeAtomic(next);
+        return {
+            artifact: saved,
+            warnings: saved.diagnostics.staticIssues
+        };
+    }
+    async patchDoc(input) {
+        const current = await this.require(input.artifactId);
+        if ('document' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not document.`);
+        const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
+        if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
+        const blocks = [
+            ...current.payload.blocks
+        ];
+        const overwriteWarnings = [];
+        for (const op of input.ops)if ('replace' === op.op) {
+            const idx = blocks.findIndex((b)=>b.blockId === op.block.blockId);
+            if (-1 === idx) throw new Error(`Document block "${op.block.blockId}" not found.`);
+            const humanChange = current.pendingHumanChanges.find((c)=>'doc_block' === c.targetType && c.targetId === op.block.blockId);
+            if (humanChange && humanChange.currentValue !== op.block.markdown) overwriteWarnings.push({
+                code: 'W_HUMAN_EDIT_OVERWRITTEN',
+                severity: 'warning',
+                source: 'static',
+                location: op.block.blockId,
+                message: `Document block "${op.block.blockId}" had user edit "${String(humanChange.currentValue).slice(0, 80)}" modified by agent patch.`
+            });
+            blocks[idx] = op.block;
+        } else if ('insertAfter' === op.op) {
+            if (blocks.some((b)=>b.blockId === op.block.blockId)) throw new Error(`Document block "${op.block.blockId}" already exists.`);
+            if (null === op.afterBlockId) blocks.unshift(op.block);
+            else {
+                const idx = blocks.findIndex((b)=>b.blockId === op.afterBlockId);
+                if (-1 === idx) throw new Error(`afterBlockId "${op.afterBlockId}" not found.`);
+                blocks.splice(idx + 1, 0, op.block);
+            }
+        } else if ('delete' === op.op) {
+            const idx = blocks.findIndex((b)=>b.blockId === op.blockId);
+            if (-1 === idx) throw new Error(`Document block "${op.blockId}" not found.`);
+            const humanChange = current.pendingHumanChanges.find((c)=>'doc_block' === c.targetType && c.targetId === op.blockId);
+            if (humanChange) overwriteWarnings.push({
+                code: 'W_HUMAN_EDIT_OVERWRITTEN',
+                severity: 'warning',
+                source: 'static',
+                location: op.blockId,
+                message: `Document block "${op.blockId}" was edited by the user and deleted by agent patch.`
+            });
+            blocks.splice(idx, 1);
+        }
+        if (input.noteAsks?.length) for (const note of input.noteAsks){
+            const idx = blocks.findIndex((b)=>b.blockId === note.blockId);
+            if (-1 !== idx && blocks[idx].asks) blocks[idx] = {
+                ...blocks[idx],
+                asks: blocks[idx].asks.map((a)=>a.askId === note.askId ? {
+                        ...a,
+                        submitted: true
+                    } : a)
+            };
+        }
+        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        const next = this.finalizeAgentArtifact({
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'agent',
+            updatedAt: new Date().toISOString(),
+            payload: {
+                kind: 'document',
+                blocks
+            },
+            comments: updatedComments
+        });
+        if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
+        const saved = await this.writeAtomic(next);
+        return {
+            artifact: saved,
+            warnings: saved.diagnostics.staticIssues
+        };
+    }
+    async patchVerify(input) {
+        const current = await this.require(input.artifactId);
+        if ('verify' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not verify.`);
+        const existingClaims = new Map(current.payload.claims.map((c)=>[
+                c.id,
+                c
+            ]));
+        for (const incoming of input.upsertClaims ?? []){
+            const prev = existingClaims.get(incoming.id);
+            if (prev && prev.humanLockedRejected) existingClaims.set(incoming.id, {
+                ...incoming,
+                userVerdict: 'reject',
+                humanLockedRejected: true
+            });
+            else existingClaims.set(incoming.id, {
+                ...incoming,
+                userVerdict: prev?.userVerdict ?? incoming.userVerdict,
+                humanLockedRejected: prev?.humanLockedRejected ?? false
+            });
+        }
+        const existingGaps = new Map(current.payload.gaps.map((g)=>[
+                g.id,
+                g
+            ]));
+        for (const gap of input.upsertGaps ?? []){
+            const prev = existingGaps.get(gap.id);
+            existingGaps.set(gap.id, {
+                ...gap,
+                waived: prev?.waived ?? gap.waived
+            });
+        }
+        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        const next = this.finalizeAgentArtifact({
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'agent',
+            updatedAt: new Date().toISOString(),
+            payload: {
+                ...current.payload,
+                ...void 0 !== input.builtUrlOrHtml ? {
+                    builtUrlOrHtml: input.builtUrlOrHtml
+                } : {},
+                claims: [
+                    ...existingClaims.values()
+                ],
+                gaps: [
+                    ...existingGaps.values()
+                ]
+            },
+            comments: updatedComments
+        });
+        const saved = await this.writeAtomic(next);
+        return {
+            artifact: saved,
+            warnings: saved.diagnostics.staticIssues
+        };
+    }
+    async resolveComments(input) {
+        const current = await this.require(input.artifactId);
+        const updatedComments = applyAgentReplies(current, input.resolutions.map((r)=>({
+                ...r,
+                resolve: true
+            })), input.snapshotRev);
+        const next = {
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'agent',
+            updatedAt: new Date().toISOString(),
+            comments: updatedComments
+        };
+        return this.writeAtomic(next);
+    }
+    async applyUserEdit(req) {
+        const current = await this.require(req.artifactId);
+        if (current.rev !== req.expectedRev) throw new ConflictError(`Revision conflict on "${req.artifactId}": expected ${req.expectedRev}, disk has ${current.rev}.`, current);
+        const now = new Date().toISOString();
+        let seq = current.humanEditSeq;
+        const pending = [
+            ...current.pendingHumanChanges
+        ];
+        const recordChange = (targetType, targetId, field, previousValue, currentValue)=>{
+            seq += 1;
+            const existingIdx = pending.findIndex((c)=>c.targetType === targetType && c.targetId === targetId && c.field === field);
+            if (-1 !== existingIdx && pending[existingIdx].seq > current.agentAckedSeq) pending[existingIdx] = {
+                ...pending[existingIdx],
+                seq,
+                currentValue,
+                editedAt: now
+            };
+            else pending.push({
+                seq,
+                targetType,
+                targetId,
+                field,
+                previousValue,
+                currentValue,
+                editedAt: now
+            });
+        };
+        let nextPayload = current.payload;
+        const m = req.mutation;
+        if ('slides_edit' === m.kind && 'slides' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            slides: current.payload.slides.map((s)=>{
+                if (s.slideId !== m.slideId) return s;
+                for (const [k, v] of Object.entries(m.patch))recordChange('slide', s.slideId, k, s[k], v);
+                return {
+                    ...s,
+                    ...m.patch
+                };
+            })
+        };
+        else if ('slides_block_edit' === m.kind && 'slides' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            slides: current.payload.slides.map((s)=>{
+                if (s.slideId !== m.slideId) return s;
+                return {
+                    ...s,
+                    blocks: s.blocks.map((b)=>{
+                        if (b.blockId !== m.blockId) return b;
+                        for (const [k, v] of Object.entries(m.patch))if ('style' === k && v && 'object' == typeof v) for (const [sk, sv] of Object.entries(v))recordChange('slide_block', `${s.slideId}:${b.blockId}`, `style.${sk}`, b.style?.[sk], sv);
+                        else recordChange('slide_block', `${s.slideId}:${b.blockId}`, k, b[k], v);
+                        return {
+                            ...b,
+                            ...m.patch,
+                            style: m.patch.style && 'object' == typeof m.patch.style ? {
+                                ...b.style,
+                                ...m.patch.style
+                            } : b.style
+                        };
+                    })
+                };
+            })
+        };
+        else if ('slides_reorder' === m.kind && 'slides' === current.payload.kind) {
+            const map = new Map(current.payload.slides.map((s)=>[
+                    s.slideId,
+                    s
+                ]));
+            const prevOrder = current.payload.slides.map((s)=>s.slideId);
+            const reordered = m.slideIds.map((id)=>map.get(id)).filter((s)=>Boolean(s));
+            for (const s of map.values())if (!m.slideIds.includes(s.slideId)) reordered.push(s);
+            recordChange('slide_order', current.id, 'order', prevOrder, reordered.map((s)=>s.slideId));
+            nextPayload = {
+                ...current.payload,
+                slides: reordered
+            };
+        } else if ('doc_block_edit' === m.kind && 'document' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            blocks: current.payload.blocks.map((b)=>{
+                if (b.blockId !== m.blockId) return b;
+                recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
+                return {
+                    ...b,
+                    markdown: m.markdown
+                };
+            })
+        };
+        else if ('doc_ask_select' === m.kind && 'document' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            blocks: current.payload.blocks.map((b)=>b.blockId === m.blockId && b.asks ? {
+                    ...b,
+                    asks: b.asks.map((a)=>a.askId === m.askId ? {
+                            ...a,
+                            chosenValue: m.chosenValue
+                        } : a)
+                } : b)
+        };
+        else if ('doc_question_select' === m.kind && 'document' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            blocks: current.payload.blocks.map((b)=>b.blockId === m.blockId ? {
+                    ...b,
+                    chosenOption: m.chosenOption
+                } : b)
+        };
+        else if ('html_control_state' === m.kind && 'html' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            controlState: {
+                ...current.payload.controlState,
+                ...m.controlState
+            }
+        };
+        else if ('html_tweak_values' === m.kind && 'html' === current.payload.kind) {
+            const nextTweaks = resolveTweakValues(current.payload.tweakSchema, {
+                ...current.payload.tweakValues,
+                ...m.tweakValues
+            });
+            recordChange('html_tweak', current.id, 'tweakValues', current.payload.tweakValues, nextTweaks);
+            nextPayload = {
+                ...current.payload,
+                tweakValues: nextTweaks
+            };
+        } else if ('artboard_select' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            selectedVariantId: m.groupId ? current.payload.selectedVariantId : m.variantId,
+            groups: current.payload.groups.map((g)=>g.id === m.groupId ? {
+                    ...g,
+                    selectedVariantId: m.variantId
+                } : g)
+        };
+        else if ('artboard_withdraw' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            roundStatus: 'draft'
+        };
+        else if ('artboard_inspector_tweak' === m.kind && 'artboard' === current.payload.kind) {
+            const filtered = current.payload.inspectorTweaks.filter((t)=>!(t.variantId === m.tweak.variantId && t.selector === m.tweak.selector && t.property === m.tweak.property));
+            recordChange('artboard_tweak', m.tweak.variantId, `${m.tweak.selector}:${m.tweak.property}`, m.tweak.fromValue, m.tweak.toValue);
+            nextPayload = {
+                ...current.payload,
+                inspectorTweaks: [
+                    ...filtered,
+                    m.tweak
+                ]
+            };
+        } else if ('artboard_remove_element' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            removedElements: [
+                ...current.payload.removedElements,
+                {
+                    variantId: m.variantId,
+                    selector: m.selector,
+                    text: m.text
+                }
+            ]
+        };
+        else if ('verify_claim_verdict' === m.kind && 'verify' === current.payload.kind) {
+            const nextClaims = current.payload.claims.map((c)=>{
+                if (c.id !== m.claimId) return c;
+                const locked = 'reject' === m.verdict ? true : 'pass' === m.verdict || 'waive' === m.verdict ? false : c.humanLockedRejected;
+                return {
+                    ...c,
+                    userVerdict: m.verdict,
+                    humanLockedRejected: locked
+                };
+            });
+            nextPayload = {
+                ...current.payload,
+                claims: nextClaims
+            };
+        } else if ('verify_gap_waive' === m.kind && 'verify' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            gaps: current.payload.gaps.map((g)=>g.id === m.gapId ? {
+                    ...g,
+                    waived: m.waived
+                } : g)
+        };
+        else if ('verify_overall_verdict' === m.kind && 'verify' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            overallVerdict: m.verdict
+        };
+        else throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
+        const staticIssues = runStaticDiagnostics({
+            ...current,
+            payload: nextPayload
+        }, this.lookupSync);
+        const next = {
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'user',
+            updatedAt: now,
+            humanEditSeq: seq,
+            pendingHumanChanges: pending,
+            payload: nextPayload,
+            diagnostics: {
+                ...current.diagnostics,
+                staticIssues
+            }
+        };
+        return this.writeAtomic(next);
+    }
+    async addComment(input) {
+        const current = await this.require(input.artifactId);
+        if (current.rev !== input.expectedRev) throw new ConflictError(`Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`, current);
+        const now = new Date().toISOString();
+        const pin = {
+            id: `c_${randomUUID().replace(/-/g, '').slice(0, 8)}`,
+            author: 'user',
+            anchor: input.anchor,
+            body: input.body,
+            status: 'open',
+            waitingOn: 'agent',
+            unreadByAgent: true,
+            orphan: false,
+            createdAt: now,
+            updatedAt: now,
+            replies: []
+        };
+        return this.writeAtomic({
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'user',
+            updatedAt: now,
+            comments: [
+                ...current.comments,
+                pin
+            ]
+        });
+    }
+    async replyCommentAsUser(input) {
+        const current = await this.require(input.artifactId);
+        if (current.rev !== input.expectedRev) throw new ConflictError(`Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`, current);
+        const now = new Date().toISOString();
+        const comments = current.comments.map((c)=>{
+            if (c.id !== input.commentId) return c;
+            return {
+                ...c,
+                status: 'open',
+                waitingOn: 'agent',
+                unreadByAgent: true,
+                updatedAt: now,
+                replies: [
+                    ...c.replies,
+                    {
+                        id: `r_${randomUUID().slice(0, 8)}`,
+                        author: 'user',
+                        body: input.body,
+                        createdAt: now
+                    }
+                ]
+            };
+        });
+        return this.writeAtomic({
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'user',
+            updatedAt: now,
+            comments
+        });
+    }
+    async applyFeedbackSubmission(req) {
+        let working = await this.require(req.artifactId);
+        if (working.rev !== req.expectedRev) throw new ConflictError(`Revision conflict on "${req.artifactId}": expected ${req.expectedRev}, disk has ${working.rev}.`, working);
+        const now = new Date().toISOString();
+        let payload = working.payload;
+        if ('artboard' === payload.kind) payload = {
+            ...payload,
+            roundStatus: 'withdraw' === req.action ? 'draft' : 'submitted',
+            ...void 0 !== req.selectedVariantId ? {
+                selectedVariantId: req.selectedVariantId
+            } : {}
+        };
+        else if ('verify' === payload.kind && void 0 !== req.overallVerdict) payload = {
+            ...payload,
+            overallVerdict: req.overallVerdict
+        };
+        let comments = [
+            ...working.comments
+        ];
+        for (const c of req.newComments ?? [])comments.push({
+            id: `c_${randomUUID().replace(/-/g, '').slice(0, 8)}`,
+            author: 'user',
+            anchor: c.anchor,
+            body: c.body,
+            status: 'open',
+            waitingOn: 'agent',
+            unreadByAgent: true,
+            orphan: false,
+            createdAt: now,
+            updatedAt: now,
+            replies: []
+        });
+        if (req.replyToComment) comments = comments.map((c)=>c.id === req.replyToComment.commentId ? {
+                ...c,
+                status: 'open',
+                waitingOn: 'agent',
+                unreadByAgent: true,
+                updatedAt: now,
+                replies: [
+                    ...c.replies,
+                    {
+                        id: `r_${randomUUID().slice(0, 8)}`,
+                        author: 'user',
+                        body: req.replyToComment.body,
+                        createdAt: now
+                    }
+                ]
+            } : c);
+        working = {
+            ...working,
+            rev: working.rev + 1,
+            lastEditedBy: 'user',
+            updatedAt: now,
+            payload,
+            comments
+        };
+        return this.writeAtomic(working);
+    }
+    async reportRuntimeDiagnostics(req) {
+        const current = await this.require(req.artifactId);
+        if (req.rev < current.rev) return current;
+        const next = {
+            ...current,
+            diagnostics: {
+                ...current.diagnostics,
+                runtimeIssues: req.issues.map((i)=>({
+                        ...i,
+                        source: 'browser'
+                    })),
+                browserCheckedRev: req.rev
+            }
+        };
+        return this.writeAtomic(next);
+    }
+}
+function applyAgentReplies(artifact, replies, snapshotRev) {
+    if (void 0 !== snapshotRev && snapshotRev < artifact.rev) {
+        const hasUnreadAfterSnapshot = artifact.comments.some((c)=>c.unreadByAgent);
+        if (hasUnreadAfterSnapshot) throw new UnreadCommentError('New human comment/reply arrived after your last artifact_get snapshot. Call artifact_get first.');
+    }
+    const replyMap = new Map(replies.map((r)=>[
+            r.commentId,
+            r
+        ]));
+    const now = new Date().toISOString();
+    return artifact.comments.map((pin)=>{
+        const req = replyMap.get(pin.id);
+        if (!req) return pin;
+        if (req.resolve && pin.unreadByAgent) throw new UnreadCommentError(`Cannot resolve comment "${pin.id}" while it holds an unread human message. Call artifact_get first.`);
+        if (req.resolve && 'verify_item' === pin.anchor.kind && 'verify' === artifact.payload.kind) {
+            const itemId = pin.anchor.itemId;
+            const claim = artifact.payload.claims.find((c)=>c.id === itemId);
+            if (claim && (claim.humanLockedRejected || 'reject' === claim.userVerdict)) throw new UnreadCommentError(`Cannot resolve comment "${pin.id}" on rejected verify item "${claim.id}". Wait for the human to pass or waive it.`);
+        }
+        const willResolve = Boolean(req.resolve);
+        return {
+            ...pin,
+            status: willResolve ? 'resolved' : 'open',
+            waitingOn: 'human',
+            unreadByAgent: false,
+            updatedAt: now,
+            replies: [
+                ...pin.replies,
+                {
+                    id: `r_${randomUUID().slice(0, 8)}`,
+                    author: 'agent',
+                    body: req.reply,
+                    createdAt: now
+                }
+            ]
+        };
+    });
+}
+function markOrphanedComments(artifact) {
+    return artifact.comments.map((pin)=>{
+        const a = pin.anchor;
+        let alive = true;
+        if ('slide_block' === a.kind && 'slides' === artifact.payload.kind) {
+            const slide = artifact.payload.slides.find((s)=>s.slideId === a.slideId);
+            if (slide) {
+                if (a.blockIds.length > 0) alive = a.blockIds.some((id)=>slide.blocks.some((b)=>b.blockId === id));
+            } else alive = false;
+        } else if ('block' === a.kind && 'document' === artifact.payload.kind) alive = artifact.payload.blocks.some((b)=>b.blockId === a.blockId);
+        else if ('element' === a.kind && 'artboard' === artifact.payload.kind) alive = artifact.payload.variants.some((v)=>v.id === a.variantId);
+        else if ('verify_item' === a.kind && 'verify' === artifact.payload.kind) alive = artifact.payload.claims.some((c)=>c.id === a.itemId) || artifact.payload.gaps.some((g)=>g.id === a.itemId);
+        return alive ? pin : {
+            ...pin,
+            orphan: true
+        };
+    });
+}
+function summarizeArtifactMeta(artifact, warnings = []) {
+    const openComments = artifact.comments.filter((c)=>'open' === c.status).length;
+    let itemCount = 0;
+    itemCount = 'slides' === artifact.payload.kind ? artifact.payload.slides.length : 'artboard' === artifact.payload.kind ? artifact.payload.variants.length : 'document' === artifact.payload.kind ? artifact.payload.blocks.length : 'verify' === artifact.payload.kind ? artifact.payload.claims.length : 1;
+    return {
+        artifactId: artifact.id,
+        kind: artifact.payload.kind,
+        title: artifact.title,
+        rev: artifact.rev,
+        itemCount,
+        openComments,
+        warningCount: warnings.length + artifact.diagnostics.runtimeIssues.length
+    };
+}
+function formatWarningsText(warnings) {
+    if (0 === warnings.length) return '';
+    return '\n[Diagnostics]\n' + warnings.map((w)=>`- [${w.severity.toUpperCase()} ${w.code}] ${w.location ?? ''}: ${w.message}`).join('\n');
+}
+const CreateArgsSchema = z.object({
+    id: z.string().optional(),
+    title: z.string().min(1),
+    payload: ArtifactPayloadSchema
+});
+const PatchSlidesArgsSchema = z.object({
+    artifactId: z.string().min(1),
+    ops: z.array(SlidePatchOpSchema).min(1),
+    replyToComments: z.array(CommentReplyInputSchema).optional(),
+    snapshotRev: z.number().int().optional(),
+    overwriteReason: z.string().optional()
+});
+const UpdateHtmlArgsSchema = z.object({
+    artifactId: z.string().min(1),
+    variantId: z.string().optional(),
+    html: z.string().min(1),
+    sharedTokensCss: z.string().optional(),
+    replyToComments: z.array(CommentReplyInputSchema).optional(),
+    snapshotRev: z.number().int().optional()
+});
+const PatchDocArgsSchema = z.object({
+    artifactId: z.string().min(1),
+    ops: z.array(DocPatchOpSchema).min(1),
+    noteAsks: z.array(z.object({
+        blockId: z.string(),
+        askId: z.string()
+    })).optional(),
+    replyToComments: z.array(CommentReplyInputSchema).optional(),
+    snapshotRev: z.number().int().optional(),
+    overwriteReason: z.string().optional()
+});
+const PatchVerifyArgsSchema = z.object({
+    artifactId: z.string().min(1),
+    upsertClaims: z.array(VerifyClaimSchema).optional(),
+    upsertGaps: z.array(VerifyGapSchema).optional(),
+    builtUrlOrHtml: z.string().optional(),
+    replyToComments: z.array(CommentReplyInputSchema).optional(),
+    snapshotRev: z.number().int().optional()
+});
+const ResolveCommentsArgsSchema = z.object({
+    artifactId: z.string().min(1),
+    snapshotRev: z.number().int().optional(),
+    resolutions: z.array(z.object({
+        commentId: z.string(),
+        reply: z.string()
+    })).min(1)
+});
+function registerCraftTools(ctx, resolveStore) {
+    const toolsRuntime = ctx.tools;
+    if (!toolsRuntime?.register) return;
+    const toolDefs = [
+        defineTool({
+            name: 'artifact_create',
+            description: 'Create an interactive Craft artifact (slides, artboard, html, document, or verify) and render its card in the conversation.',
+            parameters: {
+                id: {
+                    type: 'string',
+                    description: 'Optional lowercase kebab-case slug id'
+                },
+                title: {
+                    type: 'string',
+                    required: true,
+                    description: 'Human-readable artifact title'
+                },
+                payload: {
+                    type: 'json',
+                    required: true,
+                    description: 'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "verify"'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>{
+                    const v = value;
+                    return [
+                        {
+                            type: 'text',
+                            text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
+                        }
+                    ];
+                },
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const parsed = CreateArgsSchema.parse(args);
+                const store = await resolveStore(exec);
+                const sessionId = exec.agent?.id ?? 'default';
+                const { artifact, warnings } = await store.create({
+                    id: parsed.id,
+                    sessionId,
+                    title: parsed.title,
+                    payload: parsed.payload
+                });
+                return {
+                    ...summarizeArtifactMeta(artifact, warnings),
+                    warnings
+                };
+            }
+        }),
+        defineTool({
+            name: 'artifact_get',
+            description: 'Read the latest Artifact state, unconsumed user edits (pendingHumanChanges), static + browser runtime diagnostics, open comments, and snapshotRev.',
+            parameters: {
+                artifactId: {
+                    type: 'string',
+                    required: true,
+                    description: 'Artifact ID to inspect'
+                },
+                ackHumanChanges: {
+                    type: 'boolean',
+                    description: 'Mark unread human edits and comments as read (default true)'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>[
+                        {
+                            type: 'text',
+                            text: JSON.stringify(value, null, 2)
+                        }
+                    ],
+                presentationMeta: (_args, value)=>{
+                    const v = value;
+                    return v.artifact ? summarizeArtifactMeta(v.artifact) : {};
+                }
+            },
+            async execute (args, exec) {
+                const artifactId = z.string().min(1).parse(args.artifactId);
+                const ack = 'boolean' == typeof args.ackHumanChanges ? args.ackHumanChanges : true;
+                const store = await resolveStore(exec);
+                const res = await store.getForAgent(artifactId, ack);
+                return JSON.parse(JSON.stringify(res));
+            }
+        }),
+        defineTool({
+            name: 'artifact_patch_slides',
+            description: 'Incrementally update a Slides deck (replaceSlide, insertSlideAfter, deleteSlide, reorderSlides, patchBlock, setTheme) while preserving untouched slides, user edits, and comments.',
+            parameters: {
+                artifactId: {
+                    type: 'string',
+                    required: true
+                },
+                ops: {
+                    type: 'array',
+                    required: true,
+                    items: {
+                        type: 'json'
+                    }
+                },
+                replyToComments: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                snapshotRev: {
+                    type: 'integer',
+                    description: 'snapshotRev obtained from artifact_get'
+                },
+                overwriteReason: {
+                    type: 'string',
+                    description: 'Explicit reason if overwriting unconsumed human edits'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>{
+                    const v = value;
+                    return [
+                        {
+                            type: 'text',
+                            text: `Patched slides "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
+                        }
+                    ];
+                },
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const parsed = PatchSlidesArgsSchema.parse(args);
+                const store = await resolveStore(exec);
+                const { artifact, warnings } = await store.patchSlides(parsed);
+                return {
+                    ...summarizeArtifactMeta(artifact, warnings),
+                    warnings
+                };
+            }
+        }),
+        defineTool({
+            name: 'artifact_update_html',
+            description: 'Update HTML for an HTML Bench or an Artboard variant while preserving comments, controlState, and valid tweakValues.',
+            parameters: {
+                artifactId: {
+                    type: 'string',
+                    required: true
+                },
+                variantId: {
+                    type: 'string',
+                    description: 'Target Artboard variant ID (omit for HTML Bench)'
+                },
+                html: {
+                    type: 'string',
+                    required: true
+                },
+                sharedTokensCss: {
+                    type: 'string'
+                },
+                replyToComments: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                snapshotRev: {
+                    type: 'integer'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>{
+                    const v = value;
+                    return [
+                        {
+                            type: 'text',
+                            text: `Updated HTML for "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
+                        }
+                    ];
+                },
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const parsed = UpdateHtmlArgsSchema.parse(args);
+                const store = await resolveStore(exec);
+                const { artifact, warnings } = await store.updateHtml(parsed);
+                return {
+                    ...summarizeArtifactMeta(artifact, warnings),
+                    warnings
+                };
+            }
+        }),
+        defineTool({
+            name: 'artifact_patch_doc',
+            description: 'Incrementally patch Document blocks by blockId (replace, insertAfter, delete) without overwriting untouched blocks or comments.',
+            parameters: {
+                artifactId: {
+                    type: 'string',
+                    required: true
+                },
+                ops: {
+                    type: 'array',
+                    required: true,
+                    items: {
+                        type: 'json'
+                    }
+                },
+                noteAsks: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                replyToComments: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                snapshotRev: {
+                    type: 'integer'
+                },
+                overwriteReason: {
+                    type: 'string'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>{
+                    const v = value;
+                    return [
+                        {
+                            type: 'text',
+                            text: `Patched document "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
+                        }
+                    ];
+                },
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const parsed = PatchDocArgsSchema.parse(args);
+                const store = await resolveStore(exec);
+                const { artifact, warnings } = await store.patchDoc(parsed);
+                return {
+                    ...summarizeArtifactMeta(artifact, warnings),
+                    warnings
+                };
+            }
+        }),
+        defineTool({
+            name: 'artifact_patch_verify',
+            description: 'Update Verify claims (with real rawOutput, from, capturedAt, and copiedScalars) or gaps while honoring human reject locks.',
+            parameters: {
+                artifactId: {
+                    type: 'string',
+                    required: true
+                },
+                upsertClaims: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                upsertGaps: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                builtUrlOrHtml: {
+                    type: 'string'
+                },
+                replyToComments: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                snapshotRev: {
+                    type: 'integer'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>{
+                    const v = value;
+                    return [
+                        {
+                            type: 'text',
+                            text: `Updated verify report "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
+                        }
+                    ];
+                },
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const parsed = PatchVerifyArgsSchema.parse(args);
+                const store = await resolveStore(exec);
+                const { artifact, warnings } = await store.patchVerify(parsed);
+                return {
+                    ...summarizeArtifactMeta(artifact, warnings),
+                    warnings
+                };
+            }
+        }),
+        defineTool({
+            name: 'artifact_resolve_comments',
+            description: 'Resolve open comments with Agent replies. Refuses if unread human follow-ups arrived after snapshotRev or if a Verify claim is still human-rejected.',
+            parameters: {
+                artifactId: {
+                    type: 'string',
+                    required: true
+                },
+                snapshotRev: {
+                    type: 'integer'
+                },
+                resolutions: {
+                    type: 'array',
+                    required: true,
+                    items: {
+                        type: 'json'
+                    }
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>{
+                    const v = value;
+                    return [
+                        {
+                            type: 'text',
+                            text: `Resolved comments on "${v.artifactId}" (rev: ${v.rev}, remaining open: ${v.openComments}).`
+                        }
+                    ];
+                },
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const parsed = ResolveCommentsArgsSchema.parse(args);
+                const store = await resolveStore(exec);
+                const artifact = await store.resolveComments(parsed);
+                return summarizeArtifactMeta(artifact);
+            }
+        })
+    ];
+    for (const toolDef of toolDefs)ctx.effect(()=>toolsRuntime.register(toolDef));
+}
+const host_name = 'dsh-craft';
+const inject = [
+    'connection'
+];
+const Config = schemastery.object({
+    artifactsDir: schemastery.string().default('.dsh-artifacts')
+});
+const CRAFT_SERVICE = Symbol.for('dsh-craft.service');
+function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
+    const stores = new Map();
+    const globalListeners = new Set();
+    const getStoreForWorkspace = (workspaceRoot)=>{
+        const key = workspaceRoot || process.cwd();
+        let store = stores.get(key);
+        if (!store) {
+            store = new ArtifactStore(key, artifactsDir);
+            store.onUpdate((artifact)=>{
+                ctx.emit?.('craft/updated', artifact);
+                for (const l of globalListeners)l(artifact);
+            });
+            stores.set(key, store);
+        }
+        return store;
+    };
+    const resolveWorkspaceForSession = async (sessionId, agent)=>{
+        const sid = sessionId ?? agent?.id;
+        const liveAgent = agent ?? (sid ? ctx.agents?.get?.(sid) : void 0);
+        const wd = ctx.workingDirectory;
+        if (liveAgent && wd?.ensure) try {
+            const dir = await wd.ensure(liveAgent);
+            if (dir) return dir;
+        } catch  {}
+        if (sid) {
+            const sessions = ctx.sessions;
+            const rec = sessions?.get?.(sid);
+            const cwd = rec?.meta?.cwd ?? rec?.cwd;
+            if (cwd) return cwd;
+        }
+        return process.cwd();
+    };
+    return {
+        artifactsDir,
+        getStoreForWorkspace,
+        async resolveStoreForSession (sessionId, agent) {
+            const ws = await resolveWorkspaceForSession(sessionId, agent);
+            return getStoreForWorkspace(ws);
+        },
+        onArtifactUpdated (listener) {
+            globalListeners.add(listener);
+            return ()=>globalListeners.delete(listener);
+        }
+    };
+}
+function makeRpcHandler(ctx, service) {
+    return async (endpoint, rawPayload)=>{
+        const payload = rawPayload ?? {};
+        const sessionId = 'string' == typeof payload.sessionId ? payload.sessionId : void 0;
+        try {
+            const store = await service.resolveStoreForSession(sessionId);
+            switch(endpoint){
+                case 'list':
+                    {
+                        const artifacts = await store.listBySession(sessionId);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifacts
+                            }
+                        };
+                    }
+                case 'get':
+                    {
+                        const artifactId = String(payload.artifactId ?? '');
+                        const artifact = await store.require(artifactId);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifact
+                            }
+                        };
+                    }
+                case 'edit':
+                    {
+                        const artifact = await store.applyUserEdit(payload);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifact
+                            }
+                        };
+                    }
+                case 'comment':
+                    {
+                        const artifact = await store.addComment(payload);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifact
+                            }
+                        };
+                    }
+                case 'replyComment':
+                    {
+                        const artifact = await store.replyCommentAsUser(payload);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifact
+                            }
+                        };
+                    }
+                case 'submitFeedback':
+                    {
+                        const artifact = await store.applyFeedbackSubmission(payload);
+                        const wake = await deliverFeedbackWake(ctx, artifact);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifact,
+                                wake
+                            }
+                        };
+                    }
+                case 'reportDiagnostics':
+                    {
+                        const artifact = await store.reportRuntimeDiagnostics(payload);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifact
+                            }
+                        };
+                    }
+                default:
+                    return {
+                        status: 'error',
+                        error: {
+                            code: 'UNKNOWN_ENDPOINT',
+                            message: `Unknown RPC endpoint: ${endpoint}`
+                        }
+                    };
+            }
+        } catch (err) {
+            if (err instanceof ConflictError) return {
+                status: 'error',
+                error: {
+                    code: err.code,
+                    message: err.message,
+                    latestArtifact: err.latestArtifact
+                }
+            };
+            return {
+                status: 'error',
+                error: {
+                    code: err?.code ?? 'INTERNAL_ERROR',
+                    message: err instanceof Error ? err.message : String(err)
+                }
+            };
+        }
+    };
+}
+function registerHttpFallback(webCtx, rpcHandler) {
+    const webServer = webCtx.webServer;
+    if (!webServer?.register) return;
+    webCtx.effect(()=>webServer.register({
+            kind: 'prefix',
+            path: CRAFT_RPC_CHANNEL,
+            handler: async (req, res)=>{
+                if ('POST' !== req.method) {
+                    res.setHeader('Allow', 'POST');
+                    res.writeHead(405);
+                    res.end();
+                    return;
+                }
+                const connection = webCtx.connection;
+                const rejection = connection?.requestRejection?.(req);
+                if (void 0 !== rejection) {
+                    res.writeHead(rejection);
+                    res.end(401 === rejection ? 'unauthorized' : 'forbidden');
+                    return;
+                }
+                const chunks = [];
+                let total = 0;
+                for await (const chunk of req){
+                    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                    total += buf.length;
+                    if (total > 8388608) {
+                        res.writeHead(413);
+                        res.end('payload too large');
+                        return;
+                    }
+                    chunks.push(buf);
+                }
+                let body = {};
+                try {
+                    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                } catch  {
+                    res.writeHead(400);
+                    res.end('body is not JSON');
+                    return;
+                }
+                const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+                const endpoint = pathname.startsWith(`${CRAFT_RPC_CHANNEL}/`) ? pathname.slice(CRAFT_RPC_CHANNEL.length + 1) : '';
+                const result = await rpcHandler(endpoint, body.payload);
+                res.writeHead(200, {
+                    'Content-Type': 'application/json'
+                });
+                res.end(JSON.stringify({
+                    type: 'server-response',
+                    rpcId: body.rpcId,
+                    result: {
+                        ok: true,
+                        value: result
+                    }
+                }));
+            }
+        }));
+}
+async function apply(ctx, config = {}) {
+    const service = createCraftService(ctx, config.artifactsDir ?? '.dsh-artifacts');
+    ctx.provide(CRAFT_SERVICE, service);
+    const rpcHandler = makeRpcHandler(ctx, service);
+    ctx.inject([
+        'webServer'
+    ], (webCtx)=>{
+        registerHttpFallback(webCtx, rpcHandler);
+        try {
+            const conn = webCtx.connection;
+            conn?.rpc?.handle?.(CRAFT_RPC_CHANNEL, async (endpoint, payload)=>({
+                    ok: true,
+                    value: await rpcHandler(endpoint, payload)
+                }), {
+                authority: 'trusted-host'
+            });
+        } catch  {}
+    });
+    const resolver = (exec)=>service.resolveStoreForSession(exec.agent?.id, exec.agent);
+    if (ctx.tools) registerCraftTools(ctx, resolver);
+    if (ctx.systemPrompt) registerCraftPrompt(ctx);
+}
+export { CRAFT_SERVICE, Config, apply, createCraftService, host_name as name, inject, registerCraftPrompt, registerCraftTools };

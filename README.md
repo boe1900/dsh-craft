@@ -2,6 +2,22 @@
 
 Pure TypeScript [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) native plugin for interactive **Slides (PPT)**, **Artboard**, **HTML Bench**, **Document**, and **Verify** artifacts.
 
+## Install from GitHub
+
+Pre-built `dist/` artifacts are committed to `main`, so you can install `dsh-craft` directly from GitHub on any machine without running a build step:
+
+```bash
+dsh plugin --profile web add github:boe1900/dsh-craft
+```
+
+For DSH Desktop:
+
+```bash
+dsh plugin --profile desktop add github:boe1900/dsh-craft
+```
+
+Then restart your DSH profile.
+
 ## Features
 
 * **Pure TypeScript & Native Cordis Plugin**: Runs directly inside DeepSeek Harness (`./host`, `./preset`, `./client`) with zero external binaries or background daemons.

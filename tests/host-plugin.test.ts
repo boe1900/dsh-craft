@@ -1,8 +1,10 @@
+import { Context } from '@deepseek-ai/cordis';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@rstest/core';
-import { apply, CRAFT_SERVICE, type CraftHostService } from '../src/host/index.js';
+import * as hostPlugin from '../src/host/index.js';
+import * as presetPlugin from '../src/host/preset.js';
 
 let tmpDir: string;
 
@@ -14,72 +16,66 @@ afterEach(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
-describe('Host plugin Cordis integration and feedback wake loop', () => {
-  it('registers all 7 tools, system prompt section, RPC channel, and wakes idle agent on submitFeedback', async () => {
+describe('Host plugin real Cordis integration and feedback wake loop', () => {
+  it('mounts host + preset via real Cordis Context, registers 7 tools, and wakes idle agent', async () => {
     const registeredTools = new Map<string, { execute: (args: unknown, exec: unknown) => Promise<unknown> }>();
     const promptSections: string[] = [];
     const followups: unknown[] = [];
     let rpcHandler: ((endpoint: string, payload: unknown) => Promise<unknown>) | null = null;
-    let providedService: CraftHostService | undefined;
 
-    const mockCtx = {
-      provide(key: symbol, val: CraftHostService) {
-        if (key === CRAFT_SERVICE) providedService = val;
-      },
-      effect(fn: () => () => void) {
-        fn();
-      },
-      inject(deps: string[], cb: (sub: unknown) => void) {
-        if (deps.includes('webServer')) {
-          cb({
-            effect: (fn: () => void) => fn(),
-            webServer: {
-              register: () => () => {},
-            },
-            connection: {
-              rpc: {
-                handle(_ch: string, fn: (ep: string, p: unknown) => Promise<unknown>) {
-                  rpcHandler = fn;
-                },
-              },
-            },
-          });
-        }
-      },
-      tools: {
-        register(def: { name: string; execute: (args: unknown, exec: unknown) => Promise<unknown> }) {
-          registeredTools.set(def.name, def);
-          return () => registeredTools.delete(def.name);
-        },
-      },
-      systemPrompt: {
-        section(sec: { name: string }) {
-          promptSections.push(sec.name);
-          return () => {};
-        },
-      },
-      workingDirectory: {
-        async ensure() {
-          return tmpDir;
-        },
-      },
-      agents: {
-        get(sid: string) {
-          if (sid !== 'sess_host_1') return undefined;
-          return {
-            id: sid,
-            status: 'idle',
-            followup(msg: unknown) {
-              followups.push(msg);
-            },
-          };
-        },
-      },
+    const ctx = new Context();
+    const anyCtx = ctx as unknown as {
+      provide(key: string, value: unknown): void;
+      plugin(p: unknown, cfg?: unknown): Promise<unknown> & { dispose(): Promise<void> };
+      get(key: string): unknown;
     };
 
-    await apply(mockCtx as never, { artifactsDir: '.dsh-artifacts' });
+    anyCtx.provide('webServer', {
+      register: () => () => {},
+    });
+    anyCtx.provide('connection', {
+      rpc: {
+        handle(_ch: string, fn: (ep: string, p: unknown) => Promise<unknown>) {
+          rpcHandler = fn;
+        },
+      },
+    });
+    anyCtx.provide('tools', {
+      register(def: { name: string; execute: (args: unknown, exec: unknown) => Promise<unknown> }) {
+        registeredTools.set(def.name, def);
+        return () => registeredTools.delete(def.name);
+      },
+    });
+    anyCtx.provide('systemPrompt', {
+      section(sec: { name: string }) {
+        promptSections.push(sec.name);
+        return () => {};
+      },
+    });
+    anyCtx.provide('workingDirectory', {
+      async ensure() {
+        return tmpDir;
+      },
+    });
+    anyCtx.provide('agents', {
+      get(sid: string) {
+        if (sid !== 'sess_host_1') return undefined;
+        return {
+          id: sid,
+          status: 'idle',
+          followup(msg: unknown) {
+            followups.push(msg);
+          },
+        };
+      },
+    });
 
-    expect(providedService).toBeDefined();
+    const hostFork = anyCtx.plugin(hostPlugin, { artifactsDir: '.dsh-artifacts' });
+    const presetFork = anyCtx.plugin(presetPlugin);
+    await hostFork;
+    await presetFork;
+
+    expect(anyCtx.get(hostPlugin.CRAFT_SERVICE)).toBeDefined();
     expect(promptSections).toEqual(['dsh-craft']);
     expect([...registeredTools.keys()].sort()).toEqual([
       'artifact_create',
@@ -129,5 +125,8 @@ describe('Host plugin Cordis integration and feedback wake loop', () => {
     expect(submitRes.value.status).toBe('ok');
     expect(submitRes.value.data.wake).toEqual({ delivered: true, mode: 'followup' });
     expect(followups).toHaveLength(1);
+
+    await presetFork.dispose();
+    await hostFork.dispose();
   });
 });

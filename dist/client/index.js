@@ -142,7 +142,8 @@ __rspack_context.N(__rspack_exports);
 __rspack_context.d(__rspack_exports, {
   ArtifactCard: () => (/* reexport */ ArtifactCard),
   apply: () => (/* binding */ client_apply),
-  inject: () => (/* binding */ client_inject)
+  inject: () => (/* binding */ client_inject),
+  name: () => (/* binding */ client_name)
 });
 
 ;// CONCATENATED MODULE: external "react"
@@ -41134,6 +41135,7 @@ function ensureCraftStyles() {
 
 
 
+const client_name = 'dsh-craft';
 const client_inject = [
     'slots',
     'connection'

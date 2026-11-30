@@ -8,6 +8,7 @@ import { PresenterView } from './components/PresenterView.js';
 import { createCraftClient, type RpcCaller } from './hooks/useArtifactSync.js';
 import { ensureCraftStyles } from './styles.js';
 
+export const name = 'dsh-craft';
 export const inject = ['slots', 'connection'];
 
 function parseMetaFromProps(props: ToolCallViewProps): ArtifactSummaryMeta {

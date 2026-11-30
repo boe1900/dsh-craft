@@ -11,8 +11,8 @@ export const inject = ['tools', 'systemPrompt', 'workingDirectory', CRAFT_SERVIC
 
 export function apply(ctx: Context): void {
   const rootCtx = ctx as unknown as {
-    get(key: symbol): CraftHostService | undefined;
-    root?: { get(key: symbol): CraftHostService | undefined };
+    get(key: string): CraftHostService | undefined;
+    root?: { get(key: string): CraftHostService | undefined };
   };
   const service = rootCtx.get(CRAFT_SERVICE) ?? rootCtx.root?.get(CRAFT_SERVICE);
   if (!service) {

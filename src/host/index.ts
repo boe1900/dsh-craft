@@ -15,7 +15,7 @@ export const Config = z.object({
   artifactsDir: z.string().default('.dsh-artifacts'),
 });
 
-export const CRAFT_SERVICE = Symbol.for('dsh-craft.service');
+export const CRAFT_SERVICE = 'dshCraftService';
 
 export interface CraftHostService {
   readonly artifactsDir: string;
@@ -235,12 +235,12 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
   );
 }
 
-export async function apply(
+export function apply(
   ctx: Context,
   config: { artifactsDir?: string } = {},
-): Promise<void> {
+): void {
   const service = createCraftService(ctx, config.artifactsDir ?? '.dsh-artifacts');
-  (ctx as unknown as { provide(key: symbol, val: CraftHostService): void }).provide(
+  (ctx as unknown as { provide(key: string, val: CraftHostService): void }).provide(
     CRAFT_SERVICE,
     service,
   );
@@ -270,17 +270,7 @@ export async function apply(
       // Optional direct RPC bridge when present.
     }
   });
-
-  // Also register tools & prompt directly if this host context provides them
-  // (when mounted outside a separate preset child tree).
-  const resolver: StoreResolver = (exec) =>
-    service.resolveStoreForSession(exec.agent?.id, exec.agent);
-  if ((ctx as unknown as { tools?: unknown }).tools) {
-    registerCraftTools(ctx, resolver);
-  }
-  if ((ctx as unknown as { systemPrompt?: unknown }).systemPrompt) {
-    registerCraftPrompt(ctx);
-  }
 }
 
 export { registerCraftPrompt, registerCraftTools };
+export type { StoreResolver };

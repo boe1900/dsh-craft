@@ -2341,7 +2341,7 @@ const inject = [
 const Config = schemastery.object({
     artifactsDir: schemastery.string().default('.dsh-artifacts')
 });
-const CRAFT_SERVICE = Symbol.for('dsh-craft.service');
+const CRAFT_SERVICE = 'dshCraftService';
 function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
     const stores = new Map();
     const globalListeners = new Set();
@@ -2552,7 +2552,7 @@ function registerHttpFallback(webCtx, rpcHandler) {
             }
         }));
 }
-async function apply(ctx, config = {}) {
+function apply(ctx, config = {}) {
     const service = createCraftService(ctx, config.artifactsDir ?? '.dsh-artifacts');
     ctx.provide(CRAFT_SERVICE, service);
     const rpcHandler = makeRpcHandler(ctx, service);
@@ -2570,8 +2570,5 @@ async function apply(ctx, config = {}) {
             });
         } catch  {}
     });
-    const resolver = (exec)=>service.resolveStoreForSession(exec.agent?.id, exec.agent);
-    if (ctx.tools) registerCraftTools(ctx, resolver);
-    if (ctx.systemPrompt) registerCraftPrompt(ctx);
 }
 export { CRAFT_SERVICE, Config, apply, createCraftService, host_name as name, inject, registerCraftPrompt, registerCraftTools };

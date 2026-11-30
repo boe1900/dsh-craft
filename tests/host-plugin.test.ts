@@ -2,6 +2,8 @@ import { Context } from '@deepseek-ai/cordis';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import vm from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from '@rstest/core';
 import * as clientPlugin from '../src/client/index.js';
 import * as hostPlugin from '../src/host/index.js';
@@ -171,5 +173,126 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
 
     await fork.dispose();
+  });
+
+  it('materializes dist/client/index.js in a strict browser sandbox without Node process/Buffer', async () => {
+    const bundlePath = path.resolve(process.cwd(), 'dist/client/index.js');
+    const code = await fs.readFile(bundlePath, 'utf8');
+    const req = createRequire(import.meta.url);
+    let capturedRegistration:
+      | { id: string; factory: (r: (id: string) => unknown) => Record<string, unknown> }
+      | undefined;
+
+    const sandboxDoc = {
+      currentScript: { src: 'http://localhost/plugins/dsh-craft/client.js' },
+      baseURI: 'http://localhost/',
+      documentElement: { style: {} },
+      head: { appendChild() {}, append() {} },
+      body: { appendChild() {} },
+      getElementById() {
+        return null;
+      },
+      createElement() {
+        return { dataset: {}, style: {} };
+      },
+    };
+    const sandboxWindow: Record<string, unknown> = {
+      __ModuleLoader__: {
+        load(entry: {
+          id: string;
+          factory: (r: (id: string) => unknown) => Record<string, unknown>;
+        }) {
+          capturedRegistration = entry;
+        },
+      },
+      location: { search: '' },
+      addEventListener() {},
+    };
+    const sandbox = vm.createContext({
+      window: sandboxWindow,
+      self: sandboxWindow,
+      globalThis: sandboxWindow,
+      document: sandboxDoc,
+      navigator: { userAgent: 'Mozilla/5.0' },
+      URL,
+      URLSearchParams,
+      Element: class {},
+      HTMLElement: class {},
+      Node: class {},
+      MutationObserver: class {
+        observe() {}
+        disconnect() {}
+      },
+      setTimeout,
+      clearTimeout,
+      console,
+      Object,
+      Array,
+      Map,
+      Set,
+      WeakMap,
+      WeakSet,
+      Promise,
+      Symbol,
+      RegExp,
+      Error,
+      TypeError,
+      Uint8Array,
+      ArrayBuffer,
+      JSON,
+      Math,
+      Date,
+      Number,
+      String,
+      Boolean,
+    });
+    sandboxWindow.window = sandboxWindow;
+    sandboxWindow.document = sandboxDoc;
+
+    vm.runInContext(code, sandbox);
+    expect(capturedRegistration?.id).toBe('dsh-craft');
+
+    const browserRequire = (spec: string): unknown => {
+      if (
+        spec === 'react' ||
+        spec === 'react-dom' ||
+        spec === 'react-dom/client' ||
+        spec === 'react/jsx-runtime'
+      ) {
+        return req(spec);
+      }
+      throw new Error(`Unexpected external browser require: ${spec}`);
+    };
+
+    const exported = capturedRegistration!.factory(browserRequire);
+    expect(exported.isPlugin).toBe(true);
+    expect(exported.name).toBe('dsh-craft');
+    expect(exported.inject).toEqual(['slots']);
+    expect(typeof exported.apply).toBe('function');
+
+    const registrations: Array<{ name: string; key?: string; id?: string }> = [];
+    const mockCtx = {
+      get() {
+        return undefined;
+      },
+      inject() {},
+      slots: {
+        inject(_name: string, fn: () => () => void) {
+          return fn();
+        },
+        register(spec: { name: string; key?: string; id?: string }) {
+          registrations.push({ name: spec.name, key: spec.key, id: spec.id });
+          return () => {};
+        },
+      },
+    };
+    (exported.apply as (ctx: unknown) => void)(mockCtx);
+
+    expect(registrations.some((r) => r.name === 'sidebar.panellist' && r.id === 'craft')).toBe(true);
+    expect(registrations.some((r) => r.name === 'main' && r.key === 'craft')).toBe(true);
+    expect(
+      registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
+    ).toBe(true);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
   });
 });

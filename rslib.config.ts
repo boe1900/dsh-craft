@@ -33,6 +33,9 @@ export default defineConfig({
           index: './src/client/index.ts',
         },
         tsconfigPath: './tsconfig.build.json',
+        define: {
+          'process.env.NODE_ENV': JSON.stringify('production'),
+        },
       },
       plugins: [pluginReact()],
       format: 'cjs',

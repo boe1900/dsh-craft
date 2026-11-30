@@ -1,0 +1,6 @@
+# DSH host plugin registration for dsh-artideck.
+- insert:
+    - id: dsh-artideck
+      name: 'dsh-artideck'
+      config:
+        artifactsDir: '.dsh-artifacts'

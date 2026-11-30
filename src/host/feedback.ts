@@ -1,0 +1,172 @@
+import type { Context } from '@deepseek-ai/cordis';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import type { SessionId } from '@deepseek-ai/dsh-session';
+import type { Artifact, CommentAnchor } from '../shared/schema.js';
+
+interface WakeableAgent {
+  id?: string;
+  status?: string;
+  meta?: { origin?: string };
+  followup?(msg: unknown): void;
+  inject?(msg: unknown): void;
+  steer?(msg: unknown): void;
+}
+
+function formatAnchor(anchor: CommentAnchor): string {
+  switch (anchor.kind) {
+    case 'slide_block':
+      return anchor.blockIds.length > 0
+        ? `slide ${anchor.slideId}, blocks [${anchor.blockIds.join(', ')}]`
+        : `slide ${anchor.slideId}`;
+    case 'element':
+      return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
+    case 'block':
+      return `doc block ${anchor.blockId}`;
+    case 'verify_item':
+      return `verify item ${anchor.itemId}`;
+  }
+}
+
+/**
+ * Construct a compact, actionable feedback notice for the active Agent turn.
+ */
+export function buildFeedbackNoticeText(artifact: Artifact): string {
+  const lines: string[] = [
+    `[Artideck 反馈] Artifact: "${artifact.title}" (id: ${artifact.id}, kind: ${artifact.payload.kind}, rev: ${artifact.rev})`,
+  ];
+
+  const unconsumed = artifact.pendingHumanChanges.filter((c) => c.seq > artifact.agentAckedSeq);
+  if (unconsumed.length > 0) {
+    lines.push(`- 用户未消费的直接编辑 (${unconsumed.length}项):`);
+    for (const ch of unconsumed.slice(0, 10)) {
+      lines.push(
+        `  * [${ch.targetType}] ${ch.targetId}.${ch.field}: ${JSON.stringify(ch.previousValue)} -> ${JSON.stringify(ch.currentValue)}`,
+      );
+    }
+  }
+
+  if (artifact.payload.kind === 'artboard') {
+    const p = artifact.payload;
+    lines.push(`- Artboard 轮次状态: ${p.roundStatus}`);
+    if (p.selectedVariantId) {
+      lines.push(`- 已选方案: ${p.selectedVariantId}`);
+    }
+    for (const grp of p.groups) {
+      if (grp.selectedVariantId) {
+        lines.push(`  * 分组 "${grp.title}" (${grp.id}) 已选: ${grp.selectedVariantId}`);
+      }
+      if (grp.verdict && grp.verdict !== 'pending') {
+        lines.push(`  * 验收组 "${grp.title}" (${grp.id}) 结论: ${grp.verdict}`);
+      }
+    }
+    if (p.inspectorTweaks.length > 0) {
+      lines.push(`- Inspector 样式微调 (${p.inspectorTweaks.length}项):`);
+      for (const tw of p.inspectorTweaks.slice(0, 8)) {
+        lines.push(`  * ${tw.variantId} ${tw.selector}: ${tw.property} = ${tw.toValue}`);
+      }
+    }
+    if (p.removedElements.length > 0) {
+      lines.push(`- 用户标记移除元素 (${p.removedElements.length}项):`);
+      for (const rm of p.removedElements.slice(0, 8)) {
+        lines.push(`  * ${rm.variantId} ${rm.selector}`);
+      }
+    }
+  } else if (artifact.payload.kind === 'document') {
+    const answered = artifact.payload.blocks.flatMap((b) =>
+      (b.asks ?? [])
+        .filter((a) => a.chosenValue !== undefined)
+        .map((a) => `block ${b.blockId} / ask ${a.askId}: ${a.chosenValue}`),
+    );
+    if (answered.length > 0) {
+      lines.push(`- 文档内联问题选择 (${answered.length}项):`);
+      for (const item of answered) lines.push(`  * ${item}`);
+    }
+  } else if (artifact.payload.kind === 'verify') {
+    const p = artifact.payload;
+    lines.push(`- 验收总结论: ${p.overallVerdict}`);
+    const rejected = p.claims.filter((c) => c.userVerdict === 'reject');
+    if (rejected.length > 0) {
+      lines.push(`- 人工驳回项 (${rejected.length}条):`);
+      for (const c of rejected) lines.push(`  * [${c.id}] ${c.claim}`);
+    }
+  }
+
+  const runtimeWarnings = artifact.diagnostics.runtimeIssues;
+  if (runtimeWarnings.length > 0) {
+    lines.push(`- 浏览器运行时诊断 (${runtimeWarnings.length}条):`);
+    for (const w of runtimeWarnings.slice(0, 6)) {
+      lines.push(`  * [${w.code}] ${w.location ?? ''} ${w.message}`.trim());
+    }
+  }
+
+  const openForAgent = artifact.comments.filter(
+    (c) => c.status === 'open' && c.waitingOn === 'agent',
+  );
+  if (openForAgent.length > 0) {
+    lines.push(`- 未解决批注 (${openForAgent.length}条):`);
+    for (const [idx, c] of openForAgent.entries()) {
+      const latestText =
+        c.replies.length > 0 ? c.replies[c.replies.length - 1]!.body : c.body;
+      lines.push(
+        `  ${idx + 1}. [comment_id: ${c.id} | 锚点: ${formatAnchor(c.anchor)}${c.orphan ? ' (孤儿锚点)' : ''}]: "${latestText}"`,
+      );
+    }
+  }
+
+  lines.push(
+    '请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。',
+  );
+  return lines.join('\n');
+}
+
+/**
+ * Wake the owning DSH Agent session using followup (when idle) or inject/steer (when active).
+ */
+export async function deliverFeedbackWake(
+  ctx: Context,
+  artifact: Artifact,
+): Promise<{ delivered: boolean; mode?: 'followup' | 'inject' | 'steer' }> {
+  const sid = artifact.sessionId as SessionId;
+  const agentsSvc = (ctx as unknown as {
+    agents?: { get?(id: SessionId): WakeableAgent | undefined };
+    sessionController?: { resolveAgent?(id: SessionId): Promise<WakeableAgent | undefined> };
+  }).agents;
+
+  let agent = agentsSvc?.get?.(sid);
+  if (!agent) {
+    const controller = (ctx as unknown as {
+      sessionController?: { resolveAgent?(id: SessionId): Promise<WakeableAgent | undefined> };
+    }).sessionController;
+    agent = await controller?.resolveAgent?.(sid);
+  }
+
+  if (!agent || agent.meta?.origin === 'subagent') {
+    return { delivered: false };
+  }
+
+  const text = buildFeedbackNoticeText(artifact);
+  const message = createUserMessage({
+    content: [{ type: 'text', text }],
+    source: {
+      kind: 'user',
+    },
+  });
+
+  if (agent.status === 'idle' && typeof agent.followup === 'function') {
+    agent.followup(message);
+    return { delivered: true, mode: 'followup' };
+  }
+  if (typeof agent.inject === 'function') {
+    agent.inject(message);
+    return { delivered: true, mode: 'inject' };
+  }
+  if (typeof agent.steer === 'function') {
+    agent.steer(message);
+    return { delivered: true, mode: 'steer' };
+  }
+  if (typeof agent.followup === 'function') {
+    agent.followup(message);
+    return { delivered: true, mode: 'followup' };
+  }
+  return { delivered: false };
+}

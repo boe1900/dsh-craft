@@ -1,0 +1,1088 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { parseTweaksFromHtml, resolveTweakValues } from '../shared/tweaks.js';
+import {
+  ArtifactSchema,
+  type Artifact,
+  type ArtifactPayload,
+  type CommentAnchor,
+  type CommentPin,
+  type CommentReplyInput,
+  type DiagnosticItem,
+  type DocPatchOp,
+  type HumanChangeEntry,
+  type SlidePatchOp,
+  type VerifyClaim,
+  type VerifyGap,
+} from '../shared/schema.js';
+import type {
+  ReportRuntimeDiagnosticsRequest,
+  SubmitFeedbackRequest,
+  UserEditOperation,
+} from '../shared/protocol.js';
+import {
+  detectSlideHumanOverwrites,
+  runStaticDiagnostics,
+  validateVerifyClaims,
+} from './diagnostics.js';
+
+export class ConflictError extends Error {
+  readonly code = 'CONFLICT';
+  readonly latestArtifact: Artifact;
+  constructor(message: string, latestArtifact: Artifact) {
+    super(message);
+    this.name = 'ConflictError';
+    this.latestArtifact = latestArtifact;
+  }
+}
+
+export class UnconsumedHumanEditsError extends Error {
+  readonly code = 'E_UNCONSUMED_HUMAN_EDITS';
+  readonly changes: HumanChangeEntry[];
+  constructor(artifactId: string, changes: HumanChangeEntry[]) {
+    super(
+      `Artifact "${artifactId}" has ${changes.length} unconsumed human edit(s). Call artifact_get first to inspect user edits before patching.`,
+    );
+    this.name = 'UnconsumedHumanEditsError';
+    this.changes = changes;
+  }
+}
+
+export class UnreadCommentError extends Error {
+  readonly code = 'E_REJECT_OPEN';
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnreadCommentError';
+  }
+}
+
+export interface StoreListener {
+  (artifact: Artifact): void;
+}
+
+export class ArtifactStore {
+  private readonly rootDir: string;
+  private readonly cache = new Map<string, Artifact>();
+  private readonly listeners = new Set<StoreListener>();
+
+  constructor(workspaceRoot: string, artifactsSubdir = '.dsh-artifacts') {
+    this.rootDir = path.resolve(workspaceRoot, artifactsSubdir);
+  }
+
+  get baseDir(): string {
+    return this.rootDir;
+  }
+
+  onUpdate(listener: StoreListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emitUpdate(artifact: Artifact): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(artifact);
+      } catch {
+        // Isolate listener failures.
+      }
+    }
+  }
+
+  private filePath(artifactId: string): string {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(artifactId)) {
+      throw new Error(`Invalid artifactId "${artifactId}"`);
+    }
+    return path.join(this.rootDir, artifactId, 'artifact.json');
+  }
+
+  private lookupSync = (artifactId: string): Artifact | undefined => {
+    if (this.cache.has(artifactId)) return this.cache.get(artifactId);
+    try {
+      const raw = fs.readFileSync(this.filePath(artifactId), 'utf8');
+      const parsed = ArtifactSchema.parse(JSON.parse(raw));
+      this.cache.set(artifactId, parsed);
+      return parsed;
+    } catch {
+      return undefined;
+    }
+  };
+
+  async read(artifactId: string): Promise<Artifact | undefined> {
+    try {
+      const raw = await fsp.readFile(this.filePath(artifactId), 'utf8');
+      const parsed = ArtifactSchema.parse(JSON.parse(raw));
+      this.cache.set(artifactId, parsed);
+      return parsed;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined;
+      throw err;
+    }
+  }
+
+  async require(artifactId: string): Promise<Artifact> {
+    const artifact = await this.read(artifactId);
+    if (!artifact) throw new Error(`Artifact "${artifactId}" not found.`);
+    return artifact;
+  }
+
+  async listBySession(sessionId?: string): Promise<Artifact[]> {
+    let entries: fs.Dirent[];
+    try {
+      entries = await fsp.readdir(this.rootDir, { withFileTypes: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
+      throw err;
+    }
+
+    const items: Artifact[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const art = await this.read(entry.name);
+      if (art && (!sessionId || art.sessionId === sessionId)) {
+        items.push(art);
+      }
+    }
+    items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return items;
+  }
+
+  private async writeAtomic(artifact: Artifact): Promise<Artifact> {
+    const target = this.filePath(artifact.id);
+    const dir = path.dirname(target);
+    await fsp.mkdir(dir, { recursive: true });
+    const tmp = `${target}.tmp.${process.pid}.${randomUUID().slice(0, 8)}`;
+    const normalized = ArtifactSchema.parse(artifact);
+    await fsp.writeFile(tmp, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
+    await fsp.rename(tmp, target);
+    this.cache.set(normalized.id, normalized);
+    this.emitUpdate(normalized);
+    return normalized;
+  }
+
+  private finalizeAgentArtifact(artifact: Artifact): Artifact {
+    let next = artifact;
+    if (next.payload.kind === 'verify') {
+      const { normalizedClaims } = validateVerifyClaims(next.payload.claims);
+      next = {
+        ...next,
+        payload: {
+          ...next.payload,
+          claims: normalizedClaims,
+        },
+      };
+    }
+    if (next.payload.kind === 'html') {
+      const parsed = parseTweaksFromHtml(next.payload.html);
+      const tweakSchema =
+        Object.keys(parsed.controls).length > 0 ? parsed.controls : next.payload.tweakSchema;
+      next = {
+        ...next,
+        payload: {
+          ...next.payload,
+          tweakSchema,
+          tweakValues: resolveTweakValues(tweakSchema, next.payload.tweakValues),
+        },
+      };
+    }
+
+    const staticIssues = runStaticDiagnostics(next, this.lookupSync);
+    const updatedComments = markOrphanedComments(next);
+    return {
+      ...next,
+      comments: updatedComments,
+      diagnostics: {
+        ...next.diagnostics,
+        staticIssues,
+      },
+    };
+  }
+
+  async create(input: {
+    id?: string;
+    sessionId: string;
+    title: string;
+    payload: ArtifactPayload;
+  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
+    const id = input.id ?? `art_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const now = new Date().toISOString();
+    const initial: Artifact = {
+      id,
+      sessionId: input.sessionId,
+      title: input.title,
+      rev: 1,
+      lastEditedBy: 'agent',
+      updatedAt: now,
+      humanEditSeq: 0,
+      agentAckedSeq: 0,
+      pendingHumanChanges: [],
+      diagnostics: {
+        staticIssues: [],
+        runtimeIssues: [],
+        browserCheckedRev: 0,
+      },
+      payload: input.payload,
+      comments: [],
+    };
+    const finalized = this.finalizeAgentArtifact(initial);
+    const saved = await this.writeAtomic(finalized);
+    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
+  }
+
+  async getForAgent(
+    artifactId: string,
+    ackHumanChanges = true,
+  ): Promise<{
+    artifact: Artifact;
+    snapshotRev: number;
+    unconsumedHumanChanges: HumanChangeEntry[];
+  }> {
+    const current = await this.require(artifactId);
+    const unconsumedHumanChanges = current.pendingHumanChanges.filter(
+      (c) => c.seq > current.agentAckedSeq,
+    );
+
+    const hasUnread = current.comments.some((c) => c.unreadByAgent);
+    const needsAck = ackHumanChanges && (current.agentAckedSeq < current.humanEditSeq || hasUnread);
+
+    if (!needsAck) {
+      return {
+        artifact: current,
+        snapshotRev: current.rev,
+        unconsumedHumanChanges,
+      };
+    }
+
+    const updated: Artifact = {
+      ...current,
+      agentAckedSeq: current.humanEditSeq,
+      comments: current.comments.map((c) => (c.unreadByAgent ? { ...c, unreadByAgent: false } : c)),
+    };
+    const saved = await this.writeAtomic(updated);
+    return {
+      artifact: saved,
+      snapshotRev: saved.rev,
+      unconsumedHumanChanges,
+    };
+  }
+
+  async patchSlides(input: {
+    artifactId: string;
+    ops: SlidePatchOp[];
+    replyToComments?: CommentReplyInput[];
+    snapshotRev?: number;
+    overwriteReason?: string;
+  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
+    const current = await this.require(input.artifactId);
+    if (current.payload.kind !== 'slides') {
+      throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not slides.`);
+    }
+
+    const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
+    if (unconsumed.length > 0 && !input.overwriteReason) {
+      throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
+    }
+
+    let slides = [...current.payload.slides];
+    let nextPayload = { ...current.payload };
+    const overwriteWarnings: DiagnosticItem[] = [];
+
+    for (const op of input.ops) {
+      switch (op.op) {
+        case 'replaceSlide': {
+          const idx = slides.findIndex((s) => s.slideId === op.slide.slideId);
+          if (idx === -1) throw new Error(`Slide "${op.slide.slideId}" not found.`);
+          overwriteWarnings.push(
+            ...detectSlideHumanOverwrites(current.pendingHumanChanges, op.slide.slideId, op.slide),
+          );
+          slides[idx] = op.slide;
+          break;
+        }
+        case 'insertSlideAfter': {
+          if (slides.some((s) => s.slideId === op.slide.slideId)) {
+            throw new Error(`Slide "${op.slide.slideId}" already exists.`);
+          }
+          if (op.afterSlideId === null) {
+            slides.unshift(op.slide);
+          } else {
+            const idx = slides.findIndex((s) => s.slideId === op.afterSlideId);
+            if (idx === -1) throw new Error(`afterSlideId "${op.afterSlideId}" not found.`);
+            slides.splice(idx + 1, 0, op.slide);
+          }
+          break;
+        }
+        case 'deleteSlide': {
+          const idx = slides.findIndex((s) => s.slideId === op.slideId);
+          if (idx === -1) throw new Error(`Slide "${op.slideId}" not found.`);
+          if (slides.length <= 1) throw new Error('Cannot delete the last slide in a deck.');
+          overwriteWarnings.push(
+            ...detectSlideHumanOverwrites(current.pendingHumanChanges, op.slideId, null),
+          );
+          slides.splice(idx, 1);
+          break;
+        }
+        case 'reorderSlides': {
+          const map = new Map(slides.map((s) => [s.slideId, s]));
+          const reordered = op.slideIds.map((id) => {
+            const found = map.get(id);
+            if (!found) throw new Error(`Unknown slideId "${id}" in reorderSlides.`);
+            map.delete(id);
+            return found;
+          });
+          slides = [...reordered, ...map.values()];
+          break;
+        }
+        case 'patchBlock': {
+          const idx = slides.findIndex((s) => s.slideId === op.slideId);
+          if (idx === -1) throw new Error(`Slide "${op.slideId}" not found.`);
+          const targetSlide = slides[idx];
+          const bIdx = targetSlide.blocks.findIndex((b) => b.blockId === op.blockId);
+          if (bIdx === -1) {
+            throw new Error(`Block "${op.blockId}" not found on slide "${op.slideId}".`);
+          }
+          const updatedSlide = {
+            ...targetSlide,
+            blocks: targetSlide.blocks.map((b, i) =>
+              i === bIdx
+                ? {
+                    ...b,
+                    ...op.patch,
+                    style: op.patch.style ? { ...b.style, ...op.patch.style } : b.style,
+                  }
+                : b,
+            ),
+          };
+          overwriteWarnings.push(
+            ...detectSlideHumanOverwrites(current.pendingHumanChanges, op.slideId, updatedSlide),
+          );
+          slides[idx] = updatedSlide;
+          break;
+        }
+        case 'setTheme': {
+          nextPayload = {
+            ...nextPayload,
+            ...(op.themePreset !== undefined ? { themePreset: op.themePreset } : {}),
+            ...(op.theme !== undefined ? { theme: op.theme } : {}),
+            ...(op.accentColor !== undefined ? { accentColor: op.accentColor } : {}),
+            ...(op.aspectRatio !== undefined ? { aspectRatio: op.aspectRatio } : {}),
+          };
+          break;
+        }
+      }
+    }
+
+    const updatedComments = input.replyToComments
+      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
+      : current.comments;
+
+    const next = this.finalizeAgentArtifact({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'agent',
+      updatedAt: new Date().toISOString(),
+      payload: { ...nextPayload, slides },
+      comments: updatedComments,
+    });
+    if (overwriteWarnings.length > 0) {
+      next.diagnostics.staticIssues.push(...overwriteWarnings);
+    }
+
+    const saved = await this.writeAtomic(next);
+    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
+  }
+
+  async updateHtml(input: {
+    artifactId: string;
+    variantId?: string;
+    html: string;
+    sharedTokensCss?: string;
+    replyToComments?: CommentReplyInput[];
+    snapshotRev?: number;
+  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
+    const current = await this.require(input.artifactId);
+    let nextPayload: ArtifactPayload;
+
+    if (current.payload.kind === 'html') {
+      nextPayload = {
+        ...current.payload,
+        html: input.html,
+      };
+    } else if (current.payload.kind === 'artboard') {
+      const targetId = input.variantId ?? current.payload.variants[0]?.id;
+      const idx = current.payload.variants.findIndex((v) => v.id === targetId);
+      if (idx === -1) {
+        throw new Error(`Artboard variant "${targetId}" not found.`);
+      }
+      const variants = current.payload.variants.map((v, i) =>
+        i === idx ? { ...v, html: input.html } : v,
+      );
+      nextPayload = {
+        ...current.payload,
+        variants,
+        ...(input.sharedTokensCss !== undefined
+          ? { sharedTokensCss: input.sharedTokensCss }
+          : {}),
+      };
+    } else {
+      throw new Error(`Artifact "${input.artifactId}" (${current.payload.kind}) does not support HTML updates.`);
+    }
+
+    const updatedComments = input.replyToComments
+      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
+      : current.comments;
+
+    const next = this.finalizeAgentArtifact({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'agent',
+      updatedAt: new Date().toISOString(),
+      payload: nextPayload,
+      comments: updatedComments,
+    });
+    const saved = await this.writeAtomic(next);
+    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
+  }
+
+  async patchDoc(input: {
+    artifactId: string;
+    ops: DocPatchOp[];
+    noteAsks?: Array<{ blockId: string; askId: string }>;
+    replyToComments?: CommentReplyInput[];
+    snapshotRev?: number;
+    overwriteReason?: string;
+  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
+    const current = await this.require(input.artifactId);
+    if (current.payload.kind !== 'document') {
+      throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not document.`);
+    }
+
+    const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
+    if (unconsumed.length > 0 && !input.overwriteReason) {
+      throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
+    }
+
+    const blocks = [...current.payload.blocks];
+    const overwriteWarnings: DiagnosticItem[] = [];
+
+    for (const op of input.ops) {
+      if (op.op === 'replace') {
+        const idx = blocks.findIndex((b) => b.blockId === op.block.blockId);
+        if (idx === -1) throw new Error(`Document block "${op.block.blockId}" not found.`);
+        const humanChange = current.pendingHumanChanges.find(
+          (c) => c.targetType === 'doc_block' && c.targetId === op.block.blockId,
+        );
+        if (humanChange && humanChange.currentValue !== op.block.markdown) {
+          overwriteWarnings.push({
+            code: 'W_HUMAN_EDIT_OVERWRITTEN',
+            severity: 'warning',
+            source: 'static',
+            location: op.block.blockId,
+            message: `Document block "${op.block.blockId}" had user edit "${String(humanChange.currentValue).slice(0, 80)}" modified by agent patch.`,
+          });
+        }
+        blocks[idx] = op.block;
+      } else if (op.op === 'insertAfter') {
+        if (blocks.some((b) => b.blockId === op.block.blockId)) {
+          throw new Error(`Document block "${op.block.blockId}" already exists.`);
+        }
+        if (op.afterBlockId === null) {
+          blocks.unshift(op.block);
+        } else {
+          const idx = blocks.findIndex((b) => b.blockId === op.afterBlockId);
+          if (idx === -1) throw new Error(`afterBlockId "${op.afterBlockId}" not found.`);
+          blocks.splice(idx + 1, 0, op.block);
+        }
+      } else if (op.op === 'delete') {
+        const idx = blocks.findIndex((b) => b.blockId === op.blockId);
+        if (idx === -1) throw new Error(`Document block "${op.blockId}" not found.`);
+        const humanChange = current.pendingHumanChanges.find(
+          (c) => c.targetType === 'doc_block' && c.targetId === op.blockId,
+        );
+        if (humanChange) {
+          overwriteWarnings.push({
+            code: 'W_HUMAN_EDIT_OVERWRITTEN',
+            severity: 'warning',
+            source: 'static',
+            location: op.blockId,
+            message: `Document block "${op.blockId}" was edited by the user and deleted by agent patch.`,
+          });
+        }
+        blocks.splice(idx, 1);
+      }
+    }
+
+    if (input.noteAsks?.length) {
+      for (const note of input.noteAsks) {
+        const idx = blocks.findIndex((b) => b.blockId === note.blockId);
+        if (idx !== -1 && blocks[idx].asks) {
+          blocks[idx] = {
+            ...blocks[idx],
+            asks: blocks[idx].asks!.map((a) =>
+              a.askId === note.askId ? { ...a, submitted: true } : a,
+            ),
+          };
+        }
+      }
+    }
+
+    const updatedComments = input.replyToComments
+      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
+      : current.comments;
+
+    const next = this.finalizeAgentArtifact({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'agent',
+      updatedAt: new Date().toISOString(),
+      payload: { kind: 'document', blocks },
+      comments: updatedComments,
+    });
+    if (overwriteWarnings.length > 0) {
+      next.diagnostics.staticIssues.push(...overwriteWarnings);
+    }
+
+    const saved = await this.writeAtomic(next);
+    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
+  }
+
+  async patchVerify(input: {
+    artifactId: string;
+    upsertClaims?: VerifyClaim[];
+    upsertGaps?: VerifyGap[];
+    builtUrlOrHtml?: string;
+    replyToComments?: CommentReplyInput[];
+    snapshotRev?: number;
+  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
+    const current = await this.require(input.artifactId);
+    if (current.payload.kind !== 'verify') {
+      throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not verify.`);
+    }
+
+    const existingClaims = new Map(current.payload.claims.map((c) => [c.id, c]));
+    for (const incoming of input.upsertClaims ?? []) {
+      const prev = existingClaims.get(incoming.id);
+      if (prev && prev.humanLockedRejected) {
+        // Human Reject Lock: agent cannot clear human rejection or flip verdict back to pass
+        existingClaims.set(incoming.id, {
+          ...incoming,
+          userVerdict: 'reject',
+          humanLockedRejected: true,
+        });
+      } else {
+        existingClaims.set(incoming.id, {
+          ...incoming,
+          userVerdict: prev?.userVerdict ?? incoming.userVerdict,
+          humanLockedRejected: prev?.humanLockedRejected ?? false,
+        });
+      }
+    }
+
+    const existingGaps = new Map(current.payload.gaps.map((g) => [g.id, g]));
+    for (const gap of input.upsertGaps ?? []) {
+      const prev = existingGaps.get(gap.id);
+      existingGaps.set(gap.id, { ...gap, waived: prev?.waived ?? gap.waived });
+    }
+
+    const updatedComments = input.replyToComments
+      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
+      : current.comments;
+
+    const next = this.finalizeAgentArtifact({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'agent',
+      updatedAt: new Date().toISOString(),
+      payload: {
+        ...current.payload,
+        ...(input.builtUrlOrHtml !== undefined ? { builtUrlOrHtml: input.builtUrlOrHtml } : {}),
+        claims: [...existingClaims.values()],
+        gaps: [...existingGaps.values()],
+      },
+      comments: updatedComments,
+    });
+    const saved = await this.writeAtomic(next);
+    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
+  }
+
+  async resolveComments(input: {
+    artifactId: string;
+    snapshotRev?: number;
+    resolutions: Array<{ commentId: string; reply: string }>;
+  }): Promise<Artifact> {
+    const current = await this.require(input.artifactId);
+    const updatedComments = applyAgentReplies(
+      current,
+      input.resolutions.map((r) => ({ ...r, resolve: true })),
+      input.snapshotRev,
+    );
+    const next: Artifact = {
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'agent',
+      updatedAt: new Date().toISOString(),
+      comments: updatedComments,
+    };
+    return this.writeAtomic(next);
+  }
+
+  async applyUserEdit(req: UserEditOperation): Promise<Artifact> {
+    const current = await this.require(req.artifactId);
+    if (current.rev !== req.expectedRev) {
+      throw new ConflictError(
+        `Revision conflict on "${req.artifactId}": expected ${req.expectedRev}, disk has ${current.rev}.`,
+        current,
+      );
+    }
+
+    const now = new Date().toISOString();
+    let seq = current.humanEditSeq;
+    const pending = [...current.pendingHumanChanges];
+    const recordChange = (
+      targetType: HumanChangeEntry['targetType'],
+      targetId: string,
+      field: string,
+      previousValue: unknown,
+      currentValue: unknown,
+    ) => {
+      seq += 1;
+      const existingIdx = pending.findIndex(
+        (c) => c.targetType === targetType && c.targetId === targetId && c.field === field,
+      );
+      if (existingIdx !== -1 && pending[existingIdx].seq > current.agentAckedSeq) {
+        pending[existingIdx] = {
+          ...pending[existingIdx],
+          seq,
+          currentValue,
+          editedAt: now,
+        };
+      } else {
+        pending.push({
+          seq,
+          targetType,
+          targetId,
+          field,
+          previousValue,
+          currentValue,
+          editedAt: now,
+        });
+      }
+    };
+
+    let nextPayload: ArtifactPayload = current.payload;
+    const m = req.mutation;
+
+    if (m.kind === 'slides_edit' && current.payload.kind === 'slides') {
+      nextPayload = {
+        ...current.payload,
+        slides: current.payload.slides.map((s) => {
+          if (s.slideId !== m.slideId) return s;
+          for (const [k, v] of Object.entries(m.patch)) {
+            recordChange('slide', s.slideId, k, (s as Record<string, unknown>)[k], v);
+          }
+          return { ...s, ...m.patch };
+        }),
+      };
+    } else if (m.kind === 'slides_block_edit' && current.payload.kind === 'slides') {
+      nextPayload = {
+        ...current.payload,
+        slides: current.payload.slides.map((s) => {
+          if (s.slideId !== m.slideId) return s;
+          return {
+            ...s,
+            blocks: s.blocks.map((b) => {
+              if (b.blockId !== m.blockId) return b;
+              for (const [k, v] of Object.entries(m.patch)) {
+                if (k === 'style' && v && typeof v === 'object') {
+                  for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) {
+                    recordChange(
+                      'slide_block',
+                      `${s.slideId}:${b.blockId}`,
+                      `style.${sk}`,
+                      (b.style as Record<string, unknown> | undefined)?.[sk],
+                      sv,
+                    );
+                  }
+                } else {
+                  recordChange(
+                    'slide_block',
+                    `${s.slideId}:${b.blockId}`,
+                    k,
+                    (b as Record<string, unknown>)[k],
+                    v,
+                  );
+                }
+              }
+              return {
+                ...b,
+                ...m.patch,
+                style:
+                  m.patch.style && typeof m.patch.style === 'object'
+                    ? { ...b.style, ...(m.patch.style as Record<string, unknown>) }
+                    : b.style,
+              };
+            }),
+          };
+        }),
+      };
+    } else if (m.kind === 'slides_reorder' && current.payload.kind === 'slides') {
+      const map = new Map(current.payload.slides.map((s) => [s.slideId, s]));
+      const prevOrder = current.payload.slides.map((s) => s.slideId);
+      const reordered = m.slideIds.map((id) => map.get(id)).filter((s): s is NonNullable<typeof s> => Boolean(s));
+      for (const s of map.values()) {
+        if (!m.slideIds.includes(s.slideId)) reordered.push(s);
+      }
+      recordChange('slide_order', current.id, 'order', prevOrder, reordered.map((s) => s.slideId));
+      nextPayload = { ...current.payload, slides: reordered };
+    } else if (m.kind === 'doc_block_edit' && current.payload.kind === 'document') {
+      nextPayload = {
+        ...current.payload,
+        blocks: current.payload.blocks.map((b) => {
+          if (b.blockId !== m.blockId) return b;
+          recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
+          return { ...b, markdown: m.markdown };
+        }),
+      };
+    } else if (m.kind === 'doc_ask_select' && current.payload.kind === 'document') {
+      nextPayload = {
+        ...current.payload,
+        blocks: current.payload.blocks.map((b) =>
+          b.blockId === m.blockId && b.asks
+            ? {
+                ...b,
+                asks: b.asks.map((a) =>
+                  a.askId === m.askId ? { ...a, chosenValue: m.chosenValue } : a,
+                ),
+              }
+            : b,
+        ),
+      };
+    } else if (m.kind === 'doc_question_select' && current.payload.kind === 'document') {
+      nextPayload = {
+        ...current.payload,
+        blocks: current.payload.blocks.map((b) =>
+          b.blockId === m.blockId ? { ...b, chosenOption: m.chosenOption } : b,
+        ),
+      };
+    } else if (m.kind === 'html_control_state' && current.payload.kind === 'html') {
+      nextPayload = {
+        ...current.payload,
+        controlState: { ...current.payload.controlState, ...m.controlState },
+      };
+    } else if (m.kind === 'html_tweak_values' && current.payload.kind === 'html') {
+      const nextTweaks = resolveTweakValues(current.payload.tweakSchema, {
+        ...current.payload.tweakValues,
+        ...m.tweakValues,
+      });
+      recordChange('html_tweak', current.id, 'tweakValues', current.payload.tweakValues, nextTweaks);
+      nextPayload = { ...current.payload, tweakValues: nextTweaks };
+    } else if (m.kind === 'artboard_select' && current.payload.kind === 'artboard') {
+      nextPayload = {
+        ...current.payload,
+        selectedVariantId: m.groupId ? current.payload.selectedVariantId : m.variantId,
+        groups: current.payload.groups.map((g) =>
+          g.id === m.groupId ? { ...g, selectedVariantId: m.variantId } : g,
+        ),
+      };
+    } else if (m.kind === 'artboard_withdraw' && current.payload.kind === 'artboard') {
+      nextPayload = { ...current.payload, roundStatus: 'draft' };
+    } else if (m.kind === 'artboard_inspector_tweak' && current.payload.kind === 'artboard') {
+      const filtered = current.payload.inspectorTweaks.filter(
+        (t) => !(t.variantId === m.tweak.variantId && t.selector === m.tweak.selector && t.property === m.tweak.property),
+      );
+      recordChange('artboard_tweak', m.tweak.variantId, `${m.tweak.selector}:${m.tweak.property}`, m.tweak.fromValue, m.tweak.toValue);
+      nextPayload = { ...current.payload, inspectorTweaks: [...filtered, m.tweak] };
+    } else if (m.kind === 'artboard_remove_element' && current.payload.kind === 'artboard') {
+      nextPayload = {
+        ...current.payload,
+        removedElements: [
+          ...current.payload.removedElements,
+          { variantId: m.variantId, selector: m.selector, text: m.text },
+        ],
+      };
+    } else if (m.kind === 'verify_claim_verdict' && current.payload.kind === 'verify') {
+      const nextClaims = current.payload.claims.map((c) => {
+        if (c.id !== m.claimId) return c;
+        const locked = m.verdict === 'reject' ? true : m.verdict === 'pass' || m.verdict === 'waive' ? false : c.humanLockedRejected;
+        return { ...c, userVerdict: m.verdict, humanLockedRejected: locked };
+      });
+      nextPayload = { ...current.payload, claims: nextClaims };
+    } else if (m.kind === 'verify_gap_waive' && current.payload.kind === 'verify') {
+      nextPayload = {
+        ...current.payload,
+        gaps: current.payload.gaps.map((g) => (g.id === m.gapId ? { ...g, waived: m.waived } : g)),
+      };
+    } else if (m.kind === 'verify_overall_verdict' && current.payload.kind === 'verify') {
+      nextPayload = { ...current.payload, overallVerdict: m.verdict };
+    } else {
+      throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
+    }
+
+    const staticIssues = runStaticDiagnostics(
+      { ...current, payload: nextPayload },
+      this.lookupSync,
+    );
+
+    const next: Artifact = {
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'user',
+      updatedAt: now,
+      humanEditSeq: seq,
+      pendingHumanChanges: pending,
+      payload: nextPayload,
+      diagnostics: {
+        ...current.diagnostics,
+        staticIssues,
+      },
+    };
+    return this.writeAtomic(next);
+  }
+
+  async addComment(input: {
+    artifactId: string;
+    expectedRev: number;
+    anchor: CommentAnchor;
+    body: string;
+  }): Promise<Artifact> {
+    const current = await this.require(input.artifactId);
+    if (current.rev !== input.expectedRev) {
+      throw new ConflictError(
+        `Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`,
+        current,
+      );
+    }
+    const now = new Date().toISOString();
+    const pin: CommentPin = {
+      id: `c_${randomUUID().replace(/-/g, '').slice(0, 8)}`,
+      author: 'user',
+      anchor: input.anchor,
+      body: input.body,
+      status: 'open',
+      waitingOn: 'agent',
+      unreadByAgent: true,
+      orphan: false,
+      createdAt: now,
+      updatedAt: now,
+      replies: [],
+    };
+    return this.writeAtomic({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'user',
+      updatedAt: now,
+      comments: [...current.comments, pin],
+    });
+  }
+
+  async replyCommentAsUser(input: {
+    artifactId: string;
+    expectedRev: number;
+    commentId: string;
+    body: string;
+  }): Promise<Artifact> {
+    const current = await this.require(input.artifactId);
+    if (current.rev !== input.expectedRev) {
+      throw new ConflictError(
+        `Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`,
+        current,
+      );
+    }
+    const now = new Date().toISOString();
+    const comments = current.comments.map((c) => {
+      if (c.id !== input.commentId) return c;
+      return {
+        ...c,
+        status: 'open' as const,
+        waitingOn: 'agent' as const,
+        unreadByAgent: true,
+        updatedAt: now,
+        replies: [
+          ...c.replies,
+          { id: `r_${randomUUID().slice(0, 8)}`, author: 'user' as const, body: input.body, createdAt: now },
+        ],
+      };
+    });
+    return this.writeAtomic({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'user',
+      updatedAt: now,
+      comments,
+    });
+  }
+
+  async applyFeedbackSubmission(req: SubmitFeedbackRequest): Promise<Artifact> {
+    let working = await this.require(req.artifactId);
+    if (working.rev !== req.expectedRev) {
+      throw new ConflictError(
+        `Revision conflict on "${req.artifactId}": expected ${req.expectedRev}, disk has ${working.rev}.`,
+        working,
+      );
+    }
+
+    const now = new Date().toISOString();
+    let payload = working.payload;
+
+    if (payload.kind === 'artboard') {
+      payload = {
+        ...payload,
+        roundStatus: req.action === 'withdraw' ? 'draft' : 'submitted',
+        ...(req.selectedVariantId !== undefined ? { selectedVariantId: req.selectedVariantId } : {}),
+      };
+    } else if (payload.kind === 'verify' && req.overallVerdict !== undefined) {
+      payload = {
+        ...payload,
+        overallVerdict: req.overallVerdict,
+      };
+    }
+
+    let comments = [...working.comments];
+    for (const c of req.newComments ?? []) {
+      comments.push({
+        id: `c_${randomUUID().replace(/-/g, '').slice(0, 8)}`,
+        author: 'user',
+        anchor: c.anchor,
+        body: c.body,
+        status: 'open',
+        waitingOn: 'agent',
+        unreadByAgent: true,
+        orphan: false,
+        createdAt: now,
+        updatedAt: now,
+        replies: [],
+      });
+    }
+
+    if (req.replyToComment) {
+      comments = comments.map((c) =>
+        c.id === req.replyToComment!.commentId
+          ? {
+              ...c,
+              status: 'open',
+              waitingOn: 'agent',
+              unreadByAgent: true,
+              updatedAt: now,
+              replies: [
+                ...c.replies,
+                {
+                  id: `r_${randomUUID().slice(0, 8)}`,
+                  author: 'user',
+                  body: req.replyToComment!.body,
+                  createdAt: now,
+                },
+              ],
+            }
+          : c,
+      );
+    }
+
+    working = {
+      ...working,
+      rev: working.rev + 1,
+      lastEditedBy: 'user',
+      updatedAt: now,
+      payload,
+      comments,
+    };
+    return this.writeAtomic(working);
+  }
+
+  async reportRuntimeDiagnostics(req: ReportRuntimeDiagnosticsRequest): Promise<Artifact> {
+    const current = await this.require(req.artifactId);
+    if (req.rev < current.rev) {
+      // Stale browser measurement from an older rev: ignore silently.
+      return current;
+    }
+    const next: Artifact = {
+      ...current,
+      diagnostics: {
+        ...current.diagnostics,
+        runtimeIssues: req.issues.map((i) => ({ ...i, source: 'browser' as const })),
+        browserCheckedRev: req.rev,
+      },
+    };
+    return this.writeAtomic(next);
+  }
+}
+
+function applyAgentReplies(
+  artifact: Artifact,
+  replies: CommentReplyInput[],
+  snapshotRev?: number,
+): CommentPin[] {
+  if (snapshotRev !== undefined && snapshotRev < artifact.rev) {
+    const hasUnreadAfterSnapshot = artifact.comments.some((c) => c.unreadByAgent);
+    if (hasUnreadAfterSnapshot) {
+      throw new UnreadCommentError(
+        'New human comment/reply arrived after your last artifact_get snapshot. Call artifact_get first.',
+      );
+    }
+  }
+
+  const replyMap = new Map(replies.map((r) => [r.commentId, r]));
+  const now = new Date().toISOString();
+
+  return artifact.comments.map((pin) => {
+    const req = replyMap.get(pin.id);
+    if (!req) return pin;
+
+    if (req.resolve && pin.unreadByAgent) {
+      throw new UnreadCommentError(
+        `Cannot resolve comment "${pin.id}" while it holds an unread human message. Call artifact_get first.`,
+      );
+    }
+
+    if (req.resolve && pin.anchor.kind === 'verify_item' && artifact.payload.kind === 'verify') {
+      const itemId = pin.anchor.itemId;
+      const claim = artifact.payload.claims.find((c) => c.id === itemId);
+      if (claim && (claim.humanLockedRejected || claim.userVerdict === 'reject')) {
+        throw new UnreadCommentError(
+          `Cannot resolve comment "${pin.id}" on rejected verify item "${claim.id}". Wait for the human to pass or waive it.`,
+        );
+      }
+    }
+
+    const willResolve = Boolean(req.resolve);
+    return {
+      ...pin,
+      status: willResolve ? ('resolved' as const) : ('open' as const),
+      waitingOn: 'human' as const,
+      unreadByAgent: false,
+      updatedAt: now,
+      replies: [
+        ...pin.replies,
+        {
+          id: `r_${randomUUID().slice(0, 8)}`,
+          author: 'agent' as const,
+          body: req.reply,
+          createdAt: now,
+        },
+      ],
+    };
+  });
+}
+
+function markOrphanedComments(artifact: Artifact): CommentPin[] {
+  return artifact.comments.map((pin) => {
+    const a = pin.anchor;
+    let alive = true;
+    if (a.kind === 'slide_block' && artifact.payload.kind === 'slides') {
+      const slide = artifact.payload.slides.find((s) => s.slideId === a.slideId);
+      if (!slide) {
+        alive = false;
+      } else if (a.blockIds.length > 0) {
+        alive = a.blockIds.some((id) => slide.blocks.some((b) => b.blockId === id));
+      }
+    } else if (a.kind === 'block' && artifact.payload.kind === 'document') {
+      alive = artifact.payload.blocks.some((b) => b.blockId === a.blockId);
+    } else if (a.kind === 'element' && artifact.payload.kind === 'artboard') {
+      alive = artifact.payload.variants.some((v) => v.id === a.variantId);
+    } else if (a.kind === 'verify_item' && artifact.payload.kind === 'verify') {
+      alive =
+        artifact.payload.claims.some((c) => c.id === a.itemId) ||
+        artifact.payload.gaps.some((g) => g.id === a.itemId);
+    }
+    return alive ? pin : { ...pin, orphan: true };
+  });
+}

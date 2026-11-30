@@ -1,0 +1,247 @@
+/**
+ * Lightweight self-contained iframe bridge injected into Artboard & HTML Bench
+ * srcDoc pages. Provides:
+ * - DOM hover/click inspection with [data-art-id] / [data-testid] / CSS path + React Fiber hint
+ * - Form control state capture & restoration by element id
+ * - Declarative tweaks synchronization (--tweak-* CSS vars + window.__ARTIDECK_TWEAKS__)
+ * - Uncaught runtime error / unhandled rejection reporting
+ * - Content size & overflow measurement
+ */
+export function buildIframeBridgeSource(options: {
+  variantId?: string;
+  props?: Record<string, unknown>;
+  sharedTokensCss?: string;
+  initialControlState?: Record<string, string | number | boolean>;
+  initialTweaks?: Record<string, string | number | boolean>;
+}): string {
+  const safeJson = (val: unknown) =>
+    JSON.stringify(val ?? {}).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+
+  const tokensTag = options.sharedTokensCss
+    ? `<style id="artideck-shared-tokens">${options.sharedTokensCss.replace(/<\/style/gi, '<\\/style')}</style>`
+    : '';
+
+  return `${tokensTag}
+<script>
+(function () {
+  if (window.__ARTIDECK_BRIDGE_INSTALLED__) return;
+  window.__ARTIDECK_BRIDGE_INSTALLED__ = true;
+
+  var VARIANT_ID = ${safeJson(options.variantId ?? 'main')};
+  window.__ARTIDECK_PROPS__ = ${safeJson(options.props ?? {})};
+  window.__ARTIDECK_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
+
+  var inspectMode = false;
+  var hoverBox = null;
+
+  function applyTweaks(tweaks) {
+    if (!tweaks || typeof tweaks !== 'object') return;
+    window.__ARTIDECK_TWEAKS__ = tweaks;
+    var root = document.documentElement;
+    for (var key in tweaks) {
+      if (!Object.prototype.hasOwnProperty.call(tweaks, key)) continue;
+      var val = tweaks[key];
+      root.style.setProperty('--tweak-' + key, String(val));
+      root.setAttribute('data-tweak-' + key, String(val));
+    }
+    try {
+      document.dispatchEvent(new CustomEvent('artideck-tweaks', { detail: tweaks }));
+    } catch (_) {}
+  }
+
+  function restoreControlState(state) {
+    if (!state || typeof state !== 'object') return;
+    for (var id in state) {
+      if (!Object.prototype.hasOwnProperty.call(state, id)) continue;
+      var el = document.getElementById(id);
+      if (!el) continue;
+      var val = state[id];
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        el.checked = Boolean(val);
+      } else {
+        el.value = String(val);
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  function collectControlState() {
+    var out = {};
+    var els = document.querySelectorAll('input[id], select[id], textarea[id]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        out[el.id] = Boolean(el.checked);
+      } else if (el.type === 'range' || el.type === 'number') {
+        var n = Number(el.value);
+        out[el.id] = Number.isFinite(n) ? n : el.value;
+      } else {
+        out[el.id] = el.value;
+      }
+    }
+    return out;
+  }
+
+  function computeSelector(el) {
+    var artId = el.getAttribute && el.getAttribute('data-art-id');
+    if (artId) return '[data-art-id="' + artId.replace(/"/g, '\\"') + '"]';
+    var testId = el.getAttribute && el.getAttribute('data-testid');
+    if (testId) return '[data-testid="' + testId.replace(/"/g, '\\"') + '"]';
+    if (el.id) return '#' + el.id;
+    var parts = [];
+    var cur = el;
+    while (cur && cur.nodeType === 1 && cur.tagName !== 'HTML' && parts.length < 5) {
+      var tag = cur.tagName.toLowerCase();
+      if (tag === 'body') { parts.unshift('body'); break; }
+      var p = cur.parentElement;
+      if (p) {
+        var sibs = Array.prototype.filter.call(p.children, function (c) { return c.tagName === cur.tagName; });
+        if (sibs.length > 1) {
+          tag += ':nth-of-type(' + (sibs.indexOf(cur) + 1) + ')';
+        }
+      }
+      parts.unshift(tag);
+      cur = p;
+    }
+    return parts.join(' > ') || 'body';
+  }
+
+  function findReactComponent(el) {
+    try {
+      var keys = Object.keys(el);
+      for (var i = 0; i < keys.length; i++) {
+        if (keys[i].indexOf('__reactFiber$') === 0) {
+          var fiber = el[keys[i]];
+          while (fiber) {
+            if (typeof fiber.type === 'function') {
+              return fiber.type.displayName || fiber.type.name || undefined;
+            }
+            fiber = fiber.return;
+          }
+        }
+      }
+    } catch (_) {}
+    return undefined;
+  }
+
+  function ensureHoverBox() {
+    if (hoverBox) return hoverBox;
+    hoverBox = document.createElement('div');
+    hoverBox.style.cssText =
+      'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #3186ff;background:rgba(49,134,255,0.12);border-radius:4px;display:none;transition:all 60ms ease;';
+    document.body && document.body.appendChild(hoverBox);
+    return hoverBox;
+  }
+
+  function post(type, payload) {
+    try {
+      window.parent.postMessage({ source: 'dsh-artideck-iframe', variantId: VARIANT_ID, type: type, payload: payload }, '*');
+    } catch (_) {}
+  }
+
+  document.addEventListener('input', function () {
+    post('STATE_CHANGE', { controlState: collectControlState() });
+  }, true);
+  document.addEventListener('change', function () {
+    post('STATE_CHANGE', { controlState: collectControlState() });
+  }, true);
+
+  document.addEventListener('mousemove', function (e) {
+    if (!inspectMode) return;
+    var target = document.elementFromPoint(e.clientX, e.clientY);
+    if (!target || target === hoverBox || target === document.documentElement) return;
+    var rect = target.getBoundingClientRect();
+    var box = ensureHoverBox();
+    box.style.display = 'block';
+    box.style.left = rect.left + 'px';
+    box.style.top = rect.top + 'px';
+    box.style.width = rect.width + 'px';
+    box.style.height = rect.height + 'px';
+  }, true);
+
+  document.addEventListener('click', function (e) {
+    if (!inspectMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var target = e.target;
+    if (!target || !target.getBoundingClientRect) return;
+    var vw = Math.max(window.innerWidth, 1);
+    var vh = Math.max(window.innerHeight, 1);
+    var text = (target.innerText || target.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    post('ELEMENT_PICKED', {
+      selector: computeSelector(target),
+      reactComponent: findReactComponent(target),
+      quote: text || undefined,
+      xRatio: Math.min(Math.max(e.clientX / vw, 0), 1),
+      yRatio: Math.min(Math.max(e.clientY / vh, 0), 1),
+      computedStyle: {
+        color: getComputedStyle(target).color,
+        backgroundColor: getComputedStyle(target).backgroundColor,
+        fontSize: getComputedStyle(target).fontSize,
+        padding: getComputedStyle(target).padding
+      }
+    });
+  }, true);
+
+  window.addEventListener('message', function (e) {
+    var msg = e.data;
+    if (!msg || msg.target !== 'dsh-artideck-iframe') return;
+    if (msg.type === 'SET_INSPECT_MODE') {
+      inspectMode = Boolean(msg.enabled);
+      if (!inspectMode && hoverBox) hoverBox.style.display = 'none';
+    } else if (msg.type === 'RESTORE_STATE') {
+      restoreControlState(msg.controlState);
+    } else if (msg.type === 'APPLY_TWEAKS') {
+      applyTweaks(msg.tweakValues);
+    } else if (msg.type === 'APPLY_CSS_TWEAK') {
+      var el = document.querySelector(msg.selector);
+      if (el) el.style[msg.property] = msg.toValue;
+    } else if (msg.type === 'REMOVE_ELEMENT') {
+      var rem = document.querySelector(msg.selector);
+      if (rem) rem.style.display = 'none';
+    }
+  });
+
+  window.addEventListener('error', function (e) {
+    post('RUNTIME_ERROR', { message: e.message || 'Script error' });
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    post('RUNTIME_ERROR', { message: String(e.reason || 'Unhandled promise rejection') });
+  });
+
+  function init() {
+    applyTweaks(window.__ARTIDECK_TWEAKS__);
+    restoreControlState(${safeJson(options.initialControlState ?? {})});
+    var clipped = document.documentElement.scrollWidth > window.innerWidth + 2 ||
+                  document.documentElement.scrollHeight > window.innerHeight + 2;
+    post('LOADED', {
+      clipped: clipped,
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }
+})();
+</script>`;
+}
+
+/** Inject the Artideck bridge snippet cleanly into an arbitrary HTML document. */
+export function injectIframeBridge(
+  html: string,
+  options: Parameters<typeof buildIframeBridgeSource>[0],
+): string {
+  const snippet = buildIframeBridgeSource(options);
+  if (/<\/body>/i.test(html)) {
+    return html.replace(/<\/body>/i, `${snippet}\n</body>`);
+  }
+  if (/<\/html>/i.test(html)) {
+    return html.replace(/<\/html>/i, `${snippet}\n</html>`);
+  }
+  return `${html}\n${snippet}`;
+}

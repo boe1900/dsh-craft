@@ -3,6 +3,7 @@ import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { Artifact, CommentAnchor } from '../../shared/schema.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { useArtifactSync } from '../hooks/useArtifactSync.js';
+import { renderBodyPortal } from '../utils/portal.js';
 import { ArtboardView } from './ArtboardView.js';
 import { DocumentView } from './DocumentView.js';
 import { HtmlBenchView } from './HtmlBenchView.js';
@@ -142,7 +143,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
     (artifact?.diagnostics.staticIssues.length ?? 0) +
     (artifact?.diagnostics.runtimeIssues.length ?? 0);
 
-  return (
+  return renderBodyPortal(
     <div className="adk-modal-backdrop" onClick={onClose}>
       <div className="adk-modal" onClick={(e) => e.stopPropagation()}>
         <div className="adk-modal-header">
@@ -281,6 +282,6 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
   );
 };

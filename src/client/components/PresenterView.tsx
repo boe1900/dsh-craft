@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Slide, SlidesPayload } from '../../shared/schema.js';
+import { renderBodyPortal } from '../utils/portal.js';
 
 export type PresenterSyncMessage =
   | { type: 'SYNC_STATE'; slideIndex: number; stepIndex: number }
@@ -299,7 +300,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
     );
   }
 
-  return (
+  return renderBodyPortal(
     <div
       style={{
         position: 'fixed',
@@ -468,6 +469,6 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
   );
 };

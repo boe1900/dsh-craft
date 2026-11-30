@@ -94,24 +94,27 @@ const CSS = `
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: rgba(0, 0, 0, 0.65);
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(4px);
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 .adk-modal {
   position: relative;
-  margin: 12px;
+  width: 100%;
   flex: 1;
   min-height: 0;
   border-radius: 14px;
-  border: 1px solid rgba(128,128,128,0.28);
-  background: var(--dsw-alias-bg-base, #111318);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));
+  background: var(--dsw-alias-bg-layer-1, #111318);
   color: var(--dsw-alias-label-primary, #f3f4f6);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
 }
 .adk-modal-header {
   display: flex;
@@ -548,14 +551,39 @@ const CSS = `
   font-size: 10px;
   font-weight: 600;
 }
-.adk-launcher-modal {
-  width: min(92vw, 980px);
-  height: min(86vh, 760px);
+.adk-modal.adk-launcher-modal {
+  flex: none;
+  width: min(94vw, 1020px);
+  height: min(88vh, 800px);
+  max-height: calc(100vh - 32px);
+}
+.adk-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.adk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.adk-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(49, 134, 255, 0.14);
+  color: #3186ff;
 }
 .adk-launcher-body {
   display: flex;
   flex-direction: column;
   gap: 22px;
+  padding: 18px 20px;
 }
 `;
 

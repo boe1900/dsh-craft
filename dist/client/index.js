@@ -10,7 +10,7 @@ const __rslib_import_meta_url__ = /*#__PURE__*/ (function () {
       new URL('main.js', document.baseURI).href;
 })();
 var __rspack_modules = ({
-"SV"(module, __unused_rspack_exports, __rspack_context) {
+"S"(module, __unused_rspack_exports, __rspack_context) {
 /*!
 
 JSZip v3.10.2 - A JavaScript class for generating and reading zip files
@@ -168,7 +168,19 @@ const CRAFT_TOOLS = [
 
 ;// CONCATENATED MODULE: external "react/jsx-runtime"
 const jsx_runtime_namespaceObject = require("react/jsx-runtime");
+;// CONCATENATED MODULE: external "react-dom"
+const external_react_dom_namespaceObject = require("react-dom");
+;// CONCATENATED MODULE: ./src/client/utils/portal.ts
+
+/** Render overlay modals at document.body to escape CSS container-type / transform ancestors. */ function renderBodyPortal(node) {
+    if (typeof document !== 'undefined' && document.body) {
+        return (0,external_react_dom_namespaceObject.createPortal)(node, document.body);
+    }
+    return node;
+}
+
 ;// CONCATENATED MODULE: ./src/client/components/PresenterView.tsx
+
 
 
 function getSlideMaxSteps(slide) {
@@ -432,7 +444,7 @@ const PresenterView = ({ artifactId, title, payload, role, initialSlideIndex = 0
             })
         });
     }
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+    return renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         style: {
             position: 'fixed',
             inset: 0,
@@ -729,7 +741,7 @@ const PresenterView = ({ artifactId, title, payload, role, initialSlideIndex = 0
                 ]
             })
         ]
-    });
+    }));
 };
 
 ;// CONCATENATED MODULE: ./node_modules/zod/v3/helpers/util.js
@@ -6424,8 +6436,6 @@ const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComme
     });
 };
 
-;// CONCATENATED MODULE: external "react-dom"
-const external_react_dom_namespaceObject = require("react-dom");
 ;// CONCATENATED MODULE: ./node_modules/orderedmap/dist/index.js
 // ::- Persistent data structure representing an ordered mapping from
 // strings to values, with some convenient update methods.
@@ -30785,7 +30795,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment,
 }
 
 // EXTERNAL MODULE: ./node_modules/jszip/dist/jszip.min.js
-var jszip_min = __rspack_context.r("SV");
+var jszip_min = __rspack_context.r("S");
 var jszip_min_default = /*#__PURE__*/__rspack_context.n(jszip_min);
 ;// CONCATENATED MODULE: ./node_modules/pptxgenjs/dist/pptxgen.es.js
 /* PptxGenJS 4.0.1 @ 2025-06-25T23:35:35.098Z */
@@ -39957,6 +39967,7 @@ const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment })=>{
 
 
 
+
 const WorkspaceModal = ({ client, artifactId: initialArtifactId, onClose })=>{
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
     const { artifact, loading, error, conflictNotice, commitEdit, addComment, replyComment, submitFeedback, reportDiagnostics } = useArtifactSync(client, activeArtifactId);
@@ -40046,7 +40057,7 @@ const WorkspaceModal = ({ client, artifactId: initialArtifactId, onClose })=>{
     const slidesPayload = artifact?.payload.kind === 'slides' ? artifact.payload : null;
     const selectedSlideBlock = slidesPayload && selectedBlockId ? slidesPayload.slides.find((s)=>s.slideId === (selectedSlideId ?? slidesPayload.slides[0]?.slideId))?.blocks.find((b)=>b.blockId === selectedBlockId) ?? null : null;
     const totalDiagnostics = (artifact?.diagnostics.staticIssues.length ?? 0) + (artifact?.diagnostics.runtimeIssues.length ?? 0);
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+    return renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
         className: "adk-modal-backdrop",
         onClick: onClose,
         children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -40250,7 +40261,7 @@ const WorkspaceModal = ({ client, artifactId: initialArtifactId, onClose })=>{
                 })
             ]
         })
-    });
+    }));
 };
 
 ;// CONCATENATED MODULE: ./src/client/components/ArtifactCard.tsx
@@ -40389,6 +40400,7 @@ const ArtifactCard = ({ client, meta, phase, isError })=>{
 };
 
 ;// CONCATENATED MODULE: ./src/client/components/CraftStudioPanel.tsx
+
 
 
 
@@ -40947,7 +40959,7 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel })
                     })
                 ]
             }),
-            open && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            open && renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-modal-backdrop",
                 onClick: ()=>setOpen(false),
                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -41104,7 +41116,7 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel })
                         })
                     ]
                 })
-            }),
+            })),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactInspectorOverlay, {
                 rpc: rpc,
                 fallbackClient: client,
@@ -41216,24 +41228,27 @@ const CSS = `
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: rgba(0, 0, 0, 0.65);
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(4px);
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 .adk-modal {
   position: relative;
-  margin: 12px;
+  width: 100%;
   flex: 1;
   min-height: 0;
   border-radius: 14px;
-  border: 1px solid rgba(128,128,128,0.28);
-  background: var(--dsw-alias-bg-base, #111318);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));
+  background: var(--dsw-alias-bg-layer-1, #111318);
   color: var(--dsw-alias-label-primary, #f3f4f6);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
 }
 .adk-modal-header {
   display: flex;
@@ -41670,14 +41685,39 @@ const CSS = `
   font-size: 10px;
   font-weight: 600;
 }
-.adk-launcher-modal {
-  width: min(92vw, 980px);
-  height: min(86vh, 760px);
+.adk-modal.adk-launcher-modal {
+  flex: none;
+  width: min(94vw, 1020px);
+  height: min(88vh, 800px);
+  max-height: calc(100vh - 32px);
+}
+.adk-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.adk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.adk-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(49, 134, 255, 0.14);
+  color: #3186ff;
 }
 .adk-launcher-body {
   display: flex;
   flex-direction: column;
   gap: 22px;
+  padding: 18px 20px;
 }
 `;
 function ensureCraftStyles() {

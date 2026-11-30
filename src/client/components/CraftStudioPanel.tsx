@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Artifact } from '../../shared/schema.js';
 import { createCraftClient, type CraftClientApi, type RpcCaller } from '../hooks/useArtifactSync.js';
+import { renderBodyPortal } from '../utils/portal.js';
 import { PresenterView } from './PresenterView.js';
 import { WorkspaceModal } from './WorkspaceModal.js';
 
@@ -508,108 +509,109 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
         {artifacts.length > 0 && <span className="adk-composer-badge">{artifacts.length}</span>}
       </button>
 
-      {open && (
-        <div className="adk-modal-backdrop" onClick={() => setOpen(false)}>
-          <div
-            className="adk-modal adk-launcher-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="adk-modal-header">
-              <div className="adk-modal-title">
-                <span className="adk-pill">CRAFT</span>
-                <span>当前会话工作台</span>
-              </div>
-              <div className="adk-actions">
-                {notice && <span className="adk-studio-toast">{notice}</span>}
-                {onOpenStudioPanel && (
-                  <button
-                    type="button"
-                    className="adk-btn"
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenStudioPanel();
-                    }}
-                  >
-                    打开 Craft 主工作台
-                  </button>
-                )}
-                <button type="button" className="adk-btn" onClick={() => void refresh()}>
-                  刷新
-                </button>
-                <button type="button" className="adk-btn" onClick={() => setOpen(false)}>
-                  关闭
-                </button>
-              </div>
-            </div>
-
-            <div className="adk-scroll-area adk-launcher-body">
-              <div className="adk-studio-section">
-                <div className="adk-studio-section-head">
-                  <div>
-                    <h3>本会话已生成的 Artifacts ({artifacts.length})</h3>
-                    <p>无需翻找聊天记录，直接在这里打开全屏工作区或 Slides 放映。</p>
-                  </div>
+      {open &&
+        renderBodyPortal(
+          <div className="adk-modal-backdrop" onClick={() => setOpen(false)}>
+            <div
+              className="adk-modal adk-launcher-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="adk-modal-header">
+                <div className="adk-modal-title">
+                  <span className="adk-pill">CRAFT</span>
+                  <span>当前会话工作台</span>
                 </div>
-                <ArtifactGalleryList
-                  artifacts={artifacts}
-                  loading={loading}
-                  error={error}
-                  emptyText="当前对话还没有 Craft 产物，可以在下方选择一个模式直接发起创作。"
-                  onOpenWorkspace={(art) => {
-                    setOpen(false);
-                    setOpenWorkspaceArt(art);
-                  }}
-                  onOpenPresenter={(art) => {
-                    setOpen(false);
-                    setOpenPresenterArt(art);
-                  }}
-                />
+                <div className="adk-actions">
+                  {notice && <span className="adk-studio-toast">{notice}</span>}
+                  {onOpenStudioPanel && (
+                    <button
+                      type="button"
+                      className="adk-btn"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenStudioPanel();
+                      }}
+                    >
+                      打开 Craft 主工作台
+                    </button>
+                  )}
+                  <button type="button" className="adk-btn" onClick={() => void refresh()}>
+                    刷新
+                  </button>
+                  <button type="button" className="adk-btn" onClick={() => setOpen(false)}>
+                    关闭
+                  </button>
+                </div>
               </div>
 
-              <div className="adk-studio-section">
-                <div className="adk-studio-section-head">
-                  <div>
-                    <h3>在当前对话中快速发起</h3>
-                    <p>输入主题后点击，立即发送给 AI 生成可交互产物。</p>
+              <div className="adk-scroll-area adk-launcher-body">
+                <div className="adk-studio-section">
+                  <div className="adk-studio-section-head">
+                    <div>
+                      <h3>本会话已生成的 Artifacts ({artifacts.length})</h3>
+                      <p>无需翻找聊天记录，直接在这里打开全屏工作区或 Slides 放映。</p>
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    className="adk-studio-topic-input"
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                    placeholder="输入本轮创作主题（可选）"
+                  <ArtifactGalleryList
+                    artifacts={artifacts}
+                    loading={loading}
+                    error={error}
+                    emptyText="当前对话还没有 Craft 产物，可以在下方选择一个模式直接发起创作。"
+                    onOpenWorkspace={(art) => {
+                      setOpen(false);
+                      setOpenWorkspaceArt(art);
+                    }}
+                    onOpenPresenter={(art) => {
+                      setOpen(false);
+                      setOpenPresenterArt(art);
+                    }}
                   />
                 </div>
-                <div className="adk-studio-recipes adk-studio-recipes-compact">
-                  {CRAFT_RECIPES.map((recipe) => (
-                    <div key={recipe.id} className="adk-studio-recipe-card">
-                      <div className="adk-studio-art-top">
-                        <span className="adk-pill">{recipe.badge}</span>
-                      </div>
-                      <div className="adk-studio-recipe-title">{recipe.title}</div>
-                      <div className="adk-studio-recipe-sub">{recipe.subtitle}</div>
-                      <div className="adk-studio-art-actions">
-                        <button
-                          type="button"
-                          className="adk-btn adk-btn-primary"
-                          disabled={sendingId === recipe.id}
-                          onClick={() => void handleSendRecipe(recipe)}
-                        >
-                          {sendingId === recipe.id
-                            ? '发送中…'
-                            : sendPrompt
-                              ? '直接发送生成'
-                              : '复制提示词'}
-                        </button>
-                      </div>
+
+                <div className="adk-studio-section">
+                  <div className="adk-studio-section-head">
+                    <div>
+                      <h3>在当前对话中快速发起</h3>
+                      <p>输入主题后点击，立即发送给 AI 生成可交互产物。</p>
                     </div>
-                  ))}
+                    <input
+                      type="text"
+                      className="adk-studio-topic-input"
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      placeholder="输入本轮创作主题（可选）"
+                    />
+                  </div>
+                  <div className="adk-studio-recipes adk-studio-recipes-compact">
+                    {CRAFT_RECIPES.map((recipe) => (
+                      <div key={recipe.id} className="adk-studio-recipe-card">
+                        <div className="adk-studio-art-top">
+                          <span className="adk-pill">{recipe.badge}</span>
+                        </div>
+                        <div className="adk-studio-recipe-title">{recipe.title}</div>
+                        <div className="adk-studio-recipe-sub">{recipe.subtitle}</div>
+                        <div className="adk-studio-art-actions">
+                          <button
+                            type="button"
+                            className="adk-btn adk-btn-primary"
+                            disabled={sendingId === recipe.id}
+                            onClick={() => void handleSendRecipe(recipe)}
+                          >
+                            {sendingId === recipe.id
+                              ? '发送中…'
+                              : sendPrompt
+                                ? '直接发送生成'
+                                : '复制提示词'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+        )}
 
       <ArtifactInspectorOverlay
         rpc={rpc}

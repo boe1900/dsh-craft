@@ -4,68 +4,9 @@ import type {
   DiagnosticItem,
   HumanChangeEntry,
   Slide,
-  VerifyClaim,
 } from '../shared/schema.js';
 
 export type ArtifactLookup = (artifactId: string) => Artifact | undefined;
-
-/**
- * Normalize Verify claims before persistence: if an agent-judged claim declares
- * copiedScalars that do not appear verbatim in rawOutput, or lacks rawOutput/from,
- * downgrade status to 'unverified' and emit E_VERIFY_UNANCHORED.
- */
-export function validateVerifyClaims(claims: VerifyClaim[]): {
-  normalizedClaims: VerifyClaim[];
-  issues: DiagnosticItem[];
-} {
-  const issues: DiagnosticItem[] = [];
-  const seen = new Set<string>();
-
-  const normalizedClaims = claims.map((claim) => {
-    if (seen.has(claim.id)) {
-      issues.push({
-        code: 'E_DUPLICATE_ID',
-        severity: 'error',
-        source: 'static',
-        location: claim.id,
-        message: `Duplicate verify claim id "${claim.id}".`,
-      });
-    }
-    seen.add(claim.id);
-
-    if (claim.judge !== 'agent') return claim;
-
-    const missingMeta: string[] = [];
-    if (!claim.from) missingMeta.push('from');
-    if (!claim.rawOutput) missingMeta.push('rawOutput');
-
-    const unanchoredScalars = (claim.copiedScalars ?? []).filter(
-      (scalar) => !claim.rawOutput || !claim.rawOutput.includes(scalar),
-    );
-
-    if (missingMeta.length > 0 || unanchoredScalars.length > 0) {
-      const reasons: string[] = [];
-      if (missingMeta.length > 0) reasons.push(`missing ${missingMeta.join(', ')}`);
-      if (unanchoredScalars.length > 0) {
-        reasons.push(`scalars not found in rawOutput: ${unanchoredScalars.join(', ')}`);
-      }
-      issues.push({
-        code: 'E_VERIFY_UNANCHORED',
-        severity: 'warning',
-        source: 'static',
-        location: claim.id,
-        message: `Claim "${claim.id}" downgraded to unverified (${reasons.join('; ')}).`,
-      });
-      if (claim.status === 'verified') {
-        return { ...claim, status: 'unverified' as const };
-      }
-    }
-
-    return claim;
-  });
-
-  return { normalizedClaims, issues };
-}
 
 /**
  * Run synchronous static validation across any Artifact payload.
@@ -142,45 +83,6 @@ export function runStaticDiagnostics(
         }
       }
     }
-  } else if (p.kind === 'artboard') {
-    const variantIds = new Set<string>();
-    for (const v of p.variants) {
-      if (variantIds.has(v.id)) {
-        issues.push({
-          code: 'E_DUPLICATE_ID',
-          severity: 'error',
-          source: 'static',
-          location: v.id,
-          message: `Duplicate variant id "${v.id}".`,
-        });
-      }
-      variantIds.add(v.id);
-    }
-
-    const nodeIds = new Set<string>([...variantIds, ...p.conditions.map((c) => c.id)]);
-    for (const edge of p.edges) {
-      if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to)) {
-        issues.push({
-          code: 'W_BROKEN_FLOW_EDGE',
-          severity: 'warning',
-          source: 'static',
-          location: edge.id,
-          message: `Flow edge "${edge.id}" references missing node (${edge.from} -> ${edge.to}).`,
-        });
-      }
-    }
-
-    for (const grp of p.groups) {
-      if (grp.mode === 'verify' && (!grp.from || !grp.capturedAt)) {
-        issues.push({
-          code: 'W_VERIFY_METADATA_MISSING',
-          severity: 'warning',
-          source: 'static',
-          location: grp.id,
-          message: `Verify group "${grp.id}" should specify both "from" and "capturedAt".`,
-        });
-      }
-    }
   } else if (p.kind === 'html') {
     const { errors } = parseTweaksFromHtml(p.html);
     for (const err of errors) {
@@ -229,9 +131,6 @@ export function runStaticDiagnostics(
         }
       }
     }
-  } else if (p.kind === 'verify') {
-    const { issues: claimIssues } = validateVerifyClaims(p.claims);
-    issues.push(...claimIssues);
   }
 
   return issues;
@@ -242,12 +141,8 @@ function hasSubTarget(target: Artifact, subId: string): boolean {
   switch (p.kind) {
     case 'slides':
       return p.slides.some((s) => s.slideId === subId);
-    case 'artboard':
-      return p.variants.some((v) => v.id === subId) || p.groups.some((g) => g.id === subId);
     case 'document':
       return p.blocks.some((b) => b.blockId === subId);
-    case 'verify':
-      return p.claims.some((c) => c.id === subId);
     case 'html':
       return true;
   }

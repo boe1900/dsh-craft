@@ -163,7 +163,6 @@ const CRAFT_TOOLS = [
     'artifact_patch_slides',
     'artifact_update_html',
     'artifact_patch_doc',
-    'artifact_patch_verify',
     'artifact_resolve_comments'
 ];
 
@@ -4956,10 +4955,8 @@ const NEVER = (/* unused pure expression or super */ null && (INVALID));
 /** Supported stable identifier pattern across artifacts, slides, blocks, and comments. */ const StableIdSchema = stringType().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
 const ArtifactTypeSchema = enumType([
     'slides',
-    'artboard',
     'html',
-    'document',
-    'verify'
+    'document'
 ]);
 // ============================================================================
 // Comment Anchors & Delivery Receipt State Machine
@@ -4990,10 +4987,6 @@ const CommentAnchorSchema = discriminatedUnionType('kind', [
         kind: literalType('block'),
         blockId: stringType(),
         quote: stringType().max(240).optional()
-    }),
-    objectType({
-        kind: literalType('verify_item'),
-        itemId: stringType()
     })
 ]);
 const CommentMessageSchema = objectType({
@@ -5037,7 +5030,6 @@ const HumanChangeEntrySchema = objectType({
         'slide_block',
         'slide_order',
         'doc_block',
-        'artboard_tweak',
         'html_tweak'
     ]),
     targetId: stringType(),
@@ -5215,86 +5207,7 @@ const SlidesPayloadSchema = objectType({
     slides: arrayType(SlideSchema).min(1)
 });
 // ============================================================================
-// 2. Artboard Payload
-// ============================================================================
-const ArtboardVariantSchema = objectType({
-    id: StableIdSchema,
-    title: stringType(),
-    summary: stringType().optional(),
-    recommended: booleanType().default(false),
-    deviceFrame: enumType([
-        'desktop',
-        'phone',
-        'tablet',
-        'component'
-    ]).default('component'),
-    w: numberType().int().min(120).max(2560).default(640),
-    h: numberType().int().min(120).max(2560).default(400),
-    x: numberType().optional(),
-    y: numberType().optional(),
-    html: stringType(),
-    props: recordType(stringType(), unknownType()).optional()
-});
-const ArtboardGroupSchema = objectType({
-    id: StableIdSchema,
-    title: stringType(),
-    mode: enumType([
-        'organize',
-        'choose',
-        'verify'
-    ]).default('choose'),
-    variantIds: arrayType(stringType()),
-    recommendedVariantId: stringType().optional(),
-    selectedVariantId: stringType().optional(),
-    verdict: enumType([
-        'pending',
-        'pass',
-        'reject'
-    ]).optional(),
-    from: stringType().optional(),
-    capturedAt: stringType().optional()
-});
-const ArtboardFlowEdgeSchema = objectType({
-    id: StableIdSchema,
-    from: stringType(),
-    to: stringType(),
-    label: stringType().max(32).optional()
-});
-const ArtboardFlowConditionSchema = objectType({
-    id: StableIdSchema,
-    text: stringType(),
-    x: numberType().optional(),
-    y: numberType().optional()
-});
-const InspectorTweakSchema = objectType({
-    variantId: stringType(),
-    selector: stringType(),
-    property: stringType(),
-    fromValue: stringType(),
-    toValue: stringType()
-});
-const ArtboardPayloadSchema = objectType({
-    kind: literalType('artboard'),
-    prompt: stringType(),
-    roundStatus: enumType([
-        'draft',
-        'submitted'
-    ]).default('draft'),
-    sharedTokensCss: stringType().optional(),
-    selectedVariantId: stringType().optional(),
-    variants: arrayType(ArtboardVariantSchema).min(1).max(12),
-    groups: arrayType(ArtboardGroupSchema).default([]),
-    edges: arrayType(ArtboardFlowEdgeSchema).default([]),
-    conditions: arrayType(ArtboardFlowConditionSchema).default([]),
-    inspectorTweaks: arrayType(InspectorTweakSchema).default([]),
-    removedElements: arrayType(objectType({
-        variantId: stringType(),
-        selector: stringType(),
-        text: stringType().optional()
-    })).default([])
-});
-// ============================================================================
-// 3. HTML Bench Payload
+// 2. HTML Bench Payload
 // ============================================================================
 const TweakControlDefSchema = discriminatedUnionType('type', [
     objectType({
@@ -5412,63 +5325,12 @@ const DocumentPayloadSchema = objectType({
     blocks: arrayType(DocBlockSchema)
 });
 // ============================================================================
-// 5. Verify Payload
-// ============================================================================
-const VerifyClaimSchema = objectType({
-    id: StableIdSchema,
-    judge: enumType([
-        'agent',
-        'human'
-    ]).default('agent'),
-    claim: stringType(),
-    resultSummary: stringType().optional(),
-    copiedScalars: arrayType(stringType()).default([]),
-    command: stringType().optional(),
-    from: stringType().optional(),
-    capturedAt: stringType().optional(),
-    status: enumType([
-        'verified',
-        'failed',
-        'unverified'
-    ]),
-    rawOutput: stringType().optional(),
-    userVerdict: enumType([
-        'pending',
-        'pass',
-        'reject',
-        'waive'
-    ]).default('pending'),
-    humanLockedRejected: booleanType().default(false)
-});
-const VerifyGapSchema = objectType({
-    id: StableIdSchema,
-    title: stringType(),
-    why: stringType(),
-    needs: stringType(),
-    waived: booleanType().default(false)
-});
-const VerifyPayloadSchema = objectType({
-    kind: literalType('verify'),
-    approvedVariantHtml: stringType().optional(),
-    builtUrlOrHtml: stringType().optional(),
-    linkedArtifactIds: arrayType(stringType()).default([]),
-    claims: arrayType(VerifyClaimSchema),
-    gaps: arrayType(VerifyGapSchema).default([]),
-    overallVerdict: enumType([
-        'pending',
-        'pass',
-        'reject'
-    ]).default('pending')
-});
-// ============================================================================
 // Top-level Artifact Entity & Patch Ops
 // ============================================================================
 const ArtifactPayloadSchema = discriminatedUnionType('kind', [
     SlidesPayloadSchema,
-    ArtboardPayloadSchema,
     HtmlBenchPayloadSchema,
-    DocumentPayloadSchema,
-    VerifyPayloadSchema
+    DocumentPayloadSchema
 ]);
 const ArtifactSchema = objectType({
     id: stringType(),
@@ -5849,593 +5711,6 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
         reportDiagnostics
     };
 }
-
-;// CONCATENATED MODULE: ./src/shared/iframe-bridge.ts
-/**
- * Lightweight self-contained iframe bridge injected into Artboard & HTML Bench
- * srcDoc pages. Provides:
- * - DOM hover/click inspection with [data-art-id] / [data-testid] / CSS path + React Fiber hint
- * - Form control state capture & restoration by element id
- * - Declarative tweaks synchronization (--tweak-* CSS vars + window.__CRAFT_TWEAKS__)
- * - Uncaught runtime error / unhandled rejection reporting
- * - Content size & overflow measurement
- */ function buildIframeBridgeSource(options) {
-    const safeJson = (val)=>JSON.stringify(val ?? {}).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-    const tokensTag = options.sharedTokensCss ? `<style id="craft-shared-tokens">${options.sharedTokensCss.replace(/<\/style/gi, '<\\/style')}</style>` : '';
-    return `${tokensTag}
-<script>
-(function () {
-  if (window.__CRAFT_BRIDGE_INSTALLED__) return;
-  window.__CRAFT_BRIDGE_INSTALLED__ = true;
-
-  var VARIANT_ID = ${safeJson(options.variantId ?? 'main')};
-  window.__CRAFT_PROPS__ = ${safeJson(options.props ?? {})};
-  window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
-
-  var inspectMode = false;
-  var hoverBox = null;
-
-  function applyTweaks(tweaks) {
-    if (!tweaks || typeof tweaks !== 'object') return;
-    window.__CRAFT_TWEAKS__ = tweaks;
-    var root = document.documentElement;
-    for (var key in tweaks) {
-      if (!Object.prototype.hasOwnProperty.call(tweaks, key)) continue;
-      var val = tweaks[key];
-      root.style.setProperty('--tweak-' + key, String(val));
-      root.setAttribute('data-tweak-' + key, String(val));
-    }
-    try {
-      document.dispatchEvent(new CustomEvent('craft-tweaks', { detail: tweaks }));
-    } catch (_) {}
-  }
-
-  function restoreControlState(state) {
-    if (!state || typeof state !== 'object') return;
-    for (var id in state) {
-      if (!Object.prototype.hasOwnProperty.call(state, id)) continue;
-      var el = document.getElementById(id);
-      if (!el) continue;
-      var val = state[id];
-      if (el.type === 'checkbox' || el.type === 'radio') {
-        el.checked = Boolean(val);
-      } else {
-        el.value = String(val);
-      }
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  }
-
-  function collectControlState() {
-    var out = {};
-    var els = document.querySelectorAll('input[id], select[id], textarea[id]');
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
-      if (el.type === 'checkbox' || el.type === 'radio') {
-        out[el.id] = Boolean(el.checked);
-      } else if (el.type === 'range' || el.type === 'number') {
-        var n = Number(el.value);
-        out[el.id] = Number.isFinite(n) ? n : el.value;
-      } else {
-        out[el.id] = el.value;
-      }
-    }
-    return out;
-  }
-
-  function computeSelector(el) {
-    var artId = el.getAttribute && el.getAttribute('data-art-id');
-    if (artId) return '[data-art-id="' + artId.replace(/"/g, '\\"') + '"]';
-    var testId = el.getAttribute && el.getAttribute('data-testid');
-    if (testId) return '[data-testid="' + testId.replace(/"/g, '\\"') + '"]';
-    if (el.id) return '#' + el.id;
-    var parts = [];
-    var cur = el;
-    while (cur && cur.nodeType === 1 && cur.tagName !== 'HTML' && parts.length < 5) {
-      var tag = cur.tagName.toLowerCase();
-      if (tag === 'body') { parts.unshift('body'); break; }
-      var p = cur.parentElement;
-      if (p) {
-        var sibs = Array.prototype.filter.call(p.children, function (c) { return c.tagName === cur.tagName; });
-        if (sibs.length > 1) {
-          tag += ':nth-of-type(' + (sibs.indexOf(cur) + 1) + ')';
-        }
-      }
-      parts.unshift(tag);
-      cur = p;
-    }
-    return parts.join(' > ') || 'body';
-  }
-
-  function findReactComponent(el) {
-    try {
-      var keys = Object.keys(el);
-      for (var i = 0; i < keys.length; i++) {
-        if (keys[i].indexOf('__reactFiber$') === 0) {
-          var fiber = el[keys[i]];
-          while (fiber) {
-            if (typeof fiber.type === 'function') {
-              return fiber.type.displayName || fiber.type.name || undefined;
-            }
-            fiber = fiber.return;
-          }
-        }
-      }
-    } catch (_) {}
-    return undefined;
-  }
-
-  function ensureHoverBox() {
-    if (hoverBox) return hoverBox;
-    hoverBox = document.createElement('div');
-    hoverBox.style.cssText =
-      'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #3186ff;background:rgba(49,134,255,0.12);border-radius:4px;display:none;transition:all 60ms ease;';
-    document.body && document.body.appendChild(hoverBox);
-    return hoverBox;
-  }
-
-  function post(type, payload) {
-    try {
-      window.parent.postMessage({ source: 'dsh-craft-iframe', variantId: VARIANT_ID, type: type, payload: payload }, '*');
-    } catch (_) {}
-  }
-
-  document.addEventListener('input', function () {
-    post('STATE_CHANGE', { controlState: collectControlState() });
-  }, true);
-  document.addEventListener('change', function () {
-    post('STATE_CHANGE', { controlState: collectControlState() });
-  }, true);
-
-  document.addEventListener('mousemove', function (e) {
-    if (!inspectMode) return;
-    var target = document.elementFromPoint(e.clientX, e.clientY);
-    if (!target || target === hoverBox || target === document.documentElement) return;
-    var rect = target.getBoundingClientRect();
-    var box = ensureHoverBox();
-    box.style.display = 'block';
-    box.style.left = rect.left + 'px';
-    box.style.top = rect.top + 'px';
-    box.style.width = rect.width + 'px';
-    box.style.height = rect.height + 'px';
-  }, true);
-
-  document.addEventListener('click', function (e) {
-    if (!inspectMode) return;
-    e.preventDefault();
-    e.stopPropagation();
-    var target = e.target;
-    if (!target || !target.getBoundingClientRect) return;
-    var vw = Math.max(window.innerWidth, 1);
-    var vh = Math.max(window.innerHeight, 1);
-    var text = (target.innerText || target.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
-    post('ELEMENT_PICKED', {
-      selector: computeSelector(target),
-      reactComponent: findReactComponent(target),
-      quote: text || undefined,
-      xRatio: Math.min(Math.max(e.clientX / vw, 0), 1),
-      yRatio: Math.min(Math.max(e.clientY / vh, 0), 1),
-      computedStyle: {
-        color: getComputedStyle(target).color,
-        backgroundColor: getComputedStyle(target).backgroundColor,
-        fontSize: getComputedStyle(target).fontSize,
-        padding: getComputedStyle(target).padding
-      }
-    });
-  }, true);
-
-  window.addEventListener('message', function (e) {
-    var msg = e.data;
-    if (!msg || msg.target !== 'dsh-craft-iframe') return;
-    if (msg.type === 'SET_INSPECT_MODE') {
-      inspectMode = Boolean(msg.enabled);
-      if (!inspectMode && hoverBox) hoverBox.style.display = 'none';
-    } else if (msg.type === 'RESTORE_STATE') {
-      restoreControlState(msg.controlState);
-    } else if (msg.type === 'APPLY_TWEAKS') {
-      applyTweaks(msg.tweakValues);
-    } else if (msg.type === 'APPLY_CSS_TWEAK') {
-      var el = document.querySelector(msg.selector);
-      if (el) el.style[msg.property] = msg.toValue;
-    } else if (msg.type === 'REMOVE_ELEMENT') {
-      var rem = document.querySelector(msg.selector);
-      if (rem) rem.style.display = 'none';
-    }
-  });
-
-  window.addEventListener('error', function (e) {
-    post('RUNTIME_ERROR', { message: e.message || 'Script error' });
-  });
-  window.addEventListener('unhandledrejection', function (e) {
-    post('RUNTIME_ERROR', { message: String(e.reason || 'Unhandled promise rejection') });
-  });
-
-  function init() {
-    applyTweaks(window.__CRAFT_TWEAKS__);
-    restoreControlState(${safeJson(options.initialControlState ?? {})});
-    var clipped = document.documentElement.scrollWidth > window.innerWidth + 2 ||
-                  document.documentElement.scrollHeight > window.innerHeight + 2;
-    post('LOADED', {
-      clipped: clipped,
-      scrollWidth: document.documentElement.scrollWidth,
-      scrollHeight: document.documentElement.scrollHeight
-    });
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init, { once: true });
-  } else {
-    init();
-  }
-})();
-</script>`;
-}
-/** Inject the Craft bridge snippet cleanly into an arbitrary HTML document. */ function injectIframeBridge(html, options) {
-    const snippet = buildIframeBridgeSource(options);
-    if (/<\/body>/i.test(html)) {
-        return html.replace(/<\/body>/i, `${snippet}\n</body>`);
-    }
-    if (/<\/html>/i.test(html)) {
-        return html.replace(/<\/html>/i, `${snippet}\n</html>`);
-    }
-    return `${html}\n${snippet}`;
-}
-
-;// CONCATENATED MODULE: ./src/client/components/ArtboardView.tsx
-
-
-
-const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComment, onReportDiagnostics })=>{
-    const [pickedElement, setPickedElement] = (0,external_react_namespaceObject.useState)(null);
-    const [tweakProp, setTweakProp] = (0,external_react_namespaceObject.useState)('color');
-    const [tweakVal, setTweakVal] = (0,external_react_namespaceObject.useState)('');
-    const iframeRefs = (0,external_react_namespaceObject.useRef)(new Map());
-    const runtimeIssuesRef = (0,external_react_namespaceObject.useRef)([]);
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        for (const iframe of iframeRefs.current.values()){
-            iframe.contentWindow?.postMessage({
-                target: 'dsh-craft-iframe',
-                type: 'SET_INSPECT_MODE',
-                enabled: pinMode
-            }, '*');
-        }
-    }, [
-        pinMode
-    ]);
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        const onMessage = (e)=>{
-            const msg = e.data;
-            if (!msg || msg.source !== 'dsh-craft-iframe' || !msg.variantId) return;
-            if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
-                const selector = String(msg.payload.selector ?? 'body');
-                const reactComponent = typeof msg.payload.reactComponent === 'string' ? msg.payload.reactComponent : undefined;
-                const quote = typeof msg.payload.quote === 'string' ? msg.payload.quote : undefined;
-                setPickedElement({
-                    variantId: msg.variantId,
-                    selector,
-                    reactComponent,
-                    quote,
-                    computedStyle: msg.payload.computedStyle
-                });
-                onRequestComment({
-                    kind: 'element',
-                    variantId: msg.variantId,
-                    selector,
-                    reactComponent,
-                    quote,
-                    xRatio: Number(msg.payload.xRatio ?? 0.5),
-                    yRatio: Number(msg.payload.yRatio ?? 0.5)
-                });
-            } else if (msg.type === 'LOADED' && msg.payload?.clipped) {
-                runtimeIssuesRef.current = [
-                    ...runtimeIssuesRef.current.filter((i)=>i.location !== msg.variantId),
-                    {
-                        code: 'W_BOARD_CLIPPED',
-                        severity: 'warning',
-                        source: 'browser',
-                        location: msg.variantId,
-                        message: `Artboard variant "${msg.variantId}" content overflows its frame.`
-                    }
-                ];
-                void onReportDiagnostics(runtimeIssuesRef.current);
-            } else if (msg.type === 'RUNTIME_ERROR' && msg.payload?.message) {
-                runtimeIssuesRef.current = [
-                    ...runtimeIssuesRef.current,
-                    {
-                        code: 'E_IFRAME_RUNTIME',
-                        severity: 'error',
-                        source: 'browser',
-                        location: msg.variantId,
-                        message: String(msg.payload.message)
-                    }
-                ];
-                void onReportDiagnostics(runtimeIssuesRef.current);
-            }
-        };
-        window.addEventListener('message', onMessage);
-        return ()=>window.removeEventListener('message', onMessage);
-    }, [
-        onRequestComment,
-        onReportDiagnostics
-    ]);
-    const applyCssTweak = async ()=>{
-        if (!pickedElement || !tweakVal.trim()) return;
-        const iframe = iframeRefs.current.get(pickedElement.variantId);
-        iframe?.contentWindow?.postMessage({
-            target: 'dsh-craft-iframe',
-            type: 'APPLY_CSS_TWEAK',
-            selector: pickedElement.selector,
-            property: tweakProp,
-            toValue: tweakVal.trim()
-        }, '*');
-        await onCommitEdit({
-            kind: 'artboard_inspector_tweak',
-            tweak: {
-                variantId: pickedElement.variantId,
-                selector: pickedElement.selector,
-                property: tweakProp,
-                fromValue: pickedElement.computedStyle?.[tweakProp] ?? '',
-                toValue: tweakVal.trim()
-            }
-        });
-    };
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-scroll-area",
-        style: {
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14
-        },
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 8
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                children: "设计任务："
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                style: {
-                                    opacity: 0.85
-                                },
-                                children: payload.prompt
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            gap: 8,
-                            alignItems: 'center'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                className: `adk-badge ${payload.roundStatus === 'submitted' ? 'adk-badge-ok' : ''}`,
-                                children: payload.roundStatus === 'submitted' ? '已提交轮次 (可撤回)' : '选型草稿中'
-                            }),
-                            payload.roundStatus === 'submitted' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-btn",
-                                onClick: ()=>void onCommitEdit({
-                                        kind: 'artboard_withdraw'
-                                    }),
-                                children: "撤回重选 (Withdraw)"
-                            })
-                        ]
-                    })
-                ]
-            }),
-            payload.edges.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: '1px solid rgba(128,128,128,0.22)',
-                    fontSize: 12
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                        children: "流程连线 (Flows)："
-                    }),
-                    payload.edges.map((e)=>`${e.from} —[${e.label ?? ''}]→ ${e.to}`).join('  |  ')
-                ]
-            }),
-            pickedElement && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: '1px solid #3186ff',
-                    background: 'rgba(49,134,255,0.08)',
-                    fontSize: 12
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                        children: [
-                            "Inspector 选中：",
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                                children: pickedElement.selector
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("select", {
-                        value: tweakProp,
-                        onChange: (e)=>setTweakProp(e.target.value),
-                        style: {
-                            padding: '3px 6px',
-                            borderRadius: 6,
-                            background: 'rgba(0,0,0,0.2)',
-                            color: 'inherit'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "color",
-                                children: "color"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "backgroundColor",
-                                children: "backgroundColor"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "fontSize",
-                                children: "fontSize"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "padding",
-                                children: "padding"
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                        type: "text",
-                        placeholder: "例如 #3186ff 或 16px",
-                        value: tweakVal,
-                        onChange: (e)=>setTweakVal(e.target.value),
-                        style: {
-                            padding: '3px 8px',
-                            borderRadius: 6,
-                            border: '1px solid rgba(128,128,128,0.3)',
-                            background: 'transparent',
-                            color: 'inherit'
-                        }
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                        type: "button",
-                        className: "adk-btn adk-btn-primary",
-                        onClick: ()=>void applyCssTweak(),
-                        children: "预览微调并记录"
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                        type: "button",
-                        className: "adk-btn",
-                        onClick: ()=>{
-                            const iframe = iframeRefs.current.get(pickedElement.variantId);
-                            iframe?.contentWindow?.postMessage({
-                                target: 'dsh-craft-iframe',
-                                type: 'REMOVE_ELEMENT',
-                                selector: pickedElement.selector
-                            }, '*');
-                            void onCommitEdit({
-                                kind: 'artboard_remove_element',
-                                variantId: pickedElement.variantId,
-                                selector: pickedElement.selector,
-                                text: pickedElement.quote
-                            });
-                        },
-                        children: "标记移除该元素"
-                    })
-                ]
-            }),
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                className: "adk-artboard-grid",
-                children: payload.variants.map((v)=>{
-                    const isSelected = payload.selectedVariantId === v.id;
-                    const wrappedHtml = injectIframeBridge(v.html, {
-                        variantId: v.id,
-                        props: v.props,
-                        sharedTokensCss: payload.sharedTokensCss
-                    });
-                    const commentCount = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'element' && c.anchor.variantId === v.id).length;
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        className: "adk-variant-card",
-                        "data-selected": isSelected,
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    padding: '8px 12px',
-                                    borderBottom: '1px solid rgba(128,128,128,0.16)'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                        style: {
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 6
-                                        },
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                                children: v.title
-                                            }),
-                                            v.recommended && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                className: "adk-badge adk-badge-ok",
-                                                children: "Recommended"
-                                            }),
-                                            v.deviceFrame === 'phone' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                className: "adk-badge",
-                                                children: "iOS 402\xd7874"
-                                            }),
-                                            commentCount > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                className: "adk-badge adk-badge-warn",
-                                                children: [
-                                                    commentCount,
-                                                    " 批注"
-                                                ]
-                                            })
-                                        ]
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: `adk-btn ${isSelected ? 'adk-btn-primary' : ''}`,
-                                        onClick: ()=>void onCommitEdit({
-                                                kind: 'artboard_select',
-                                                variantId: v.id
-                                            }),
-                                        children: isSelected ? '✓ 已选此方案' : '选择方案 (Pick)'
-                                    })
-                                ]
-                            }),
-                            v.summary && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    padding: '6px 12px',
-                                    fontSize: 12,
-                                    opacity: 0.78
-                                },
-                                children: v.summary
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    padding: v.deviceFrame === 'phone' ? 16 : 0,
-                                    display: 'flex',
-                                    justifyContent: 'center',
-                                    background: v.deviceFrame === 'phone' ? 'rgba(0,0,0,0.28)' : 'transparent'
-                                },
-                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                    ref: (el)=>{
-                                        if (el) iframeRefs.current.set(v.id, el);
-                                        else iframeRefs.current.delete(v.id);
-                                    },
-                                    title: v.title,
-                                    sandbox: "allow-scripts",
-                                    srcDoc: wrappedHtml,
-                                    style: {
-                                        width: v.deviceFrame === 'phone' ? 402 : '100%',
-                                        height: v.deviceFrame === 'phone' ? 560 : Math.min(Math.max(v.h, 320), 620),
-                                        border: v.deviceFrame === 'phone' ? '8px solid #27272a' : '0',
-                                        borderRadius: v.deviceFrame === 'phone' ? 32 : 0,
-                                        background: '#fff'
-                                    }
-                                })
-                            })
-                        ]
-                    }, v.id);
-                })
-            })
-        ]
-    });
-};
 
 ;// CONCATENATED MODULE: ./node_modules/orderedmap/dist/index.js
 // ::- Persistent data structure representing an ordered mapping from
@@ -30325,6 +29600,238 @@ const DocumentView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpe
     });
 };
 
+;// CONCATENATED MODULE: ./src/shared/iframe-bridge.ts
+/**
+ * Lightweight self-contained iframe bridge injected into Artboard & HTML Bench
+ * srcDoc pages. Provides:
+ * - DOM hover/click inspection with [data-art-id] / [data-testid] / CSS path + React Fiber hint
+ * - Form control state capture & restoration by element id
+ * - Declarative tweaks synchronization (--tweak-* CSS vars + window.__CRAFT_TWEAKS__)
+ * - Uncaught runtime error / unhandled rejection reporting
+ * - Content size & overflow measurement
+ */ function buildIframeBridgeSource(options) {
+    const safeJson = (val)=>JSON.stringify(val ?? {}).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+    const tokensTag = options.sharedTokensCss ? `<style id="craft-shared-tokens">${options.sharedTokensCss.replace(/<\/style/gi, '<\\/style')}</style>` : '';
+    return `${tokensTag}
+<script>
+(function () {
+  if (window.__CRAFT_BRIDGE_INSTALLED__) return;
+  window.__CRAFT_BRIDGE_INSTALLED__ = true;
+
+  var VARIANT_ID = ${safeJson(options.variantId ?? 'main')};
+  window.__CRAFT_PROPS__ = ${safeJson(options.props ?? {})};
+  window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
+
+  var inspectMode = false;
+  var hoverBox = null;
+
+  function applyTweaks(tweaks) {
+    if (!tweaks || typeof tweaks !== 'object') return;
+    window.__CRAFT_TWEAKS__ = tweaks;
+    var root = document.documentElement;
+    for (var key in tweaks) {
+      if (!Object.prototype.hasOwnProperty.call(tweaks, key)) continue;
+      var val = tweaks[key];
+      root.style.setProperty('--tweak-' + key, String(val));
+      root.setAttribute('data-tweak-' + key, String(val));
+    }
+    try {
+      document.dispatchEvent(new CustomEvent('craft-tweaks', { detail: tweaks }));
+    } catch (_) {}
+  }
+
+  function restoreControlState(state) {
+    if (!state || typeof state !== 'object') return;
+    for (var id in state) {
+      if (!Object.prototype.hasOwnProperty.call(state, id)) continue;
+      var el = document.getElementById(id);
+      if (!el) continue;
+      var val = state[id];
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        el.checked = Boolean(val);
+      } else {
+        el.value = String(val);
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  function collectControlState() {
+    var out = {};
+    var els = document.querySelectorAll('input[id], select[id], textarea[id]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        out[el.id] = Boolean(el.checked);
+      } else if (el.type === 'range' || el.type === 'number') {
+        var n = Number(el.value);
+        out[el.id] = Number.isFinite(n) ? n : el.value;
+      } else {
+        out[el.id] = el.value;
+      }
+    }
+    return out;
+  }
+
+  function computeSelector(el) {
+    var artId = el.getAttribute && el.getAttribute('data-art-id');
+    if (artId) return '[data-art-id="' + artId.replace(/"/g, '\\"') + '"]';
+    var testId = el.getAttribute && el.getAttribute('data-testid');
+    if (testId) return '[data-testid="' + testId.replace(/"/g, '\\"') + '"]';
+    if (el.id) return '#' + el.id;
+    var parts = [];
+    var cur = el;
+    while (cur && cur.nodeType === 1 && cur.tagName !== 'HTML' && parts.length < 5) {
+      var tag = cur.tagName.toLowerCase();
+      if (tag === 'body') { parts.unshift('body'); break; }
+      var p = cur.parentElement;
+      if (p) {
+        var sibs = Array.prototype.filter.call(p.children, function (c) { return c.tagName === cur.tagName; });
+        if (sibs.length > 1) {
+          tag += ':nth-of-type(' + (sibs.indexOf(cur) + 1) + ')';
+        }
+      }
+      parts.unshift(tag);
+      cur = p;
+    }
+    return parts.join(' > ') || 'body';
+  }
+
+  function findReactComponent(el) {
+    try {
+      var keys = Object.keys(el);
+      for (var i = 0; i < keys.length; i++) {
+        if (keys[i].indexOf('__reactFiber$') === 0) {
+          var fiber = el[keys[i]];
+          while (fiber) {
+            if (typeof fiber.type === 'function') {
+              return fiber.type.displayName || fiber.type.name || undefined;
+            }
+            fiber = fiber.return;
+          }
+        }
+      }
+    } catch (_) {}
+    return undefined;
+  }
+
+  function ensureHoverBox() {
+    if (hoverBox) return hoverBox;
+    hoverBox = document.createElement('div');
+    hoverBox.style.cssText =
+      'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #3186ff;background:rgba(49,134,255,0.12);border-radius:4px;display:none;transition:all 60ms ease;';
+    document.body && document.body.appendChild(hoverBox);
+    return hoverBox;
+  }
+
+  function post(type, payload) {
+    try {
+      window.parent.postMessage({ source: 'dsh-craft-iframe', variantId: VARIANT_ID, type: type, payload: payload }, '*');
+    } catch (_) {}
+  }
+
+  document.addEventListener('input', function () {
+    post('STATE_CHANGE', { controlState: collectControlState() });
+  }, true);
+  document.addEventListener('change', function () {
+    post('STATE_CHANGE', { controlState: collectControlState() });
+  }, true);
+
+  document.addEventListener('mousemove', function (e) {
+    if (!inspectMode) return;
+    var target = document.elementFromPoint(e.clientX, e.clientY);
+    if (!target || target === hoverBox || target === document.documentElement) return;
+    var rect = target.getBoundingClientRect();
+    var box = ensureHoverBox();
+    box.style.display = 'block';
+    box.style.left = rect.left + 'px';
+    box.style.top = rect.top + 'px';
+    box.style.width = rect.width + 'px';
+    box.style.height = rect.height + 'px';
+  }, true);
+
+  document.addEventListener('click', function (e) {
+    if (!inspectMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var target = e.target;
+    if (!target || !target.getBoundingClientRect) return;
+    var vw = Math.max(window.innerWidth, 1);
+    var vh = Math.max(window.innerHeight, 1);
+    var text = (target.innerText || target.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    post('ELEMENT_PICKED', {
+      selector: computeSelector(target),
+      reactComponent: findReactComponent(target),
+      quote: text || undefined,
+      xRatio: Math.min(Math.max(e.clientX / vw, 0), 1),
+      yRatio: Math.min(Math.max(e.clientY / vh, 0), 1),
+      computedStyle: {
+        color: getComputedStyle(target).color,
+        backgroundColor: getComputedStyle(target).backgroundColor,
+        fontSize: getComputedStyle(target).fontSize,
+        padding: getComputedStyle(target).padding
+      }
+    });
+  }, true);
+
+  window.addEventListener('message', function (e) {
+    var msg = e.data;
+    if (!msg || msg.target !== 'dsh-craft-iframe') return;
+    if (msg.type === 'SET_INSPECT_MODE') {
+      inspectMode = Boolean(msg.enabled);
+      if (!inspectMode && hoverBox) hoverBox.style.display = 'none';
+    } else if (msg.type === 'RESTORE_STATE') {
+      restoreControlState(msg.controlState);
+    } else if (msg.type === 'APPLY_TWEAKS') {
+      applyTweaks(msg.tweakValues);
+    } else if (msg.type === 'APPLY_CSS_TWEAK') {
+      var el = document.querySelector(msg.selector);
+      if (el) el.style[msg.property] = msg.toValue;
+    } else if (msg.type === 'REMOVE_ELEMENT') {
+      var rem = document.querySelector(msg.selector);
+      if (rem) rem.style.display = 'none';
+    }
+  });
+
+  window.addEventListener('error', function (e) {
+    post('RUNTIME_ERROR', { message: e.message || 'Script error' });
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    post('RUNTIME_ERROR', { message: String(e.reason || 'Unhandled promise rejection') });
+  });
+
+  function init() {
+    applyTweaks(window.__CRAFT_TWEAKS__);
+    restoreControlState(${safeJson(options.initialControlState ?? {})});
+    var clipped = document.documentElement.scrollWidth > window.innerWidth + 2 ||
+                  document.documentElement.scrollHeight > window.innerHeight + 2;
+    post('LOADED', {
+      clipped: clipped,
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }
+})();
+</script>`;
+}
+/** Inject the Craft bridge snippet cleanly into an arbitrary HTML document. */ function injectIframeBridge(html, options) {
+    const snippet = buildIframeBridgeSource(options);
+    if (/<\/body>/i.test(html)) {
+        return html.replace(/<\/body>/i, `${snippet}\n</body>`);
+    }
+    if (/<\/html>/i.test(html)) {
+        return html.replace(/<\/html>/i, `${snippet}\n</html>`);
+    }
+    return `${html}\n${snippet}`;
+}
+
 ;// CONCATENATED MODULE: ./src/client/components/HtmlBenchView.tsx
 
 
@@ -30459,11 +29966,9 @@ function describeAnchor(anchor) {
         case 'slide_block':
             return anchor.blockIds.length > 0 ? `幻灯片 ${anchor.slideId} · 块 [${anchor.blockIds.join(', ')}]` : `幻灯片 ${anchor.slideId}`;
         case 'element':
-            return `方案 ${anchor.variantId} · ${anchor.selector}`;
+            return `元素 ${anchor.selector}`;
         case 'block':
             return `文档块 ${anchor.blockId}`;
-        case 'verify_item':
-            return `验收项 ${anchor.itemId}`;
     }
 }
 const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment, onReplyComment })=>{
@@ -39544,421 +39049,7 @@ const HtmlTweaksPanel = ({ schema, values, onChange, onReset })=>{
     });
 };
 
-;// CONCATENATED MODULE: ./src/client/components/VerifyView.tsx
-
-
-const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment })=>{
-    const [compareMode, setCompareMode] = (0,external_react_namespaceObject.useState)('side-by-side');
-    const [sliderPct, setSliderPct] = (0,external_react_namespaceObject.useState)(50);
-    const hasVisualCompare = Boolean(payload.approvedVariantHtml || payload.builtUrlOrHtml);
-    const unanchoredClaims = new Set(artifact.diagnostics.staticIssues.filter((i)=>i.code === 'E_VERIFY_UNANCHORED' && i.location).map((i)=>i.location));
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-scroll-area",
-        style: {
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16
-        },
-        children: [
-            hasVisualCompare && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    border: '1px solid rgba(128,128,128,0.24)',
-                    borderRadius: 10,
-                    padding: 12,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                children: "视觉对照 (Approved vs Built)"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    display: 'flex',
-                                    gap: 6
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: `adk-btn ${compareMode === 'side-by-side' ? 'adk-btn-primary' : ''}`,
-                                        onClick: ()=>setCompareMode('side-by-side'),
-                                        children: "并排对比"
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: `adk-btn ${compareMode === 'slider' ? 'adk-btn-primary' : ''}`,
-                                        onClick: ()=>setCompareMode('slider'),
-                                        children: "滑块对比"
-                                    })
-                                ]
-                            })
-                        ]
-                    }),
-                    compareMode === 'side-by-side' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'grid',
-                            gridTemplateColumns: '1fr 1fr',
-                            gap: 12
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 11,
-                                            opacity: 0.7,
-                                            marginBottom: 4
-                                        },
-                                        children: "Approved 设计稿"
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Approved",
-                                        sandbox: "allow-scripts",
-                                        srcDoc: payload.approvedVariantHtml ?? '<p>未提供批准设计稿</p>',
-                                        style: {
-                                            width: '100%',
-                                            height: 320,
-                                            border: '1px solid rgba(128,128,128,0.2)',
-                                            borderRadius: 8,
-                                            background: '#fff'
-                                        }
-                                    })
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 11,
-                                            opacity: 0.7,
-                                            marginBottom: 4
-                                        },
-                                        children: "Built 实际构建"
-                                    }),
-                                    payload.builtUrlOrHtml?.startsWith('http') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Built",
-                                        src: payload.builtUrlOrHtml,
-                                        style: {
-                                            width: '100%',
-                                            height: 320,
-                                            border: '1px solid rgba(128,128,128,0.2)',
-                                            borderRadius: 8,
-                                            background: '#fff'
-                                        }
-                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Built",
-                                        sandbox: "allow-scripts",
-                                        srcDoc: payload.builtUrlOrHtml ?? '<p>未提供构建产物</p>',
-                                        style: {
-                                            width: '100%',
-                                            height: 320,
-                                            border: '1px solid rgba(128,128,128,0.2)',
-                                            borderRadius: 8,
-                                            background: '#fff'
-                                        }
-                                    })
-                                ]
-                            })
-                        ]
-                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 8
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                type: "range",
-                                min: 0,
-                                max: 100,
-                                value: sliderPct,
-                                onChange: (e)=>setSliderPct(Number(e.target.value))
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    position: 'relative',
-                                    height: 320,
-                                    borderRadius: 8,
-                                    overflow: 'hidden',
-                                    border: '1px solid rgba(128,128,128,0.2)'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Built Layer",
-                                        sandbox: "allow-scripts",
-                                        srcDoc: payload.builtUrlOrHtml ?? '',
-                                        style: {
-                                            position: 'absolute',
-                                            inset: 0,
-                                            width: '100%',
-                                            height: '100%',
-                                            border: 0,
-                                            background: '#fff'
-                                        }
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            position: 'absolute',
-                                            inset: 0,
-                                            width: `${sliderPct}%`,
-                                            overflow: 'hidden',
-                                            borderRight: '2px solid #3186ff'
-                                        },
-                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                            title: "Approved Layer",
-                                            sandbox: "allow-scripts",
-                                            srcDoc: payload.approvedVariantHtml ?? '',
-                                            style: {
-                                                width: 800,
-                                                height: '100%',
-                                                border: 0,
-                                                background: '#fff'
-                                            }
-                                        })
-                                    })
-                                ]
-                            })
-                        ]
-                    })
-                ]
-            }),
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center'
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("strong", {
-                        children: [
-                            "核查声明清单 (",
-                            payload.claims.length,
-                            ")"
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            display: 'flex',
-                            gap: 6
-                        },
-                        children: [
-                            'pending',
-                            'pass',
-                            'reject'
-                        ].map((v)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: `adk-btn ${payload.overallVerdict === v ? 'adk-btn-primary' : ''}`,
-                                onClick: ()=>void onCommitEdit({
-                                        kind: 'verify_overall_verdict',
-                                        verdict: v
-                                    }),
-                                children: [
-                                    "总评: ",
-                                    v.toUpperCase()
-                                ]
-                            }, v))
-                    })
-                ]
-            }),
-            payload.claims.map((claim)=>{
-                const unanchored = unanchoredClaims.has(claim.id);
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-verify-claim",
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap'
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 8
-                                    },
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: `adk-badge ${claim.status === 'verified' ? 'adk-badge-ok' : claim.status === 'failed' ? 'adk-badge-err' : 'adk-badge-warn'}`,
-                                            children: claim.status
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                            className: "adk-badge",
-                                            children: [
-                                                "judge: ",
-                                                claim.judge
-                                            ]
-                                        }),
-                                        claim.humanLockedRejected && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-badge adk-badge-err",
-                                            children: "人类已驳回 (需人工 Pass 解锁)"
-                                        }),
-                                        unanchored && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-badge adk-badge-warn",
-                                            children: "标量证据未在日志命中"
-                                        })
-                                    ]
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        gap: 6
-                                    },
-                                    children: [
-                                        'pass',
-                                        'reject',
-                                        'waive'
-                                    ].map((verdict)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                            type: "button",
-                                            className: `adk-btn ${claim.userVerdict === verdict ? 'adk-btn-primary' : ''}`,
-                                            onClick: ()=>{
-                                                void onCommitEdit({
-                                                    kind: 'verify_claim_verdict',
-                                                    claimId: claim.id,
-                                                    verdict
-                                                });
-                                                if (verdict === 'reject') {
-                                                    onRequestComment({
-                                                        kind: 'verify_item',
-                                                        itemId: claim.id
-                                                    });
-                                                }
-                                            },
-                                            children: verdict === 'pass' ? 'Pass' : verdict === 'reject' ? 'Reject' : 'Waive'
-                                        }, verdict))
-                                })
-                            ]
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            style: {
-                                fontWeight: 600,
-                                fontSize: 13
-                            },
-                            children: claim.claim
-                        }),
-                        claim.resultSummary && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                fontSize: 12
-                            },
-                            children: [
-                                "结论摘要：",
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                                    children: claim.resultSummary
-                                })
-                            ]
-                        }),
-                        (claim.from || claim.command) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                fontSize: 11,
-                                opacity: 0.72
-                            },
-                            children: [
-                                claim.from ? `环境: ${claim.from}` : '',
-                                ' ',
-                                claim.command ? `| 命令: ${claim.command}` : ''
-                            ]
-                        }),
-                        claim.rawOutput && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("details", {
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("summary", {
-                                    style: {
-                                        cursor: 'pointer',
-                                        fontSize: 11,
-                                        opacity: 0.78
-                                    },
-                                    children: "查看原始终端输出"
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                                    style: {
-                                        marginTop: 6,
-                                        padding: 8,
-                                        borderRadius: 6,
-                                        background: 'rgba(0,0,0,0.3)',
-                                        fontSize: 11,
-                                        overflowX: 'auto'
-                                    },
-                                    children: claim.rawOutput
-                                })
-                            ]
-                        })
-                    ]
-                }, claim.id);
-            }),
-            payload.gaps.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                        children: "未验证缺口 (Gaps)"
-                    }),
-                    payload.gaps.map((gap)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                border: '1px dashed rgba(245,158,11,0.45)',
-                                borderRadius: 8,
-                                padding: 10,
-                                fontSize: 12,
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 10
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                            style: {
-                                                fontWeight: 600
-                                            },
-                                            children: gap.title
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                opacity: 0.8
-                                            },
-                                            children: [
-                                                "原因：",
-                                                gap.why,
-                                                " | 解锁条件：",
-                                                gap.needs
-                                            ]
-                                        })
-                                    ]
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                    type: "button",
-                                    className: `adk-btn ${gap.waived ? 'adk-btn-primary' : ''}`,
-                                    onClick: ()=>void onCommitEdit({
-                                            kind: 'verify_gap_waive',
-                                            gapId: gap.id,
-                                            waived: !gap.waived
-                                        }),
-                                    children: gap.waived ? '已豁免 (Waived)' : '豁免 (Waive)'
-                                })
-                            ]
-                        }, gap.id))
-                ]
-            })
-        ]
-    });
-};
-
 ;// CONCATENATED MODULE: ./src/client/components/WorkspaceModal.tsx
-
-
 
 
 
@@ -39995,9 +39086,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         setSubmitting(true);
         setSubmitMessage(null);
         try {
-            const res = await submitFeedback({
-                action: 'submit'
-            });
+            const res = await submitFeedback({});
             if (res?.wake.delivered) {
                 setSubmitMessage(`已提交反馈并唤醒 Agent (${res.wake.mode})。`);
             } else {
@@ -40027,15 +39116,6 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     onRequestComment: handleRequestComment,
                     onReportDiagnostics: reportDiagnostics
                 });
-            case 'artboard':
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtboardView, {
-                    artifact: art,
-                    payload: art.payload,
-                    pinMode: pinMode,
-                    onCommitEdit: commitEdit,
-                    onRequestComment: handleRequestComment,
-                    onReportDiagnostics: reportDiagnostics
-                });
             case 'html':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(HtmlBenchView, {
                     artifact: art,
@@ -40052,13 +39132,6 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
                     onOpenReferencedArtifact: (refId)=>setActiveArtifactId(refId)
-                });
-            case 'verify':
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(VerifyView, {
-                    artifact: art,
-                    payload: art.payload,
-                    onCommitEdit: commitEdit,
-                    onRequestComment: handleRequestComment
                 });
         }
     };
@@ -40309,10 +39382,8 @@ const WorkspaceModal = ({ client, artifactId, onClose })=>renderBodyPortal(/*#__
 
 const KIND_LABELS = {
     slides: 'Slides PPT',
-    artboard: 'Artboard 画板',
     html: 'HTML Bench',
-    document: 'Document 文档',
-    verify: 'Verify 验收'
+    document: 'Document 文档'
 };
 const ArtifactCard = ({ client, meta, phase, isError, onOpenInRightSidebar })=>{
     const [modalOpen, setModalOpen] = (0,external_react_namespaceObject.useState)(false);
@@ -40461,7 +39532,7 @@ const CRAFT_RECIPES = [
     {
         id: 'slides',
         badge: 'SLIDES',
-        title: 'Slides 演示文稿',
+        title: 'Slides 幻灯片',
         subtitle: '8~12 页结构化演示稿 · 双屏演说者视图 · 一键导出 PPTX / PDF',
         highlights: [
             '演说者提词器 & 倒计时',
@@ -40472,22 +39543,9 @@ const CRAFT_RECIPES = [
         template: '请围绕「{{TOPIC}}」设计一份 8 页 Slides 演示文稿：使用深色现代科技风格，每页结构简洁清晰、信息密度适中并附带演说者备注（notes），使用 Craft Slides 工具展示。'
     },
     {
-        id: 'artboard',
-        badge: 'ARTBOARD',
-        title: 'Artboard 方案对比看板',
-        subtitle: '多套 HTML/UI 视觉变体同屏并排比较 · Pin 定点批注迭代',
-        highlights: [
-            '2~3 套方案同屏对比',
-            '屏幕右上角精准打点批注',
-            '一键采纳并通知 Agent 精修'
-        ],
-        defaultTopic: 'AI 智能体工作台首页仪表盘',
-        template: '请为「{{TOPIC}}」设计 3 套不同视觉方向的 HTML 界面原型方案（极简瑞士网格风、深色专业控制台风、温暖编辑杂志风），并使用 Craft Artboard 工具同屏并排展示供我挑选与批注。'
-    },
-    {
         id: 'html',
         badge: 'HTML BENCH',
-        title: 'HTML Bench 交互调参台',
+        title: 'HTML 交互原型',
         subtitle: '独立运行态交互原型 · Live CSS/状态滑块微调 · Console 自动回传',
         highlights: [
             '实时滑块 & 配色调参',
@@ -40500,7 +39558,7 @@ const CRAFT_RECIPES = [
     {
         id: 'document',
         badge: 'DOCUMENT',
-        title: 'Document 结构化长文档',
+        title: 'Document 长文档',
         subtitle: 'PRD / 技术设计书 / 调研报告 · 逐段批注 · 清晰排版与 PDF 导出',
         highlights: [
             '按段落/标题精确定位批注',
@@ -40509,19 +39567,6 @@ const CRAFT_RECIPES = [
         ],
         defaultTopic: 'Craft 交互式工作区系统设计方案',
         template: '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档，包含背景目标、核心架构、关键流程与风险评估四个章节，使用 Craft Document 工具展示以便我逐节审核与批注。'
-    },
-    {
-        id: 'verify',
-        badge: 'VERIFY',
-        title: 'Verify 验收与 QA 看板',
-        subtitle: '逐条核对交付声明、检查命令/测试证据与已知 Gap 缺口',
-        highlights: [
-            '声明 × 证据矩阵核验',
-            '自动标出未验证的 Gap',
-            '一键退回修复或确认通过'
-        ],
-        defaultTopic: '当前仓库核心功能与构建质量检查',
-        template: '请对「{{TOPIC}}」进行系统性检查，整理已完成特性、运行验证命令并收集真实输出证据与潜在 Gap，通过 Craft Verify 工具输出一份可逐条核验的 QA 验收报告。'
     }
 ];
 function buildRecipePrompt(recipe, customTopic) {
@@ -40530,22 +39575,16 @@ function buildRecipePrompt(recipe, customTopic) {
 }
 const CraftStudioPanel_KIND_LABELS = {
     slides: 'Slides',
-    artboard: 'Artboard',
     html: 'HTML Bench',
-    document: 'Document',
-    verify: 'Verify'
+    document: 'Document'
 };
 function getItemCount(artifact) {
     const p = artifact.payload;
     switch(p.kind){
         case 'slides':
             return p.slides.length;
-        case 'artboard':
-            return p.variants.length;
         case 'document':
             return p.blocks.length;
-        case 'verify':
-            return p.claims.length;
         case 'html':
             return 1;
     }
@@ -40770,7 +39809,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                                     }),
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
                                         className: "adk-studio-subtitle",
-                                        children: "选择一个创作模式即可带入提示词开新对话，或直接打开历史会话中已生成的交互式 Artifact（Slides / Artboard / HTML Bench / Document / Verify）。"
+                                        children: "选择一个创作模式即可带入提示词开新对话，或直接打开历史会话中已生成的交互式 Artifact（Slides 幻灯片 / HTML 交互原型 / Document 长文档）。"
                                     })
                                 ]
                             }),
@@ -40800,7 +39839,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                                         children: [
                                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h2", {
-                                                children: "5 大交互式创作模式"
+                                                children: "3 大核心创作模式"
                                             }),
                                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
                                                 children: "先填一个主题（可选），再点击卡片即可在新对话输入框填入完整 Craft 指令。"
@@ -40889,10 +39928,8 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                                         children: [
                                             'all',
                                             'slides',
-                                            'artboard',
                                             'html',
-                                            'document',
-                                            'verify'
+                                            'document'
                                         ].map((k)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                                 type: "button",
                                                 className: kindFilter === k ? 'adk-btn adk-btn-primary' : 'adk-btn',
@@ -41717,28 +40754,12 @@ const CSS = `
   font-size: 12px;
 }
 
-/* Artboard & Document & Verify */
+/* Document & Shared Scroll Area */
 .adk-scroll-area {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 16px;
-}
-.adk-artboard-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-  gap: 16px;
-}
-.adk-variant-card {
-  border: 2px solid rgba(128,128,128,0.22);
-  border-radius: 12px;
-  overflow: hidden;
-  background: rgba(128,128,128,0.05);
-  display: flex;
-  flex-direction: column;
-}
-.adk-variant-card[data-selected="true"] {
-  border-color: #3186ff;
 }
 .adk-doc-container {
   max-width: 820px;
@@ -41756,15 +40777,6 @@ const CSS = `
 }
 .adk-doc-block:hover {
   border-color: rgba(128,128,128,0.26);
-}
-.adk-verify-claim {
-  border: 1px solid rgba(128,128,128,0.24);
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: rgba(128,128,128,0.04);
 }
 
 @media print {
@@ -42153,7 +41165,7 @@ function parseMetaFromProps(props) {
     const payload = rawArgs.payload && typeof rawArgs.payload === 'object' ? rawArgs.payload : {};
     return {
         artifactId: String(rawArgs.artifactId ?? rawArgs.id ?? ''),
-        kind: String(payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : props.toolName.includes('verify') ? 'verify' : 'artboard')),
+        kind: String(payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : 'html')),
         title: String(rawArgs.title ?? rawArgs.artifactId ?? props.toolName)
     };
 }

@@ -19,7 +19,7 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   {
     id: 'slides',
     badge: 'SLIDES',
-    title: 'Slides 演示文稿',
+    title: 'Slides 幻灯片',
     subtitle: '8~12 页结构化演示稿 · 双屏演说者视图 · 一键导出 PPTX / PDF',
     highlights: ['演说者提词器 & 倒计时', '激光笔 & 画笔批注', '可编辑 PPTX + PDF 导出'],
     defaultTopic: 'DeepSeek Harness 插件架构与实战',
@@ -27,19 +27,9 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
       '请围绕「{{TOPIC}}」设计一份 8 页 Slides 演示文稿：使用深色现代科技风格，每页结构简洁清晰、信息密度适中并附带演说者备注（notes），使用 Craft Slides 工具展示。',
   },
   {
-    id: 'artboard',
-    badge: 'ARTBOARD',
-    title: 'Artboard 方案对比看板',
-    subtitle: '多套 HTML/UI 视觉变体同屏并排比较 · Pin 定点批注迭代',
-    highlights: ['2~3 套方案同屏对比', '屏幕右上角精准打点批注', '一键采纳并通知 Agent 精修'],
-    defaultTopic: 'AI 智能体工作台首页仪表盘',
-    template:
-      '请为「{{TOPIC}}」设计 3 套不同视觉方向的 HTML 界面原型方案（极简瑞士网格风、深色专业控制台风、温暖编辑杂志风），并使用 Craft Artboard 工具同屏并排展示供我挑选与批注。',
-  },
-  {
     id: 'html',
     badge: 'HTML BENCH',
-    title: 'HTML Bench 交互调参台',
+    title: 'HTML 交互原型',
     subtitle: '独立运行态交互原型 · Live CSS/状态滑块微调 · Console 自动回传',
     highlights: ['实时滑块 & 配色调参', '内置运行时错误监控', '改动差异自动同步给模型'],
     defaultTopic: '实时收益预测交互计算器',
@@ -49,22 +39,12 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   {
     id: 'document',
     badge: 'DOCUMENT',
-    title: 'Document 结构化长文档',
+    title: 'Document 长文档',
     subtitle: 'PRD / 技术设计书 / 调研报告 · 逐段批注 · 清晰排版与 PDF 导出',
     highlights: ['按段落/标题精确定位批注', '所见即所得长文阅读器', '支持单页印刷级 PDF 导出'],
     defaultTopic: 'Craft 交互式工作区系统设计方案',
     template:
       '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档，包含背景目标、核心架构、关键流程与风险评估四个章节，使用 Craft Document 工具展示以便我逐节审核与批注。',
-  },
-  {
-    id: 'verify',
-    badge: 'VERIFY',
-    title: 'Verify 验收与 QA 看板',
-    subtitle: '逐条核对交付声明、检查命令/测试证据与已知 Gap 缺口',
-    highlights: ['声明 × 证据矩阵核验', '自动标出未验证的 Gap', '一键退回修复或确认通过'],
-    defaultTopic: '当前仓库核心功能与构建质量检查',
-    template:
-      '请对「{{TOPIC}}」进行系统性检查，整理已完成特性、运行验证命令并收集真实输出证据与潜在 Gap，通过 Craft Verify 工具输出一份可逐条核验的 QA 验收报告。',
   },
 ];
 
@@ -75,10 +55,8 @@ export function buildRecipePrompt(recipe: CraftRecipe, customTopic: string): str
 
 const KIND_LABELS: Record<string, string> = {
   slides: 'Slides',
-  artboard: 'Artboard',
   html: 'HTML Bench',
   document: 'Document',
-  verify: 'Verify',
 };
 
 function getItemCount(artifact: Artifact): number {
@@ -86,12 +64,8 @@ function getItemCount(artifact: Artifact): number {
   switch (p.kind) {
     case 'slides':
       return p.slides.length;
-    case 'artboard':
-      return p.variants.length;
     case 'document':
       return p.blocks.length;
-    case 'verify':
-      return p.claims.length;
     case 'html':
       return 1;
   }
@@ -316,7 +290,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
               <h1 className="adk-studio-title">DSH Craft 交互式创作工作台</h1>
             </div>
             <p className="adk-studio-subtitle">
-              选择一个创作模式即可带入提示词开新对话，或直接打开历史会话中已生成的交互式 Artifact（Slides / Artboard / HTML Bench / Document / Verify）。
+              选择一个创作模式即可带入提示词开新对话，或直接打开历史会话中已生成的交互式 Artifact（Slides 幻灯片 / HTML 交互原型 / Document 长文档）。
             </p>
           </div>
           <div className="adk-studio-header-actions">
@@ -330,7 +304,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
         <section className="adk-studio-section">
           <div className="adk-studio-section-head">
             <div>
-              <h2>5 大交互式创作模式</h2>
+              <h2>3 大核心创作模式</h2>
               <p>先填一个主题（可选），再点击卡片即可在新对话输入框填入完整 Craft 指令。</p>
             </div>
             <input
@@ -385,7 +359,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
               <p>保存在当前工作区 `.dsh-artifacts/` 目录下的持久化工件，支持跨会话随时继续编辑或放映。</p>
             </div>
             <div className="adk-studio-filters">
-              {(['all', 'slides', 'artboard', 'html', 'document', 'verify'] as const).map((k) => (
+              {(['all', 'slides', 'html', 'document'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"

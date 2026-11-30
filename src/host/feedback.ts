@@ -22,8 +22,6 @@ function formatAnchor(anchor: CommentAnchor): string {
       return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
     case 'block':
       return `doc block ${anchor.blockId}`;
-    case 'verify_item':
-      return `verify item ${anchor.itemId}`;
   }
 }
 
@@ -45,33 +43,7 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
     }
   }
 
-  if (artifact.payload.kind === 'artboard') {
-    const p = artifact.payload;
-    lines.push(`- Artboard 轮次状态: ${p.roundStatus}`);
-    if (p.selectedVariantId) {
-      lines.push(`- 已选方案: ${p.selectedVariantId}`);
-    }
-    for (const grp of p.groups) {
-      if (grp.selectedVariantId) {
-        lines.push(`  * 分组 "${grp.title}" (${grp.id}) 已选: ${grp.selectedVariantId}`);
-      }
-      if (grp.verdict && grp.verdict !== 'pending') {
-        lines.push(`  * 验收组 "${grp.title}" (${grp.id}) 结论: ${grp.verdict}`);
-      }
-    }
-    if (p.inspectorTweaks.length > 0) {
-      lines.push(`- Inspector 样式微调 (${p.inspectorTweaks.length}项):`);
-      for (const tw of p.inspectorTweaks.slice(0, 8)) {
-        lines.push(`  * ${tw.variantId} ${tw.selector}: ${tw.property} = ${tw.toValue}`);
-      }
-    }
-    if (p.removedElements.length > 0) {
-      lines.push(`- 用户标记移除元素 (${p.removedElements.length}项):`);
-      for (const rm of p.removedElements.slice(0, 8)) {
-        lines.push(`  * ${rm.variantId} ${rm.selector}`);
-      }
-    }
-  } else if (artifact.payload.kind === 'document') {
+  if (artifact.payload.kind === 'document') {
     const answered = artifact.payload.blocks.flatMap((b) =>
       (b.asks ?? [])
         .filter((a) => a.chosenValue !== undefined)
@@ -80,14 +52,6 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
     if (answered.length > 0) {
       lines.push(`- 文档内联问题选择 (${answered.length}项):`);
       for (const item of answered) lines.push(`  * ${item}`);
-    }
-  } else if (artifact.payload.kind === 'verify') {
-    const p = artifact.payload;
-    lines.push(`- 验收总结论: ${p.overallVerdict}`);
-    const rejected = p.claims.filter((c) => c.userVerdict === 'reject');
-    if (rejected.length > 0) {
-      lines.push(`- 人工驳回项 (${rejected.length}条):`);
-      for (const c of rejected) lines.push(`  * [${c.id}] ${c.claim}`);
     }
   }
 

@@ -47,34 +47,6 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
     });
     expect(slides.artifact.rev).toBe(1);
 
-    const artboard = await store.create({
-      id: 'ab-settings',
-      sessionId: 'sess_1',
-      title: '设置页方案',
-      payload: {
-        kind: 'artboard',
-        prompt: '对比三种设置页布局',
-        roundStatus: 'draft',
-        variants: [
-          {
-            id: 'v1',
-            title: 'Tabs',
-            recommended: true,
-            deviceFrame: 'component',
-            w: 640,
-            h: 400,
-            html: '<div>Tabs</div>',
-          },
-        ],
-        groups: [],
-        edges: [],
-        conditions: [],
-        inspectorTweaks: [],
-        removedElements: [],
-      },
-    });
-    expect(artboard.artifact.payload.kind).toBe('artboard');
-
     const html = await store.create({
       id: 'html-spring',
       sessionId: 'sess_1',
@@ -101,32 +73,6 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
       },
     });
     expect(doc.artifact.payload.kind).toBe('document');
-
-    const verify = await store.create({
-      id: 'ver-build',
-      sessionId: 'sess_1',
-      title: '构建验收',
-      payload: {
-        kind: 'verify',
-        linkedArtifactIds: [],
-        claims: [
-          {
-            id: 'c1',
-            judge: 'agent',
-            claim: '单测全部通过',
-            copiedScalars: ['42 passed'],
-            from: 'local @ abc123',
-            status: 'verified',
-            rawOutput: 'Test Files 4 passed\nTests 42 passed',
-            userVerdict: 'pending',
-            humanLockedRejected: false,
-          },
-        ],
-        gaps: [],
-        overallVerdict: 'pending',
-      },
-    });
-    expect(verify.warnings).toHaveLength(0);
 
     const files = await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'deck-q4'));
     expect(files).toEqual(['artifact.json']);

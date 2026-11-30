@@ -1,4 +1,4 @@
-import { type Artifact, type ArtifactPayload, type CommentAnchor, type CommentReplyInput, type DiagnosticItem, type DocPatchOp, type HumanChangeEntry, type SlidePatchOp, type VerifyClaim, type VerifyGap } from '../shared/schema.js';
+import { type Artifact, type ArtifactPayload, type CommentAnchor, type CommentReplyInput, type DiagnosticItem, type DocPatchOp, type HumanChangeEntry, type SlidePatchOp } from '../shared/schema.js';
 import type { ReportRuntimeDiagnosticsRequest, SubmitFeedbackRequest, UserEditOperation } from '../shared/protocol.js';
 export declare class ConflictError extends Error {
     readonly code = "CONFLICT";
@@ -58,9 +58,7 @@ export declare class ArtifactStore {
     }>;
     updateHtml(input: {
         artifactId: string;
-        variantId?: string;
         html: string;
-        sharedTokensCss?: string;
         replyToComments?: CommentReplyInput[];
         snapshotRev?: number;
     }): Promise<{
@@ -77,17 +75,6 @@ export declare class ArtifactStore {
         replyToComments?: CommentReplyInput[];
         snapshotRev?: number;
         overwriteReason?: string;
-    }): Promise<{
-        artifact: Artifact;
-        warnings: DiagnosticItem[];
-    }>;
-    patchVerify(input: {
-        artifactId: string;
-        upsertClaims?: VerifyClaim[];
-        upsertGaps?: VerifyGap[];
-        builtUrlOrHtml?: string;
-        replyToComments?: CommentReplyInput[];
-        snapshotRev?: number;
     }): Promise<{
         artifact: Artifact;
         warnings: DiagnosticItem[];

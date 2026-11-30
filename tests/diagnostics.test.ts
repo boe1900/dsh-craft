@@ -17,35 +17,25 @@ afterEach(async () => {
 });
 
 describe('Dual-stage static and browser runtime diagnostics', () => {
-  it('downgrades Verify claim to unverified when copiedScalars are missing from rawOutput', async () => {
-    const { artifact, warnings } = await store.create({
-      id: 'ver-hallucinate',
+  it('flags broken cross-artifact reference in Document refs', async () => {
+    const { warnings } = await store.create({
+      id: 'doc-broken-ref',
       sessionId: 'sess_1',
-      title: '反幻觉核查',
+      title: '引用检查',
       payload: {
-        kind: 'verify',
-        linkedArtifactIds: [],
-        claims: [
+        kind: 'document',
+        blocks: [
           {
-            id: 'c_fake',
-            judge: 'agent',
-            claim: '全部 999 个用例通过',
-            copiedScalars: ['999 passed'],
-            from: 'local',
-            status: 'verified',
-            rawOutput: 'Tests: 12 passed, 1 failed',
-            userVerdict: 'pending',
-            humanLockedRejected: false,
+            blockId: 'blk_ref',
+            type: 'paragraph',
+            markdown: '参考不存在的幻灯片',
+            refs: [{ targetKind: 'slides', artifactId: 'missing-deck', subId: 'sl_99' }],
           },
         ],
-        gaps: [],
-        overallVerdict: 'pending',
       },
     });
 
-    if (artifact.payload.kind !== 'verify') throw new Error('Expected verify');
-    expect(artifact.payload.claims[0]?.status).toBe('unverified');
-    expect(warnings.some((w) => w.code === 'E_VERIFY_UNANCHORED')).toBe(true);
+    expect(warnings.some((w) => w.code === 'W_BROKEN_REF')).toBe(true);
   });
 
   it('records browser runtime slide overflow and ignores stale rev diagnostics', async () => {

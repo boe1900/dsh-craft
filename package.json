@@ -1,7 +1,7 @@
 {
   "name": "dsh-craft",
-  "version": "0.2.0",
-  "description": "Pure TypeScript DeepSeek Harness native plugin for interactive Slides, Artboard, HTML Bench, Document, and Verify artifacts",
+  "version": "0.2.1",
+  "description": "Pure TypeScript DeepSeek Harness native plugin for interactive Slides, HTML Bench, and Document artifacts",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/boe1900/dsh-craft.git"
@@ -14,7 +14,8 @@
     "dsh-plugin",
     "craft",
     "slides",
-    "artboard",
+    "html",
+    "document",
     "artifacts"
   ],
   "main": "./dist/host/index.js",

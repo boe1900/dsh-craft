@@ -17,7 +17,7 @@ afterEach(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
-describe('Comment Unread Guard, Verify Reject lock, and feedback formatting', () => {
+describe('Comment Unread Guard and feedback formatting', () => {
   it('refuses resolving a comment with unread human follow-ups', async () => {
     const { artifact } = await store.create({
       id: 'slides-unread',
@@ -71,79 +71,48 @@ describe('Comment Unread Guard, Verify Reject lock, and feedback formatting', ()
     expect(resolved.comments[0]?.waitingOn).toBe('human');
   });
 
-  it('keeps Verify claim rejected until human passes it and blocks comment resolve', async () => {
+  it('formats feedback notice with pending document asks and open comments', async () => {
     const { artifact } = await store.create({
-      id: 'ver-reject',
+      id: 'doc-feedback',
       sessionId: 'sess_1',
-      title: 'Verify 锁定测试',
+      title: '方案评审文档',
       payload: {
-        kind: 'verify',
-        linkedArtifactIds: [],
-        claims: [
+        kind: 'document',
+        blocks: [
           {
-            id: 'cl_api',
-            judge: 'agent',
-            claim: 'API 返回 200',
-            copiedScalars: ['200 OK'],
-            from: 'local',
-            status: 'verified',
-            rawOutput: 'HTTP/1.1 200 OK',
-            userVerdict: 'pending',
-            humanLockedRejected: false,
+            blockId: 'blk_q',
+            type: 'question',
+            markdown: '缓存方案选型',
+            asks: [
+              {
+                askId: 'ask_cache',
+                prompt: '使用哪种缓存？',
+                options: [{ value: 'redis', label: 'Redis' }],
+                submitted: false,
+              },
+            ],
           },
         ],
-        gaps: [],
-        overallVerdict: 'pending',
       },
     });
 
-    const rejected = await store.applyUserEdit({
+    const edited = await store.applyUserEdit({
       sessionId: 'sess_1',
       artifactId: artifact.id,
       expectedRev: 1,
-      mutation: { kind: 'verify_claim_verdict', claimId: 'cl_api', verdict: 'reject' },
+      mutation: { kind: 'doc_ask_select', blockId: 'blk_q', askId: 'ask_cache', chosenValue: 'redis' },
     });
     const commented = await store.addComment({
       artifactId: artifact.id,
-      expectedRev: rejected.rev,
-      anchor: { kind: 'verify_item', itemId: 'cl_api' },
-      body: '实际返回 body 为空',
+      expectedRev: edited.rev,
+      anchor: { kind: 'block', blockId: 'blk_q' },
+      body: '补充 Redis TTL 说明',
     });
-    const commentId = commented.comments[0]!.id;
 
-    const read = await store.getForAgent(artifact.id, true);
-    // Agent updates claim rawOutput, but humanLockedRejected must remain true
-    const patched = await store.patchVerify({
-      artifactId: artifact.id,
-      upsertClaims: [
-        {
-          id: 'cl_api',
-          judge: 'agent',
-          claim: 'API 返回 200',
-          copiedScalars: ['200 OK'],
-          from: 'local',
-          status: 'verified',
-          rawOutput: 'HTTP/1.1 200 OK {"ok":true}',
-          userVerdict: 'pass',
-          humanLockedRejected: false,
-        },
-      ],
-    });
-    if (patched.artifact.payload.kind !== 'verify') throw new Error('Expected verify');
-    expect(patched.artifact.payload.claims[0]?.humanLockedRejected).toBe(true);
-    expect(patched.artifact.payload.claims[0]?.userVerdict).toBe('reject');
-
-    // Agent still cannot resolve comment while claim is human-rejected
-    await expect(
-      store.resolveComments({
-        artifactId: artifact.id,
-        snapshotRev: read.snapshotRev,
-        resolutions: [{ commentId, reply: '已修复' }],
-      }),
-    ).rejects.toBeInstanceOf(UnreadCommentError);
-
-    const notice = buildFeedbackNoticeText(patched.artifact);
+    const notice = buildFeedbackNoticeText(commented);
     expect(notice).toContain('[Craft 反馈]');
-    expect(notice).toContain('cl_api');
+    expect(notice).toContain('方案评审文档');
+    expect(notice).toContain('redis');
+    expect(notice).toContain('补充 Redis TTL 说明');
   });
 });

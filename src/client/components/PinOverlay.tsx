@@ -16,11 +16,9 @@ function describeAnchor(anchor: CommentAnchor): string {
         ? `幻灯片 ${anchor.slideId} · 块 [${anchor.blockIds.join(', ')}]`
         : `幻灯片 ${anchor.slideId}`;
     case 'element':
-      return `方案 ${anchor.variantId} · ${anchor.selector}`;
+      return `元素 ${anchor.selector}`;
     case 'block':
       return `文档块 ${anchor.blockId}`;
-    case 'verify_item':
-      return `验收项 ${anchor.itemId}`;
   }
 }
 

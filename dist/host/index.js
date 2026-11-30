@@ -15,8 +15,6 @@ function formatAnchor(anchor) {
             return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
         case 'block':
             return `doc block ${anchor.blockId}`;
-        case 'verify_item':
-            return `verify item ${anchor.itemId}`;
     }
 }
 function buildFeedbackNoticeText(artifact) {
@@ -28,35 +26,11 @@ function buildFeedbackNoticeText(artifact) {
         lines.push(`- 用户未消费的直接编辑 (${unconsumed.length}项):`);
         for (const ch of unconsumed.slice(0, 10))lines.push(`  * [${ch.targetType}] ${ch.targetId}.${ch.field}: ${JSON.stringify(ch.previousValue)} -> ${JSON.stringify(ch.currentValue)}`);
     }
-    if ('artboard' === artifact.payload.kind) {
-        const p = artifact.payload;
-        lines.push(`- Artboard 轮次状态: ${p.roundStatus}`);
-        if (p.selectedVariantId) lines.push(`- 已选方案: ${p.selectedVariantId}`);
-        for (const grp of p.groups){
-            if (grp.selectedVariantId) lines.push(`  * 分组 "${grp.title}" (${grp.id}) 已选: ${grp.selectedVariantId}`);
-            if (grp.verdict && 'pending' !== grp.verdict) lines.push(`  * 验收组 "${grp.title}" (${grp.id}) 结论: ${grp.verdict}`);
-        }
-        if (p.inspectorTweaks.length > 0) {
-            lines.push(`- Inspector 样式微调 (${p.inspectorTweaks.length}项):`);
-            for (const tw of p.inspectorTweaks.slice(0, 8))lines.push(`  * ${tw.variantId} ${tw.selector}: ${tw.property} = ${tw.toValue}`);
-        }
-        if (p.removedElements.length > 0) {
-            lines.push(`- 用户标记移除元素 (${p.removedElements.length}项):`);
-            for (const rm of p.removedElements.slice(0, 8))lines.push(`  * ${rm.variantId} ${rm.selector}`);
-        }
-    } else if ('document' === artifact.payload.kind) {
+    if ('document' === artifact.payload.kind) {
         const answered = artifact.payload.blocks.flatMap((b)=>(b.asks ?? []).filter((a)=>void 0 !== a.chosenValue).map((a)=>`block ${b.blockId} / ask ${a.askId}: ${a.chosenValue}`));
         if (answered.length > 0) {
             lines.push(`- 文档内联问题选择 (${answered.length}项):`);
             for (const item of answered)lines.push(`  * ${item}`);
-        }
-    } else if ('verify' === artifact.payload.kind) {
-        const p = artifact.payload;
-        lines.push(`- 验收总结论: ${p.overallVerdict}`);
-        const rejected = p.claims.filter((c)=>'reject' === c.userVerdict);
-        if (rejected.length > 0) {
-            lines.push(`- 人工驳回项 (${rejected.length}条):`);
-            for (const c of rejected)lines.push(`  * [${c.id}] ${c.claim}`);
         }
     }
     const runtimeWarnings = artifact.diagnostics.runtimeIssues;
@@ -138,7 +112,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document**：增量修改必须调用 `artifact_patch_doc` 并保持 `blockId` 不变；跨产物引用使用 `refs` 字段。\n4. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n5. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、交互式调试组件/网页原型（HTML Bench）、或评审结构化设计文档（Document）时，优先调用 `artifact_create` 在对话与右侧边栏中渲染交互工作区，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（幻灯片演示文稿）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **HTML Bench（交互式 HTML 原型）**：\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n   - 后续修改代码请调用 `artifact_update_html`。\n3. **Document（结构化长文档）**：增量修改必须调用 `artifact_patch_doc` 并保持 `blockId` 不变；跨产物引用使用 `refs` 字段。\n4. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -152,10 +126,8 @@ function registerCraftPrompt(ctx) {
 const StableIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
 const ArtifactTypeSchema = z["enum"]([
     'slides',
-    'artboard',
     'html',
-    'document',
-    'verify'
+    'document'
 ]);
 const CommentAnchorSchema = z.discriminatedUnion('kind', [
     z.object({
@@ -183,10 +155,6 @@ const CommentAnchorSchema = z.discriminatedUnion('kind', [
         kind: z.literal('block'),
         blockId: z.string(),
         quote: z.string().max(240).optional()
-    }),
-    z.object({
-        kind: z.literal('verify_item'),
-        itemId: z.string()
     })
 ]);
 const CommentMessageSchema = z.object({
@@ -227,7 +195,6 @@ const HumanChangeEntrySchema = z.object({
         'slide_block',
         'slide_order',
         'doc_block',
-        'artboard_tweak',
         'html_tweak'
     ]),
     targetId: z.string(),
@@ -401,82 +368,6 @@ const SlidesPayloadSchema = z.object({
     groups: z.array(SlideGroupSchema).default([]),
     slides: z.array(SlideSchema).min(1)
 });
-const ArtboardVariantSchema = z.object({
-    id: StableIdSchema,
-    title: z.string(),
-    summary: z.string().optional(),
-    recommended: z.boolean().default(false),
-    deviceFrame: z["enum"]([
-        'desktop',
-        'phone',
-        'tablet',
-        'component'
-    ]).default('component'),
-    w: z.number().int().min(120).max(2560).default(640),
-    h: z.number().int().min(120).max(2560).default(400),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    html: z.string(),
-    props: z.record(z.string(), z.unknown()).optional()
-});
-const ArtboardGroupSchema = z.object({
-    id: StableIdSchema,
-    title: z.string(),
-    mode: z["enum"]([
-        'organize',
-        'choose',
-        'verify'
-    ]).default('choose'),
-    variantIds: z.array(z.string()),
-    recommendedVariantId: z.string().optional(),
-    selectedVariantId: z.string().optional(),
-    verdict: z["enum"]([
-        'pending',
-        'pass',
-        'reject'
-    ]).optional(),
-    from: z.string().optional(),
-    capturedAt: z.string().optional()
-});
-const ArtboardFlowEdgeSchema = z.object({
-    id: StableIdSchema,
-    from: z.string(),
-    to: z.string(),
-    label: z.string().max(32).optional()
-});
-const ArtboardFlowConditionSchema = z.object({
-    id: StableIdSchema,
-    text: z.string(),
-    x: z.number().optional(),
-    y: z.number().optional()
-});
-const InspectorTweakSchema = z.object({
-    variantId: z.string(),
-    selector: z.string(),
-    property: z.string(),
-    fromValue: z.string(),
-    toValue: z.string()
-});
-const ArtboardPayloadSchema = z.object({
-    kind: z.literal('artboard'),
-    prompt: z.string(),
-    roundStatus: z["enum"]([
-        'draft',
-        'submitted'
-    ]).default('draft'),
-    sharedTokensCss: z.string().optional(),
-    selectedVariantId: z.string().optional(),
-    variants: z.array(ArtboardVariantSchema).min(1).max(12),
-    groups: z.array(ArtboardGroupSchema).default([]),
-    edges: z.array(ArtboardFlowEdgeSchema).default([]),
-    conditions: z.array(ArtboardFlowConditionSchema).default([]),
-    inspectorTweaks: z.array(InspectorTweakSchema).default([]),
-    removedElements: z.array(z.object({
-        variantId: z.string(),
-        selector: z.string(),
-        text: z.string().optional()
-    })).default([])
-});
 const TweakControlDefSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('color'),
@@ -589,58 +480,10 @@ const DocumentPayloadSchema = z.object({
     kind: z.literal('document'),
     blocks: z.array(DocBlockSchema)
 });
-const VerifyClaimSchema = z.object({
-    id: StableIdSchema,
-    judge: z["enum"]([
-        'agent',
-        'human'
-    ]).default('agent'),
-    claim: z.string(),
-    resultSummary: z.string().optional(),
-    copiedScalars: z.array(z.string()).default([]),
-    command: z.string().optional(),
-    from: z.string().optional(),
-    capturedAt: z.string().optional(),
-    status: z["enum"]([
-        'verified',
-        'failed',
-        'unverified'
-    ]),
-    rawOutput: z.string().optional(),
-    userVerdict: z["enum"]([
-        'pending',
-        'pass',
-        'reject',
-        'waive'
-    ]).default('pending'),
-    humanLockedRejected: z.boolean().default(false)
-});
-const VerifyGapSchema = z.object({
-    id: StableIdSchema,
-    title: z.string(),
-    why: z.string(),
-    needs: z.string(),
-    waived: z.boolean().default(false)
-});
-const VerifyPayloadSchema = z.object({
-    kind: z.literal('verify'),
-    approvedVariantHtml: z.string().optional(),
-    builtUrlOrHtml: z.string().optional(),
-    linkedArtifactIds: z.array(z.string()).default([]),
-    claims: z.array(VerifyClaimSchema),
-    gaps: z.array(VerifyGapSchema).default([]),
-    overallVerdict: z["enum"]([
-        'pending',
-        'pass',
-        'reject'
-    ]).default('pending')
-});
 const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
     SlidesPayloadSchema,
-    ArtboardPayloadSchema,
     HtmlBenchPayloadSchema,
-    DocumentPayloadSchema,
-    VerifyPayloadSchema
+    DocumentPayloadSchema
 ]);
 const ArtifactSchema = z.object({
     id: z.string(),
@@ -789,46 +632,6 @@ function isTweakValueValid(def, val) {
             return 'string' == typeof val && val.length <= 512;
     }
 }
-function validateVerifyClaims(claims) {
-    const issues = [];
-    const seen = new Set();
-    const normalizedClaims = claims.map((claim)=>{
-        if (seen.has(claim.id)) issues.push({
-            code: 'E_DUPLICATE_ID',
-            severity: 'error',
-            source: 'static',
-            location: claim.id,
-            message: `Duplicate verify claim id "${claim.id}".`
-        });
-        seen.add(claim.id);
-        if ('agent' !== claim.judge) return claim;
-        const missingMeta = [];
-        if (!claim.from) missingMeta.push('from');
-        if (!claim.rawOutput) missingMeta.push('rawOutput');
-        const unanchoredScalars = (claim.copiedScalars ?? []).filter((scalar)=>!claim.rawOutput || !claim.rawOutput.includes(scalar));
-        if (missingMeta.length > 0 || unanchoredScalars.length > 0) {
-            const reasons = [];
-            if (missingMeta.length > 0) reasons.push(`missing ${missingMeta.join(', ')}`);
-            if (unanchoredScalars.length > 0) reasons.push(`scalars not found in rawOutput: ${unanchoredScalars.join(', ')}`);
-            issues.push({
-                code: 'E_VERIFY_UNANCHORED',
-                severity: 'warning',
-                source: 'static',
-                location: claim.id,
-                message: `Claim "${claim.id}" downgraded to unverified (${reasons.join('; ')}).`
-            });
-            if ('verified' === claim.status) return {
-                ...claim,
-                status: 'unverified'
-            };
-        }
-        return claim;
-    });
-    return {
-        normalizedClaims,
-        issues
-    };
-}
 function runStaticDiagnostics(artifact, lookup) {
     const issues = [];
     const p = artifact.payload;
@@ -880,36 +683,6 @@ function runStaticDiagnostics(artifact, lookup) {
                 }
             }
         }
-    } else if ('artboard' === p.kind) {
-        const variantIds = new Set();
-        for (const v of p.variants){
-            if (variantIds.has(v.id)) issues.push({
-                code: 'E_DUPLICATE_ID',
-                severity: 'error',
-                source: 'static',
-                location: v.id,
-                message: `Duplicate variant id "${v.id}".`
-            });
-            variantIds.add(v.id);
-        }
-        const nodeIds = new Set([
-            ...variantIds,
-            ...p.conditions.map((c)=>c.id)
-        ]);
-        for (const edge of p.edges)if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to)) issues.push({
-            code: 'W_BROKEN_FLOW_EDGE',
-            severity: 'warning',
-            source: 'static',
-            location: edge.id,
-            message: `Flow edge "${edge.id}" references missing node (${edge.from} -> ${edge.to}).`
-        });
-        for (const grp of p.groups)if ('verify' === grp.mode && (!grp.from || !grp.capturedAt)) issues.push({
-            code: 'W_VERIFY_METADATA_MISSING',
-            severity: 'warning',
-            source: 'static',
-            location: grp.id,
-            message: `Verify group "${grp.id}" should specify both "from" and "capturedAt".`
-        });
     } else if ('html' === p.kind) {
         const { errors } = parseTweaksFromHtml(p.html);
         for (const err of errors)issues.push({
@@ -949,9 +722,6 @@ function runStaticDiagnostics(artifact, lookup) {
                 });
             }
         }
-    } else if ('verify' === p.kind) {
-        const { issues: claimIssues } = validateVerifyClaims(p.claims);
-        issues.push(...claimIssues);
     }
     return issues;
 }
@@ -960,12 +730,8 @@ function hasSubTarget(target, subId) {
     switch(p.kind){
         case 'slides':
             return p.slides.some((s)=>s.slideId === subId);
-        case 'artboard':
-            return p.variants.some((v)=>v.id === subId) || p.groups.some((g)=>g.id === subId);
         case 'document':
             return p.blocks.some((b)=>b.blockId === subId);
-        case 'verify':
-            return p.claims.some((c)=>c.id === subId);
         case 'html':
             return true;
     }
@@ -1138,16 +904,6 @@ class ArtifactStore {
     }
     finalizeAgentArtifact(artifact) {
         let next = artifact;
-        if ('verify' === next.payload.kind) {
-            const { normalizedClaims } = validateVerifyClaims(next.payload.claims);
-            next = {
-                ...next,
-                payload: {
-                    ...next.payload,
-                    claims: normalizedClaims
-                }
-            };
-        }
         if ('html' === next.payload.kind) {
             const parsed = parseTweaksFromHtml(next.payload.html);
             const tweakSchema = Object.keys(parsed.controls).length > 0 ? parsed.controls : next.payload.tweakSchema;
@@ -1342,27 +1098,11 @@ class ArtifactStore {
     }
     async updateHtml(input) {
         const current = await this.require(input.artifactId);
-        let nextPayload;
-        if ('html' === current.payload.kind) nextPayload = {
+        if ('html' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" (${current.payload.kind}) does not support HTML updates.`);
+        const nextPayload = {
             ...current.payload,
             html: input.html
         };
-        else if ('artboard' === current.payload.kind) {
-            const targetId = input.variantId ?? current.payload.variants[0]?.id;
-            const idx = current.payload.variants.findIndex((v)=>v.id === targetId);
-            if (-1 === idx) throw new Error(`Artboard variant "${targetId}" not found.`);
-            const variants = current.payload.variants.map((v, i)=>i === idx ? {
-                    ...v,
-                    html: input.html
-                } : v);
-            nextPayload = {
-                ...current.payload,
-                variants,
-                ...void 0 !== input.sharedTokensCss ? {
-                    sharedTokensCss: input.sharedTokensCss
-                } : {}
-            };
-        } else throw new Error(`Artifact "${input.artifactId}" (${current.payload.kind}) does not support HTML updates.`);
         const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
         const next = this.finalizeAgentArtifact({
             ...current,
@@ -1443,63 +1183,6 @@ class ArtifactStore {
             comments: updatedComments
         });
         if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
-        const saved = await this.writeAtomic(next);
-        return {
-            artifact: saved,
-            warnings: saved.diagnostics.staticIssues
-        };
-    }
-    async patchVerify(input) {
-        const current = await this.require(input.artifactId);
-        if ('verify' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not verify.`);
-        const existingClaims = new Map(current.payload.claims.map((c)=>[
-                c.id,
-                c
-            ]));
-        for (const incoming of input.upsertClaims ?? []){
-            const prev = existingClaims.get(incoming.id);
-            if (prev && prev.humanLockedRejected) existingClaims.set(incoming.id, {
-                ...incoming,
-                userVerdict: 'reject',
-                humanLockedRejected: true
-            });
-            else existingClaims.set(incoming.id, {
-                ...incoming,
-                userVerdict: prev?.userVerdict ?? incoming.userVerdict,
-                humanLockedRejected: prev?.humanLockedRejected ?? false
-            });
-        }
-        const existingGaps = new Map(current.payload.gaps.map((g)=>[
-                g.id,
-                g
-            ]));
-        for (const gap of input.upsertGaps ?? []){
-            const prev = existingGaps.get(gap.id);
-            existingGaps.set(gap.id, {
-                ...gap,
-                waived: prev?.waived ?? gap.waived
-            });
-        }
-        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
-        const next = this.finalizeAgentArtifact({
-            ...current,
-            rev: current.rev + 1,
-            lastEditedBy: 'agent',
-            updatedAt: new Date().toISOString(),
-            payload: {
-                ...current.payload,
-                ...void 0 !== input.builtUrlOrHtml ? {
-                    builtUrlOrHtml: input.builtUrlOrHtml
-                } : {},
-                claims: [
-                    ...existingClaims.values()
-                ],
-                gaps: [
-                    ...existingGaps.values()
-                ]
-            },
-            comments: updatedComments
-        });
         const saved = await this.writeAtomic(next);
         return {
             artifact: saved,
@@ -1641,65 +1324,7 @@ class ArtifactStore {
                 ...current.payload,
                 tweakValues: nextTweaks
             };
-        } else if ('artboard_select' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            selectedVariantId: m.groupId ? current.payload.selectedVariantId : m.variantId,
-            groups: current.payload.groups.map((g)=>g.id === m.groupId ? {
-                    ...g,
-                    selectedVariantId: m.variantId
-                } : g)
-        };
-        else if ('artboard_withdraw' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            roundStatus: 'draft'
-        };
-        else if ('artboard_inspector_tweak' === m.kind && 'artboard' === current.payload.kind) {
-            const filtered = current.payload.inspectorTweaks.filter((t)=>!(t.variantId === m.tweak.variantId && t.selector === m.tweak.selector && t.property === m.tweak.property));
-            recordChange('artboard_tweak', m.tweak.variantId, `${m.tweak.selector}:${m.tweak.property}`, m.tweak.fromValue, m.tweak.toValue);
-            nextPayload = {
-                ...current.payload,
-                inspectorTweaks: [
-                    ...filtered,
-                    m.tweak
-                ]
-            };
-        } else if ('artboard_remove_element' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            removedElements: [
-                ...current.payload.removedElements,
-                {
-                    variantId: m.variantId,
-                    selector: m.selector,
-                    text: m.text
-                }
-            ]
-        };
-        else if ('verify_claim_verdict' === m.kind && 'verify' === current.payload.kind) {
-            const nextClaims = current.payload.claims.map((c)=>{
-                if (c.id !== m.claimId) return c;
-                const locked = 'reject' === m.verdict ? true : 'pass' === m.verdict || 'waive' === m.verdict ? false : c.humanLockedRejected;
-                return {
-                    ...c,
-                    userVerdict: m.verdict,
-                    humanLockedRejected: locked
-                };
-            });
-            nextPayload = {
-                ...current.payload,
-                claims: nextClaims
-            };
-        } else if ('verify_gap_waive' === m.kind && 'verify' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            gaps: current.payload.gaps.map((g)=>g.id === m.gapId ? {
-                    ...g,
-                    waived: m.waived
-                } : g)
-        };
-        else if ('verify_overall_verdict' === m.kind && 'verify' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            overallVerdict: m.verdict
-        };
-        else throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
+        } else throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
         const staticIssues = runStaticDiagnostics({
             ...current,
             payload: nextPayload
@@ -1782,18 +1407,7 @@ class ArtifactStore {
         let working = await this.require(req.artifactId);
         if (working.rev !== req.expectedRev) throw new ConflictError(`Revision conflict on "${req.artifactId}": expected ${req.expectedRev}, disk has ${working.rev}.`, working);
         const now = new Date().toISOString();
-        let payload = working.payload;
-        if ('artboard' === payload.kind) payload = {
-            ...payload,
-            roundStatus: 'withdraw' === req.action ? 'draft' : 'submitted',
-            ...void 0 !== req.selectedVariantId ? {
-                selectedVariantId: req.selectedVariantId
-            } : {}
-        };
-        else if ('verify' === payload.kind && void 0 !== req.overallVerdict) payload = {
-            ...payload,
-            overallVerdict: req.overallVerdict
-        };
+        const payload = working.payload;
         let comments = [
             ...working.comments
         ];
@@ -1867,11 +1481,6 @@ function applyAgentReplies(artifact, replies, snapshotRev) {
         const req = replyMap.get(pin.id);
         if (!req) return pin;
         if (req.resolve && pin.unreadByAgent) throw new UnreadCommentError(`Cannot resolve comment "${pin.id}" while it holds an unread human message. Call artifact_get first.`);
-        if (req.resolve && 'verify_item' === pin.anchor.kind && 'verify' === artifact.payload.kind) {
-            const itemId = pin.anchor.itemId;
-            const claim = artifact.payload.claims.find((c)=>c.id === itemId);
-            if (claim && (claim.humanLockedRejected || 'reject' === claim.userVerdict)) throw new UnreadCommentError(`Cannot resolve comment "${pin.id}" on rejected verify item "${claim.id}". Wait for the human to pass or waive it.`);
-        }
         const willResolve = Boolean(req.resolve);
         return {
             ...pin,
@@ -1901,8 +1510,6 @@ function markOrphanedComments(artifact) {
                 if (a.blockIds.length > 0) alive = a.blockIds.some((id)=>slide.blocks.some((b)=>b.blockId === id));
             } else alive = false;
         } else if ('block' === a.kind && 'document' === artifact.payload.kind) alive = artifact.payload.blocks.some((b)=>b.blockId === a.blockId);
-        else if ('element' === a.kind && 'artboard' === artifact.payload.kind) alive = artifact.payload.variants.some((v)=>v.id === a.variantId);
-        else if ('verify_item' === a.kind && 'verify' === artifact.payload.kind) alive = artifact.payload.claims.some((c)=>c.id === a.itemId) || artifact.payload.gaps.some((g)=>g.id === a.itemId);
         return alive ? pin : {
             ...pin,
             orphan: true
@@ -1912,7 +1519,7 @@ function markOrphanedComments(artifact) {
 function summarizeArtifactMeta(artifact, warnings = []) {
     const openComments = artifact.comments.filter((c)=>'open' === c.status).length;
     let itemCount = 0;
-    itemCount = 'slides' === artifact.payload.kind ? artifact.payload.slides.length : 'artboard' === artifact.payload.kind ? artifact.payload.variants.length : 'document' === artifact.payload.kind ? artifact.payload.blocks.length : 'verify' === artifact.payload.kind ? artifact.payload.claims.length : 1;
+    itemCount = 'slides' === artifact.payload.kind ? artifact.payload.slides.length : 'document' === artifact.payload.kind ? artifact.payload.blocks.length : 1;
     return {
         artifactId: artifact.id,
         kind: artifact.payload.kind,
@@ -1941,9 +1548,7 @@ const PatchSlidesArgsSchema = z.object({
 });
 const UpdateHtmlArgsSchema = z.object({
     artifactId: z.string().min(1),
-    variantId: z.string().optional(),
     html: z.string().min(1),
-    sharedTokensCss: z.string().optional(),
     replyToComments: z.array(CommentReplyInputSchema).optional(),
     snapshotRev: z.number().int().optional()
 });
@@ -1957,14 +1562,6 @@ const PatchDocArgsSchema = z.object({
     replyToComments: z.array(CommentReplyInputSchema).optional(),
     snapshotRev: z.number().int().optional(),
     overwriteReason: z.string().optional()
-});
-const PatchVerifyArgsSchema = z.object({
-    artifactId: z.string().min(1),
-    upsertClaims: z.array(VerifyClaimSchema).optional(),
-    upsertGaps: z.array(VerifyGapSchema).optional(),
-    builtUrlOrHtml: z.string().optional(),
-    replyToComments: z.array(CommentReplyInputSchema).optional(),
-    snapshotRev: z.number().int().optional()
 });
 const ResolveCommentsArgsSchema = z.object({
     artifactId: z.string().min(1),
@@ -1980,7 +1577,7 @@ function registerCraftTools(ctx, resolveStore) {
     const toolDefs = [
         defineTool({
             name: 'artifact_create',
-            description: 'Create an interactive Craft artifact (slides, artboard, html, document, or verify) and render its card in the conversation.',
+            description: 'Create an interactive Craft artifact (slides, html, or document) and render its card in the conversation.',
             parameters: {
                 id: {
                     type: 'string',
@@ -1994,7 +1591,7 @@ function registerCraftTools(ctx, resolveStore) {
                 payload: {
                     type: 'json',
                     required: true,
-                    description: 'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "verify"'
+                    description: 'Typed payload object with kind: "slides" | "html" | "document"'
                 }
             },
             output: {
@@ -2125,22 +1722,15 @@ function registerCraftTools(ctx, resolveStore) {
         }),
         defineTool({
             name: 'artifact_update_html',
-            description: 'Update HTML for an HTML Bench or an Artboard variant while preserving comments, controlState, and valid tweakValues.',
+            description: 'Update HTML for an HTML Bench while preserving comments, controlState, and valid tweakValues.',
             parameters: {
                 artifactId: {
                     type: 'string',
                     required: true
                 },
-                variantId: {
-                    type: 'string',
-                    description: 'Target Artboard variant ID (omit for HTML Bench)'
-                },
                 html: {
                     type: 'string',
                     required: true
-                },
-                sharedTokensCss: {
-                    type: 'string'
                 },
                 replyToComments: {
                     type: 'array',
@@ -2239,67 +1829,8 @@ function registerCraftTools(ctx, resolveStore) {
             }
         }),
         defineTool({
-            name: 'artifact_patch_verify',
-            description: 'Update Verify claims (with real rawOutput, from, capturedAt, and copiedScalars) or gaps while honoring human reject locks.',
-            parameters: {
-                artifactId: {
-                    type: 'string',
-                    required: true
-                },
-                upsertClaims: {
-                    type: 'array',
-                    items: {
-                        type: 'json'
-                    }
-                },
-                upsertGaps: {
-                    type: 'array',
-                    items: {
-                        type: 'json'
-                    }
-                },
-                builtUrlOrHtml: {
-                    type: 'string'
-                },
-                replyToComments: {
-                    type: 'array',
-                    items: {
-                        type: 'json'
-                    }
-                },
-                snapshotRev: {
-                    type: 'integer'
-                }
-            },
-            output: {
-                schema: {
-                    type: 'object',
-                    additionalProperties: true
-                },
-                render: (_args, value)=>{
-                    const v = value;
-                    return [
-                        {
-                            type: 'text',
-                            text: `Updated verify report "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
-                        }
-                    ];
-                },
-                presentationMeta: (_args, value)=>value
-            },
-            async execute (args, exec) {
-                const parsed = PatchVerifyArgsSchema.parse(args);
-                const store = await resolveStore(exec);
-                const { artifact, warnings } = await store.patchVerify(parsed);
-                return {
-                    ...summarizeArtifactMeta(artifact, warnings),
-                    warnings
-                };
-            }
-        }),
-        defineTool({
             name: 'artifact_resolve_comments',
-            description: 'Resolve open comments with Agent replies. Refuses if unread human follow-ups arrived after snapshotRev or if a Verify claim is still human-rejected.',
+            description: 'Resolve open comments with Agent replies. Refuses if unread human follow-ups arrived after snapshotRev.',
             parameters: {
                 artifactId: {
                     type: 'string',

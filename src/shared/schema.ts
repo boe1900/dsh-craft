@@ -7,7 +7,7 @@ export const StableIdSchema = z
   .max(64)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
 
-export const ArtifactTypeSchema = z.enum(['slides', 'artboard', 'html', 'document', 'verify']);
+export const ArtifactTypeSchema = z.enum(['slides', 'html', 'document']);
 export type ArtifactType = z.infer<typeof ArtifactTypeSchema>;
 
 // ============================================================================
@@ -42,10 +42,6 @@ export const CommentAnchorSchema = z.discriminatedUnion('kind', [
     kind: z.literal('block'),
     blockId: z.string(),
     quote: z.string().max(240).optional(),
-  }),
-  z.object({
-    kind: z.literal('verify_item'),
-    itemId: z.string(),
   }),
 ]);
 export type CommentAnchor = z.infer<typeof CommentAnchorSchema>;
@@ -84,7 +80,6 @@ export const HumanChangeEntrySchema = z.object({
     'slide_block',
     'slide_order',
     'doc_block',
-    'artboard_tweak',
     'html_tweak',
   ]),
   targetId: z.string(),
@@ -230,85 +225,7 @@ export const SlidesPayloadSchema = z.object({
 export type SlidesPayload = z.infer<typeof SlidesPayloadSchema>;
 
 // ============================================================================
-// 2. Artboard Payload
-// ============================================================================
-
-export const ArtboardVariantSchema = z.object({
-  id: StableIdSchema,
-  title: z.string(),
-  summary: z.string().optional(),
-  recommended: z.boolean().default(false),
-  deviceFrame: z.enum(['desktop', 'phone', 'tablet', 'component']).default('component'),
-  w: z.number().int().min(120).max(2560).default(640),
-  h: z.number().int().min(120).max(2560).default(400),
-  x: z.number().optional(),
-  y: z.number().optional(),
-  html: z.string(),
-  props: z.record(z.string(), z.unknown()).optional(),
-});
-export type ArtboardVariant = z.infer<typeof ArtboardVariantSchema>;
-
-export const ArtboardGroupSchema = z.object({
-  id: StableIdSchema,
-  title: z.string(),
-  mode: z.enum(['organize', 'choose', 'verify']).default('choose'),
-  variantIds: z.array(z.string()),
-  recommendedVariantId: z.string().optional(),
-  selectedVariantId: z.string().optional(),
-  verdict: z.enum(['pending', 'pass', 'reject']).optional(),
-  from: z.string().optional(),
-  capturedAt: z.string().optional(),
-});
-export type ArtboardGroup = z.infer<typeof ArtboardGroupSchema>;
-
-export const ArtboardFlowEdgeSchema = z.object({
-  id: StableIdSchema,
-  from: z.string(),
-  to: z.string(),
-  label: z.string().max(32).optional(),
-});
-
-export const ArtboardFlowConditionSchema = z.object({
-  id: StableIdSchema,
-  text: z.string(),
-  x: z.number().optional(),
-  y: z.number().optional(),
-});
-
-export const InspectorTweakSchema = z.object({
-  variantId: z.string(),
-  selector: z.string(),
-  property: z.string(),
-  fromValue: z.string(),
-  toValue: z.string(),
-});
-export type InspectorTweak = z.infer<typeof InspectorTweakSchema>;
-
-export const ArtboardPayloadSchema = z.object({
-  kind: z.literal('artboard'),
-  prompt: z.string(),
-  roundStatus: z.enum(['draft', 'submitted']).default('draft'),
-  sharedTokensCss: z.string().optional(),
-  selectedVariantId: z.string().optional(),
-  variants: z.array(ArtboardVariantSchema).min(1).max(12),
-  groups: z.array(ArtboardGroupSchema).default([]),
-  edges: z.array(ArtboardFlowEdgeSchema).default([]),
-  conditions: z.array(ArtboardFlowConditionSchema).default([]),
-  inspectorTweaks: z.array(InspectorTweakSchema).default([]),
-  removedElements: z
-    .array(
-      z.object({
-        variantId: z.string(),
-        selector: z.string(),
-        text: z.string().optional(),
-      }),
-    )
-    .default([]),
-});
-export type ArtboardPayload = z.infer<typeof ArtboardPayloadSchema>;
-
-// ============================================================================
-// 3. HTML Bench Payload
+// 2. HTML Bench Payload
 // ============================================================================
 
 export const TweakControlDefSchema = z.discriminatedUnion('type', [
@@ -437,55 +354,13 @@ export const DocumentPayloadSchema = z.object({
 export type DocumentPayload = z.infer<typeof DocumentPayloadSchema>;
 
 // ============================================================================
-// 5. Verify Payload
-// ============================================================================
-
-export const VerifyClaimSchema = z.object({
-  id: StableIdSchema,
-  judge: z.enum(['agent', 'human']).default('agent'),
-  claim: z.string(),
-  resultSummary: z.string().optional(),
-  copiedScalars: z.array(z.string()).default([]),
-  command: z.string().optional(),
-  from: z.string().optional(),
-  capturedAt: z.string().optional(),
-  status: z.enum(['verified', 'failed', 'unverified']),
-  rawOutput: z.string().optional(),
-  userVerdict: z.enum(['pending', 'pass', 'reject', 'waive']).default('pending'),
-  humanLockedRejected: z.boolean().default(false),
-});
-export type VerifyClaim = z.infer<typeof VerifyClaimSchema>;
-
-export const VerifyGapSchema = z.object({
-  id: StableIdSchema,
-  title: z.string(),
-  why: z.string(),
-  needs: z.string(),
-  waived: z.boolean().default(false),
-});
-export type VerifyGap = z.infer<typeof VerifyGapSchema>;
-
-export const VerifyPayloadSchema = z.object({
-  kind: z.literal('verify'),
-  approvedVariantHtml: z.string().optional(),
-  builtUrlOrHtml: z.string().optional(),
-  linkedArtifactIds: z.array(z.string()).default([]),
-  claims: z.array(VerifyClaimSchema),
-  gaps: z.array(VerifyGapSchema).default([]),
-  overallVerdict: z.enum(['pending', 'pass', 'reject']).default('pending'),
-});
-export type VerifyPayload = z.infer<typeof VerifyPayloadSchema>;
-
-// ============================================================================
 // Top-level Artifact Entity & Patch Ops
 // ============================================================================
 
 export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   SlidesPayloadSchema,
-  ArtboardPayloadSchema,
   HtmlBenchPayloadSchema,
   DocumentPayloadSchema,
-  VerifyPayloadSchema,
 ]);
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
 

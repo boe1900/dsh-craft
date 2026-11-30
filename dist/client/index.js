@@ -142,6 +142,7 @@ __rspack_context.N(__rspack_exports);
 __rspack_context.d(__rspack_exports, {
   ArtifactCard: () => (/* reexport */ ArtifactCard),
   CraftComposerControl: () => (/* reexport */ CraftComposerControl),
+  CraftRightSidebarTab: () => (/* reexport */ CraftRightSidebarTab),
   CraftStudioPanel: () => (/* reexport */ CraftStudioPanel),
   apply: () => (/* binding */ client_apply),
   inject: () => (/* binding */ client_inject),
@@ -39968,10 +39969,16 @@ const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment })=>{
 
 
 
-const WorkspaceModal = ({ client, artifactId: initialArtifactId, onClose })=>{
+const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = false, onClose, onExpandModal })=>{
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        setActiveArtifactId(initialArtifactId);
+    }, [
+        initialArtifactId
+    ]);
     const { artifact, loading, error, conflictNotice, commitEdit, addComment, replyComment, submitFeedback, reportDiagnostics } = useArtifactSync(client, activeArtifactId);
     const [pinMode, setPinMode] = (0,external_react_namespaceObject.useState)(false);
+    const [drawerOpen, setDrawerOpen] = (0,external_react_namespaceObject.useState)(!compact);
     const [sidebarTab, setSidebarTab] = (0,external_react_namespaceObject.useState)('comments');
     const [pendingAnchor, setPendingAnchor] = (0,external_react_namespaceObject.useState)(null);
     const [selectedSlideId, setSelectedSlideId] = (0,external_react_namespaceObject.useState)(null);
@@ -39981,6 +39988,7 @@ const WorkspaceModal = ({ client, artifactId: initialArtifactId, onClose })=>{
     const handleRequestComment = (anchor)=>{
         setPendingAnchor(anchor);
         setSidebarTab('comments');
+        setDrawerOpen(true);
     };
     const handleSubmitFeedback = async ()=>{
         if (!artifact || submitting) return;
@@ -40057,212 +40065,242 @@ const WorkspaceModal = ({ client, artifactId: initialArtifactId, onClose })=>{
     const slidesPayload = artifact?.payload.kind === 'slides' ? artifact.payload : null;
     const selectedSlideBlock = slidesPayload && selectedBlockId ? slidesPayload.slides.find((s)=>s.slideId === (selectedSlideId ?? slidesPayload.slides[0]?.slideId))?.blocks.find((b)=>b.blockId === selectedBlockId) ?? null : null;
     const totalDiagnostics = (artifact?.diagnostics.staticIssues.length ?? 0) + (artifact?.diagnostics.runtimeIssues.length ?? 0);
-    return renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-        className: "adk-modal-backdrop",
-        onClick: onClose,
-        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-            className: "adk-modal",
-            onClick: (e)=>e.stopPropagation(),
-            children: [
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-modal-header",
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 10,
-                                minWidth: 0
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    className: "adk-badge",
-                                    children: artifact?.payload.kind.toUpperCase() ?? 'LOADING'
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                    className: "adk-title",
-                                    children: artifact?.title ?? activeArtifactId
-                                }),
-                                artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                    style: {
-                                        fontSize: 11,
-                                        opacity: 0.65
-                                    },
-                                    children: [
-                                        "rev ",
-                                        artifact.rev
-                                    ]
-                                }),
-                                totalDiagnostics > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                    className: "adk-badge adk-badge-warn",
-                                    children: [
-                                        totalDiagnostics,
-                                        " 项诊断提示"
-                                    ]
-                                }),
-                                conflictNotice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    className: "adk-badge adk-badge-warn",
-                                    children: conflictNotice
-                                })
-                            ]
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 8
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                    type: "button",
-                                    className: `adk-btn ${pinMode ? 'adk-btn-primary' : ''}`,
-                                    onClick: ()=>setPinMode((v)=>!v),
-                                    children: pinMode ? '✓ 批注模式已开启' : '定点批注模式'
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                    type: "button",
-                                    className: "adk-btn",
-                                    onClick: onClose,
-                                    children: "关闭"
-                                })
-                            ]
-                        })
-                    ]
-                }),
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-modal-body",
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            className: "adk-modal-main",
-                            children: loading && !artifact ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full',
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-modal-header",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            minWidth: 0
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge",
+                                children: artifact?.payload.kind.toUpperCase() ?? 'LOADING'
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                className: "adk-title",
+                                children: artifact?.title ?? activeArtifactId
+                            }),
+                            artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
                                 style: {
-                                    padding: 32,
-                                    opacity: 0.7
-                                },
-                                children: "正在加载 Artifact..."
-                            }) : error && !artifact ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    padding: 32,
-                                    color: '#f87171'
+                                    fontSize: 11,
+                                    opacity: 0.65,
+                                    flexShrink: 0
                                 },
                                 children: [
-                                    "加载失败：",
-                                    error
+                                    "rev ",
+                                    artifact.rev
                                 ]
-                            }) : artifact ? renderMainContent(artifact) : null
-                        }),
-                        artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            className: "adk-modal-sidebar",
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        borderBottom: '1px solid rgba(128,128,128,0.16)',
-                                        padding: '6px 10px',
-                                        gap: 6
-                                    },
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                            type: "button",
-                                            className: `adk-btn ${sidebarTab === 'comments' ? 'adk-btn-primary' : ''}`,
-                                            style: {
-                                                flex: 1,
-                                                justifyContent: 'center'
-                                            },
-                                            onClick: ()=>setSidebarTab('comments'),
-                                            children: [
-                                                "批注 (",
-                                                artifact.comments.filter((c)=>c.status === 'open').length,
-                                                ")"
-                                            ]
-                                        }),
-                                        (artifact.payload.kind === 'slides' || artifact.payload.kind === 'html') && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                            type: "button",
-                                            className: `adk-btn ${sidebarTab === 'tweaks' ? 'adk-btn-primary' : ''}`,
-                                            style: {
-                                                flex: 1,
-                                                justifyContent: 'center'
-                                            },
-                                            onClick: ()=>setSidebarTab('tweaks'),
-                                            children: "样式调参"
-                                        })
-                                    ]
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        flex: 1,
-                                        minHeight: 0,
-                                        display: 'flex',
-                                        flexDirection: 'column'
-                                    },
-                                    children: sidebarTab === 'comments' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PinOverlay, {
-                                        comments: artifact.comments,
-                                        pendingAnchor: pendingAnchor,
-                                        onCancelPending: ()=>setPendingAnchor(null),
-                                        onCreateComment: async (anchor, body)=>{
-                                            await addComment(anchor, body);
-                                        },
-                                        onReplyComment: async (commentId, body)=>{
-                                            await replyComment(commentId, body);
-                                        }
-                                    }) : slidesPayload ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideLookPanel, {
-                                        block: selectedSlideBlock,
-                                        onChangeStyle: (stylePatch)=>{
-                                            if (!selectedSlideBlock) return;
-                                            const slideId = selectedSlideId ?? slidesPayload.slides[0].slideId;
-                                            void commitEdit({
-                                                kind: 'slides_block_edit',
-                                                slideId,
-                                                blockId: selectedSlideBlock.blockId,
-                                                patch: {
-                                                    style: stylePatch
-                                                }
-                                            });
-                                        }
-                                    }) : artifact.payload.kind === 'html' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(HtmlTweaksPanel, {
-                                        schema: artifact.payload.tweakSchema ?? {},
-                                        values: artifact.payload.tweakValues,
-                                        onChange: (nextValues)=>void commitEdit({
-                                                kind: 'html_tweak_values',
-                                                tweakValues: nextValues
-                                            }),
-                                        onReset: ()=>{
-                                            if (artifact.payload.kind !== 'html') return;
-                                            const reset = resolveTweakValues(artifact.payload.tweakSchema, {});
-                                            void commitEdit({
-                                                kind: 'html_tweak_values',
-                                                tweakValues: reset
-                                            });
-                                        }
-                                    }) : null
-                                })
-                            ]
-                        })
-                    ]
-                }),
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-modal-footer",
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            }),
+                            totalDiagnostics > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                className: "adk-badge adk-badge-warn",
+                                children: [
+                                    totalDiagnostics,
+                                    " 项诊断提示"
+                                ]
+                            }),
+                            conflictNotice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge adk-badge-warn",
+                                children: conflictNotice
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexShrink: 0
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: `adk-btn ${pinMode ? 'adk-btn-primary' : ''}`,
+                                onClick: ()=>setPinMode((v)=>!v),
+                                children: pinMode ? '✓ 批注已开启' : '定点批注'
+                            }),
+                            compact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: `adk-btn ${drawerOpen ? 'adk-btn-primary' : ''}`,
+                                onClick: ()=>setDrawerOpen((v)=>!v),
+                                children: [
+                                    "批注/调参 (",
+                                    artifact?.comments.filter((c)=>c.status === 'open').length ?? 0,
+                                    ")"
+                                ]
+                            }),
+                            onExpandModal && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn",
+                                onClick: onExpandModal,
+                                children: "全屏窗口"
+                            }),
+                            onClose && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn",
+                                onClick: onClose,
+                                children: "关闭"
+                            })
+                        ]
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: compact ? 'adk-modal-body adk-modal-body-compact' : 'adk-modal-body',
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-modal-main",
+                        children: loading && !artifact ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                             style: {
-                                fontSize: 12,
-                                opacity: 0.78
+                                padding: 32,
+                                opacity: 0.7
                             },
-                            children: submitMessage ?? '所有编辑与批注已原子保存；点击右侧按钮立即通知 Agent 执行下一轮修改。'
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-btn adk-btn-primary",
-                            disabled: !artifact || submitting,
-                            onClick: ()=>void handleSubmitFeedback(),
-                            children: submitting ? '正在提交...' : '提交反馈给 Agent (Submit Feedback)'
-                        })
-                    ]
-                })
-            ]
+                            children: "正在加载 Artifact..."
+                        }) : error && !artifact ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                padding: 32,
+                                color: '#f87171'
+                            },
+                            children: [
+                                "加载失败：",
+                                error
+                            ]
+                        }) : artifact ? renderMainContent(artifact) : null
+                    }),
+                    artifact && drawerOpen && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: compact ? 'adk-modal-sidebar adk-modal-sidebar-compact' : 'adk-modal-sidebar',
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                style: {
+                                    display: 'flex',
+                                    borderBottom: '1px solid rgba(128,128,128,0.16)',
+                                    padding: '6px 10px',
+                                    gap: 6
+                                },
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                        type: "button",
+                                        className: `adk-btn ${sidebarTab === 'comments' ? 'adk-btn-primary' : ''}`,
+                                        style: {
+                                            flex: 1,
+                                            justifyContent: 'center'
+                                        },
+                                        onClick: ()=>setSidebarTab('comments'),
+                                        children: [
+                                            "批注 (",
+                                            artifact.comments.filter((c)=>c.status === 'open').length,
+                                            ")"
+                                        ]
+                                    }),
+                                    (artifact.payload.kind === 'slides' || artifact.payload.kind === 'html') && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: `adk-btn ${sidebarTab === 'tweaks' ? 'adk-btn-primary' : ''}`,
+                                        style: {
+                                            flex: 1,
+                                            justifyContent: 'center'
+                                        },
+                                        onClick: ()=>setSidebarTab('tweaks'),
+                                        children: "样式调参"
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    flex: 1,
+                                    minHeight: 0,
+                                    display: 'flex',
+                                    flexDirection: 'column'
+                                },
+                                children: sidebarTab === 'comments' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PinOverlay, {
+                                    comments: artifact.comments,
+                                    pendingAnchor: pendingAnchor,
+                                    onCancelPending: ()=>setPendingAnchor(null),
+                                    onCreateComment: async (anchor, body)=>{
+                                        await addComment(anchor, body);
+                                    },
+                                    onReplyComment: async (commentId, body)=>{
+                                        await replyComment(commentId, body);
+                                    }
+                                }) : slidesPayload ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideLookPanel, {
+                                    block: selectedSlideBlock,
+                                    onChangeStyle: (stylePatch)=>{
+                                        if (!selectedSlideBlock) return;
+                                        const slideId = selectedSlideId ?? slidesPayload.slides[0].slideId;
+                                        void commitEdit({
+                                            kind: 'slides_block_edit',
+                                            slideId,
+                                            blockId: selectedSlideBlock.blockId,
+                                            patch: {
+                                                style: stylePatch
+                                            }
+                                        });
+                                    }
+                                }) : artifact.payload.kind === 'html' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(HtmlTweaksPanel, {
+                                    schema: artifact.payload.tweakSchema ?? {},
+                                    values: artifact.payload.tweakValues,
+                                    onChange: (nextValues)=>void commitEdit({
+                                            kind: 'html_tweak_values',
+                                            tweakValues: nextValues
+                                        }),
+                                    onReset: ()=>{
+                                        if (artifact.payload.kind !== 'html') return;
+                                        const reset = resolveTweakValues(artifact.payload.tweakSchema, {});
+                                        void commitEdit({
+                                            kind: 'html_tweak_values',
+                                            tweakValues: reset
+                                        });
+                                    }
+                                }) : null
+                            })
+                        ]
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-modal-footer",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            fontSize: 12,
+                            opacity: 0.78,
+                            minWidth: 0,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                        },
+                        children: submitMessage ?? '编辑与批注已原子保存；点击右侧按钮立即通知 Agent 修改。'
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                        type: "button",
+                        className: "adk-btn adk-btn-primary",
+                        disabled: !artifact || submitting,
+                        onClick: ()=>void handleSubmitFeedback(),
+                        children: submitting ? '提交中...' : '提交反馈给 Agent'
+                    })
+                ]
+            })
+        ]
+    });
+};
+const WorkspaceModal = ({ client, artifactId, onClose })=>renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+        className: "adk-modal-backdrop",
+        onClick: onClose,
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-modal",
+            onClick: (e)=>e.stopPropagation(),
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(WorkspaceSurface, {
+                client: client,
+                artifactId: artifactId,
+                onClose: onClose
+            })
         })
     }));
-};
 
 ;// CONCATENATED MODULE: ./src/client/components/ArtifactCard.tsx
 
@@ -40276,7 +40314,7 @@ const KIND_LABELS = {
     document: 'Document 文档',
     verify: 'Verify 验收'
 };
-const ArtifactCard = ({ client, meta, phase, isError })=>{
+const ArtifactCard = ({ client, meta, phase, isError, onOpenInRightSidebar })=>{
     const [modalOpen, setModalOpen] = (0,external_react_namespaceObject.useState)(false);
     const [quickPresentArtifact, setQuickPresentArtifact] = (0,external_react_namespaceObject.useState)(null);
     const handleQuickPresent = async ()=>{
@@ -40357,8 +40395,21 @@ const ArtifactCard = ({ client, meta, phase, isError })=>{
                                 type: "button",
                                 className: "adk-btn adk-btn-primary",
                                 disabled: !client || !meta.artifactId,
+                                onClick: ()=>{
+                                    if (onOpenInRightSidebar && meta.artifactId) {
+                                        onOpenInRightSidebar(meta.artifactId);
+                                    } else {
+                                        setModalOpen(true);
+                                    }
+                                },
+                                children: onOpenInRightSidebar ? '在侧栏打开' : '打开工作区'
+                            }),
+                            onOpenInRightSidebar && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn",
+                                disabled: !client || !meta.artifactId,
                                 onClick: ()=>setModalOpen(true),
-                                children: "打开工作区"
+                                children: "全屏工作区"
                             }),
                             meta.kind === 'slides' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
@@ -40877,7 +40928,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
         ]
     });
 };
-const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel })=>{
+const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, onOpenRightSidebar })=>{
     const [open, setOpen] = (0,external_react_namespaceObject.useState)(false);
     const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
     const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
@@ -40943,8 +40994,14 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel })
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                 type: "button",
                 className: "adk-composer-trigger",
-                title: "打开 Craft 工作区与快捷创作入口",
-                onClick: ()=>setOpen(true),
+                title: "在 DSH 右侧边栏打开 Craft 工作台",
+                onClick: ()=>{
+                    if (onOpenRightSidebar) {
+                        onOpenRightSidebar();
+                    } else {
+                        setOpen(true);
+                    }
+                },
                 children: [
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                         className: "adk-composer-spark",
@@ -41117,6 +41174,261 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel })
                     ]
                 })
             })),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactInspectorOverlay, {
+                rpc: rpc,
+                fallbackClient: client,
+                activeArtifact: openWorkspaceArt,
+                presenterArtifact: openPresenterArt,
+                onCloseWorkspace: ()=>{
+                    setOpenWorkspaceArt(null);
+                    void refresh();
+                },
+                onClosePresenter: ()=>setOpenPresenterArt(null)
+            })
+        ]
+    });
+};
+const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
+    const tabInfo = useTabInfo?.();
+    const navParams = tabInfo?.tab?.navigation?.params;
+    const requestedArtifactId = typeof navParams?.artifactId === 'string' ? navParams.artifactId : undefined;
+    const client = (0,external_react_namespaceObject.useMemo)(()=>rpc ? createCraftClient(rpc, sessionId) : null, [
+        rpc,
+        sessionId
+    ]);
+    const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
+    const [selectedId, setSelectedId] = (0,external_react_namespaceObject.useState)(null);
+    const [createMode, setCreateMode] = (0,external_react_namespaceObject.useState)(false);
+    const [loading, setLoading] = (0,external_react_namespaceObject.useState)(false);
+    const [error, setError] = (0,external_react_namespaceObject.useState)(null);
+    const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
+    const [sendingId, setSendingId] = (0,external_react_namespaceObject.useState)(null);
+    const [notice, setNotice] = (0,external_react_namespaceObject.useState)(null);
+    const [openWorkspaceArt, setOpenWorkspaceArt] = (0,external_react_namespaceObject.useState)(null);
+    const [openPresenterArt, setOpenPresenterArt] = (0,external_react_namespaceObject.useState)(null);
+    const refresh = (0,external_react_namespaceObject.useCallback)(async ()=>{
+        if (!client) return;
+        setLoading(true);
+        setError(null);
+        try {
+            const list = await client.listArtifacts();
+            setArtifacts(list);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally{
+            setLoading(false);
+        }
+    }, [
+        client
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        void refresh();
+    }, [
+        refresh
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (requestedArtifactId) {
+            setSelectedId(requestedArtifactId);
+            setCreateMode(false);
+        }
+    }, [
+        requestedArtifactId
+    ]);
+    const activeArtifact = (0,external_react_namespaceObject.useMemo)(()=>{
+        if (selectedId) {
+            const found = artifacts.find((a)=>a.id === selectedId);
+            if (found) return found;
+        }
+        return artifacts[0] ?? null;
+    }, [
+        artifacts,
+        selectedId
+    ]);
+    const handleSendRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
+        const prompt = buildRecipePrompt(recipe, topic);
+        if (sendPrompt) {
+            setSendingId(recipe.id);
+            setNotice(null);
+            try {
+                await sendPrompt(prompt);
+                setNotice(`已发送「${recipe.title}」指令，等待 AI 生成…`);
+                setTimeout(()=>void refresh(), 1800);
+                return;
+            } catch (err) {
+                setNotice(err instanceof Error ? err.message : String(err));
+            } finally{
+                setSendingId(null);
+            }
+        }
+        const ok = await copyText(prompt);
+        setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
+    }, [
+        refresh,
+        sendPrompt,
+        topic
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-rightbar-shell",
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-rightbar-bar",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-rightbar-chips",
+                        children: [
+                            artifacts.map((art)=>{
+                                const isSelected = !createMode && activeArtifact?.id === art.id;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    type: "button",
+                                    className: isSelected ? 'adk-rightbar-chip adk-rightbar-chip-active' : 'adk-rightbar-chip',
+                                    title: art.title,
+                                    onClick: ()=>{
+                                        setSelectedId(art.id);
+                                        setCreateMode(false);
+                                    },
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: CraftStudioPanel_KIND_LABELS[art.payload.kind] ?? art.payload.kind
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: "\xb7"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-rightbar-chip-title",
+                                            children: art.title
+                                        })
+                                    ]
+                                }, art.id);
+                            }),
+                            artifacts.length === 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-studio-meta",
+                                children: "当前会话暂无 Artifact"
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-actions",
+                        style: {
+                            flexShrink: 0
+                        },
+                        children: [
+                            activeArtifact?.payload.kind === 'slides' && !createMode && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn",
+                                onClick: ()=>setOpenPresenterArt(activeArtifact),
+                                children: "直接放映"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: createMode ? 'adk-btn adk-btn-primary' : 'adk-btn',
+                                onClick: ()=>setCreateMode((v)=>!v),
+                                children: createMode ? '返回预览' : '+ 新建'
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn",
+                                onClick: ()=>void refresh(),
+                                children: "刷新"
+                            })
+                        ]
+                    })
+                ]
+            }),
+            loading && artifacts.length === 0 ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-scroll-area",
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    className: "adk-studio-empty",
+                    children: "正在加载当前会话 Craft 产物…"
+                })
+            }) : error && artifacts.length === 0 ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-scroll-area",
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    className: "adk-studio-empty adk-studio-error",
+                    children: [
+                        "加载失败：",
+                        error
+                    ]
+                })
+            }) : activeArtifact && client && !createMode ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-rightbar-workspace",
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(WorkspaceSurface, {
+                    compact: true,
+                    client: client,
+                    artifactId: activeArtifact.id,
+                    onExpandModal: ()=>setOpenWorkspaceArt(activeArtifact)
+                })
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-scroll-area adk-launcher-body",
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    className: "adk-studio-section",
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            className: "adk-studio-section-head",
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h3", {
+                                            children: "在当前对话快速创作"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                                            children: "生成后将直接在此侧边栏实时预览与批注。"
+                                        })
+                                    ]
+                                }),
+                                notice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    className: "adk-studio-toast",
+                                    children: notice
+                                })
+                            ]
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                            type: "text",
+                            className: "adk-studio-topic-input",
+                            style: {
+                                width: '100%',
+                                flex: 'none',
+                                boxSizing: 'border-box'
+                            },
+                            value: topic,
+                            onChange: (e)=>setTopic(e.target.value),
+                            placeholder: "输入创作主题（可选）"
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            className: "adk-studio-recipes adk-studio-recipes-compact",
+                            children: CRAFT_RECIPES.map((recipe)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-studio-recipe-card",
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            className: "adk-studio-art-top",
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                className: "adk-pill",
+                                                children: recipe.badge
+                                            })
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            className: "adk-studio-recipe-title",
+                                            children: recipe.title
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            className: "adk-studio-recipe-sub",
+                                            children: recipe.subtitle
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            className: "adk-studio-art-actions",
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                type: "button",
+                                                className: "adk-btn adk-btn-primary",
+                                                disabled: sendingId === recipe.id,
+                                                onClick: ()=>void handleSendRecipe(recipe),
+                                                children: sendingId === recipe.id ? '发送中…' : sendPrompt ? '直接发送生成' : '复制提示词'
+                                            })
+                                        })
+                                    ]
+                                }, recipe.id))
+                        })
+                    ]
+                })
+            }),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactInspectorOverlay, {
                 rpc: rpc,
                 fallbackClient: client,
@@ -41719,6 +42031,84 @@ const CSS = `
   gap: 22px;
   padding: 18px 20px;
 }
+.adk-workspace-embedded {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+.adk-modal-body-compact {
+  flex-direction: column;
+}
+.adk-modal-sidebar-compact {
+  width: 100%;
+  height: 250px;
+  border-left: none;
+  border-top: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.2));
+}
+.adk-rightbar-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.adk-rightbar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.2));
+  background: rgba(128,128,128,0.04);
+  flex: none;
+}
+.adk-rightbar-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.adk-rightbar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 210px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.26));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  flex: none;
+}
+.adk-rightbar-chip-active {
+  border-color: #3186ff;
+  background: rgba(49, 134, 255, 0.14);
+  color: #3186ff;
+  font-weight: 600;
+}
+.adk-rightbar-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adk-rightbar-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 `;
 function ensureCraftStyles() {
     if (typeof document === 'undefined') return;
@@ -41790,6 +42180,8 @@ function mountAudienceMirrorIfRequested(rpc) {
     // Ignore standalone audience mount failure.
     });
 }
+const CRAFT_RIGHT_TAB_ID = 'dsh-craft';
+const CRAFT_RIGHT_TAB_KIND = 'craft';
 function CraftSidebarIcon(props) {
     const size = props?.size ?? 18;
     return external_react_default().createElement('svg', {
@@ -41828,7 +42220,25 @@ function client_apply(ctx) {
     let sessionsSvc;
     let uiWorkspaceSvc;
     let layoutSvc;
+    let sidebarRightSvc;
     const getRpc = ()=>(connectionSvc ?? ctx.get?.('connection'))?.rpc;
+    const getSidebarRight = ()=>sidebarRightSvc ?? ctx.get?.('sidebarRight');
+    const buildSendPrompt = (sessionId)=>{
+        const sess = sessionsSvc ?? ctx.get?.('sessions');
+        const binding = sess?.binding?.(sessionId);
+        const scope = sess?.scope?.(sessionId);
+        if (!sess || !binding || !scope) return undefined;
+        return async (text)=>{
+            if (sess.binding?.(sessionId) !== binding) {
+                throw new Error('当前会话状态已失效，请重新打开');
+            }
+            const conv = scope.get?.('conversation');
+            if (!conv?.send) {
+                throw new Error('当前会话发送接口不可用');
+            }
+            await conv.send(text);
+        };
+    };
     const maybeInject = ctx.inject;
     if (typeof maybeInject === 'function') {
         try {
@@ -41853,14 +42263,53 @@ function client_apply(ctx) {
             ], (c)=>{
                 layoutSvc = c.layout;
             });
+            maybeInject.call(ctx, [
+                'sidebarRight'
+            ], (c)=>{
+                sidebarRightSvc = c.sidebarRight;
+            });
+            maybeInject.call(ctx, [
+                'sidebarRightTabs'
+            ], (c)=>{
+                const tabs = c.sidebarRightTabs;
+                const effectFn = c.effect;
+                if (!tabs?.register) return;
+                const registerTab = ()=>tabs.register({
+                        id: CRAFT_RIGHT_TAB_ID,
+                        kind: CRAFT_RIGHT_TAB_KIND,
+                        priority: 'extension',
+                        title: ()=>'Craft 工作台',
+                        guide: [
+                            {
+                                id: 'craft-workspace',
+                                order: 15,
+                                title: ()=>'Craft 工作台',
+                                description: ()=>'在右侧边栏分屏预览、批注与调参当前对话的交互产物'
+                            }
+                        ]
+                    });
+                if (typeof effectFn === 'function') {
+                    effectFn.call(c, registerTab, 'dsh-craft: right sidebar tab type');
+                } else {
+                    registerTab();
+                }
+            });
         } catch  {
         // Optional UI services absent in minimal test harnesses.
         }
     }
     const makeToolInjection = (sessionId)=>{
         const rpc = getRpc();
+        const sr = getSidebarRight();
         return {
-            craftClient: rpc ? createCraftClient(rpc, sessionId) : null
+            craftClient: rpc ? createCraftClient(rpc, sessionId) : null,
+            openInRightSidebar: sr?.openTab ? (artifactId)=>{
+                sr.openTab?.(CRAFT_RIGHT_TAB_KIND, {
+                    params: {
+                        artifactId
+                    }
+                });
+            } : undefined
         };
     };
     for (const toolName of CRAFT_TOOLS){
@@ -41875,11 +42324,27 @@ function client_apply(ctx) {
                     client: props.craftClient ?? null,
                     meta,
                     phase: props.phase,
-                    isError
+                    isError,
+                    onOpenInRightSidebar: props.openInRightSidebar
                 });
             }));
     }
-    // 1. Global Sidebar + Main Studio Panel (mirrors dsh-guizang-design's entry pattern)
+    // Native DSH Right Sidebar Tab Body (split-pane side-by-side workspace)
+    slots.inject('sidebar.right.pane.tab', ()=>slots.register({
+            name: 'sidebar.right.pane.tab',
+            key: CRAFT_RIGHT_TAB_ID,
+            inject: (sessionId)=>({
+                    sessionId,
+                    rpc: getRpc(),
+                    sendPrompt: buildSendPrompt(sessionId)
+                })
+        }, (props)=>external_react_default().createElement(CraftRightSidebarTab, {
+                sessionId: props.sessionId,
+                rpc: props.rpc,
+                sendPrompt: props.sendPrompt,
+                useTabInfo: props.useTabInfo
+            })));
+    // 1. Global Left Sidebar + Main Studio Panel (mirrors dsh-guizang-design's entry pattern)
     slots.inject('sidebar.panellist', ()=>slots.register({
             name: 'sidebar.panellist',
             id: 'craft',
@@ -41903,37 +42368,28 @@ function client_apply(ctx) {
                 } : undefined
             });
         }));
-    // 2. Session Composer Toolbar Entry (quick access inside active conversations)
+    // 2. Session Composer Toolbar Entry -> opens native DSH Right Sidebar
     slots.inject('conversation.input.left', ()=>slots.register({
             name: 'conversation.input.left',
             id: 'dsh-craft',
             order: 20,
             inject: (sessionId)=>{
-                const sess = sessionsSvc ?? ctx.get?.('sessions');
                 const lay = layoutSvc ?? ctx.get?.('layout');
-                const binding = sess?.binding?.(sessionId);
-                const scope = sess?.scope?.(sessionId);
+                const sr = getSidebarRight();
                 return {
                     sessionId,
                     rpc: getRpc(),
-                    sendPrompt: sess && binding && scope ? async (text)=>{
-                        if (sess.binding?.(sessionId) !== binding) {
-                            throw new Error('当前会话状态已失效，请重新打开');
-                        }
-                        const conv = scope.get?.('conversation');
-                        if (!conv?.send) {
-                            throw new Error('当前会话发送接口不可用');
-                        }
-                        await conv.send(text);
-                    } : undefined,
-                    onOpenStudioPanel: lay?.selectPanel ? ()=>lay.selectPanel?.('craft') : undefined
+                    sendPrompt: buildSendPrompt(sessionId),
+                    onOpenStudioPanel: lay?.selectPanel ? ()=>lay.selectPanel?.('craft') : undefined,
+                    onOpenRightSidebar: sr?.openTab ? ()=>sr.openTab?.(CRAFT_RIGHT_TAB_KIND) : undefined
                 };
             }
         }, (props)=>external_react_default().createElement(CraftComposerControl, {
                 sessionId: props.sessionId,
                 rpc: props.rpc,
                 sendPrompt: props.sendPrompt,
-                onOpenStudioPanel: props.onOpenStudioPanel
+                onOpenStudioPanel: props.onOpenStudioPanel,
+                onOpenRightSidebar: props.onOpenRightSidebar
             })));
 }
 

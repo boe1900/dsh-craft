@@ -168,6 +168,9 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(registrations.some((r) => r.name === 'sidebar.panellist' && r.id === 'craft')).toBe(true);
     expect(registrations.some((r) => r.name === 'main' && r.key === 'craft')).toBe(true);
     expect(
+      registrations.some((r) => r.name === 'sidebar.right.pane.tab' && r.key === 'dsh-craft'),
+    ).toBe(true);
+    expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);
     expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
@@ -290,6 +293,9 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
 
     expect(registrations.some((r) => r.name === 'sidebar.panellist' && r.id === 'craft')).toBe(true);
     expect(registrations.some((r) => r.name === 'main' && r.key === 'craft')).toBe(true);
+    expect(
+      registrations.some((r) => r.name === 'sidebar.right.pane.tab' && r.key === 'dsh-craft'),
+    ).toBe(true);
     expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);

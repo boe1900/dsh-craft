@@ -4,7 +4,11 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { CRAFT_TOOLS } from '../shared/protocol.js';
 import { ArtifactCard, type ArtifactSummaryMeta } from './components/ArtifactCard.js';
-import { CraftComposerControl, CraftStudioPanel } from './components/CraftStudioPanel.js';
+import {
+  CraftComposerControl,
+  CraftRightSidebarTab,
+  CraftStudioPanel,
+} from './components/CraftStudioPanel.js';
 import { PresenterView } from './components/PresenterView.js';
 import { createCraftClient, type RpcCaller } from './hooks/useArtifactSync.js';
 import { ensureCraftStyles } from './styles.js';
@@ -116,6 +120,28 @@ type LayoutServiceLike = {
   selectPanel?(panelId: string | null): void;
 };
 
+type SidebarRightServiceLike = {
+  openTab?(kind: string, options?: { params?: Record<string, unknown> }): void;
+};
+
+type SidebarRightTabsServiceLike = {
+  register?(def: {
+    id: string;
+    kind: string;
+    priority?: 'extension' | 'builtin' | 'fallback';
+    title: (address: string) => string;
+    guide?: ReadonlyArray<{
+      id: string;
+      order: number;
+      title: () => string;
+      description?: () => string;
+    }>;
+  }): () => void;
+};
+
+const CRAFT_RIGHT_TAB_ID = 'dsh-craft';
+const CRAFT_RIGHT_TAB_KIND = 'craft';
+
 function CraftSidebarIcon(props: { size?: number }): React.ReactElement {
   const size = props?.size ?? 18;
   return React.createElement(
@@ -154,11 +180,37 @@ export function apply(ctx: Context): void {
   let sessionsSvc: SessionsServiceLike | undefined;
   let uiWorkspaceSvc: UiWorkspaceServiceLike | undefined;
   let layoutSvc: LayoutServiceLike | undefined;
+  let sidebarRightSvc: SidebarRightServiceLike | undefined;
 
   const getRpc = (): RpcCaller | undefined =>
     (connectionSvc ??
       (ctx as unknown as { get?(k: string): { rpc?: RpcCaller } | undefined }).get?.('connection'))
       ?.rpc;
+
+  const getSidebarRight = (): SidebarRightServiceLike | undefined =>
+    sidebarRightSvc ??
+    (ctx as unknown as { get?(k: string): SidebarRightServiceLike | undefined }).get?.(
+      'sidebarRight',
+    );
+
+  const buildSendPrompt = (sessionId: string): ((text: string) => Promise<void>) | undefined => {
+    const sess =
+      sessionsSvc ??
+      (ctx as unknown as { get?(k: string): SessionsServiceLike | undefined }).get?.('sessions');
+    const binding = sess?.binding?.(sessionId);
+    const scope = sess?.scope?.(sessionId);
+    if (!sess || !binding || !scope) return undefined;
+    return async (text: string) => {
+      if (sess.binding?.(sessionId) !== binding) {
+        throw new Error('当前会话状态已失效，请重新打开');
+      }
+      const conv = scope.get?.('conversation');
+      if (!conv?.send) {
+        throw new Error('当前会话发送接口不可用');
+      }
+      await conv.send(text);
+    };
+  };
 
   const maybeInject = (ctx as unknown as {
     inject?(deps: string[], cb: (c: Record<string, unknown>) => void): void;
@@ -178,6 +230,34 @@ export function apply(ctx: Context): void {
       maybeInject.call(ctx, ['layout'], (c) => {
         layoutSvc = c.layout as LayoutServiceLike | undefined;
       });
+      maybeInject.call(ctx, ['sidebarRight'], (c) => {
+        sidebarRightSvc = c.sidebarRight as SidebarRightServiceLike | undefined;
+      });
+      maybeInject.call(ctx, ['sidebarRightTabs'], (c) => {
+        const tabs = c.sidebarRightTabs as SidebarRightTabsServiceLike | undefined;
+        const effectFn = (c as unknown as { effect?(cb: () => () => void, label?: string): void }).effect;
+        if (!tabs?.register) return;
+        const registerTab = () =>
+          tabs.register!({
+            id: CRAFT_RIGHT_TAB_ID,
+            kind: CRAFT_RIGHT_TAB_KIND,
+            priority: 'extension',
+            title: () => 'Craft 工作台',
+            guide: [
+              {
+                id: 'craft-workspace',
+                order: 15,
+                title: () => 'Craft 工作台',
+                description: () => '在右侧边栏分屏预览、批注与调参当前对话的交互产物',
+              },
+            ],
+          });
+        if (typeof effectFn === 'function') {
+          effectFn.call(c, registerTab, 'dsh-craft: right sidebar tab type');
+        } else {
+          registerTab();
+        }
+      });
     } catch {
       // Optional UI services absent in minimal test harnesses.
     }
@@ -185,8 +265,14 @@ export function apply(ctx: Context): void {
 
   const makeToolInjection = (sessionId: string) => {
     const rpc = getRpc();
+    const sr = getSidebarRight();
     return {
       craftClient: rpc ? createCraftClient(rpc, sessionId) : null,
+      openInRightSidebar: sr?.openTab
+        ? (artifactId: string) => {
+            sr.openTab?.(CRAFT_RIGHT_TAB_KIND, { params: { artifactId } });
+          }
+        : undefined,
     };
   };
 
@@ -201,6 +287,7 @@ export function apply(ctx: Context): void {
         (
           props: ToolCallViewProps & {
             craftClient?: ReturnType<typeof createCraftClient> | null;
+            openInRightSidebar?: (artifactId: string) => void;
           },
         ) => {
           const meta = parseMetaFromProps(props);
@@ -210,13 +297,41 @@ export function apply(ctx: Context): void {
             meta,
             phase: props.phase,
             isError,
+            onOpenInRightSidebar: props.openInRightSidebar,
           });
         },
       ),
     );
   }
 
-  // 1. Global Sidebar + Main Studio Panel (mirrors dsh-guizang-design's entry pattern)
+  // Native DSH Right Sidebar Tab Body (split-pane side-by-side workspace)
+  slots.inject('sidebar.right.pane.tab', () =>
+    slots.register(
+      {
+        name: 'sidebar.right.pane.tab',
+        key: CRAFT_RIGHT_TAB_ID,
+        inject: (sessionId: string) => ({
+          sessionId,
+          rpc: getRpc(),
+          sendPrompt: buildSendPrompt(sessionId),
+        }),
+      },
+      (props: {
+        sessionId: string;
+        rpc?: RpcCaller;
+        sendPrompt?: (text: string) => Promise<void>;
+        useTabInfo?: () => { tab?: { navigation?: { params?: Record<string, unknown> } } };
+      }) =>
+        React.createElement(CraftRightSidebarTab, {
+          sessionId: props.sessionId,
+          rpc: props.rpc,
+          sendPrompt: props.sendPrompt,
+          useTabInfo: props.useTabInfo,
+        }),
+    ),
+  );
+
+  // 1. Global Left Sidebar + Main Studio Panel (mirrors dsh-guizang-design's entry pattern)
   slots.inject('sidebar.panellist', () =>
     slots.register(
       {
@@ -258,7 +373,7 @@ export function apply(ctx: Context): void {
     ),
   );
 
-  // 2. Session Composer Toolbar Entry (quick access inside active conversations)
+  // 2. Session Composer Toolbar Entry -> opens native DSH Right Sidebar
   slots.inject('conversation.input.left', () =>
     slots.register(
       {
@@ -266,32 +381,19 @@ export function apply(ctx: Context): void {
         id: 'dsh-craft',
         order: 20,
         inject: (sessionId: string) => {
-          const sess =
-            sessionsSvc ??
-            (ctx as unknown as { get?(k: string): SessionsServiceLike | undefined }).get?.('sessions');
           const lay =
             layoutSvc ??
             (ctx as unknown as { get?(k: string): LayoutServiceLike | undefined }).get?.('layout');
-          const binding = sess?.binding?.(sessionId);
-          const scope = sess?.scope?.(sessionId);
+          const sr = getSidebarRight();
           return {
             sessionId,
             rpc: getRpc(),
-            sendPrompt:
-              sess && binding && scope
-                ? async (text: string) => {
-                    if (sess.binding?.(sessionId) !== binding) {
-                      throw new Error('当前会话状态已失效，请重新打开');
-                    }
-                    const conv = scope.get?.('conversation');
-                    if (!conv?.send) {
-                      throw new Error('当前会话发送接口不可用');
-                    }
-                    await conv.send(text);
-                  }
-                : undefined,
+            sendPrompt: buildSendPrompt(sessionId),
             onOpenStudioPanel: lay?.selectPanel
               ? () => lay.selectPanel?.('craft')
+              : undefined,
+            onOpenRightSidebar: sr?.openTab
+              ? () => sr.openTab?.(CRAFT_RIGHT_TAB_KIND)
               : undefined,
           };
         },
@@ -301,15 +403,17 @@ export function apply(ctx: Context): void {
         rpc?: RpcCaller;
         sendPrompt?: (text: string) => Promise<void>;
         onOpenStudioPanel?: () => void;
+        onOpenRightSidebar?: () => void;
       }) =>
         React.createElement(CraftComposerControl, {
           sessionId: props.sessionId,
           rpc: props.rpc,
           sendPrompt: props.sendPrompt,
           onOpenStudioPanel: props.onOpenStudioPanel,
+          onOpenRightSidebar: props.onOpenRightSidebar,
         }),
     ),
   );
 }
 
-export { ArtifactCard, CraftComposerControl, CraftStudioPanel };
+export { ArtifactCard, CraftComposerControl, CraftRightSidebarTab, CraftStudioPanel };

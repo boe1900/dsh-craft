@@ -585,6 +585,84 @@ const CSS = `
   gap: 22px;
   padding: 18px 20px;
 }
+.adk-workspace-embedded {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+.adk-modal-body-compact {
+  flex-direction: column;
+}
+.adk-modal-sidebar-compact {
+  width: 100%;
+  height: 250px;
+  border-left: none;
+  border-top: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.2));
+}
+.adk-rightbar-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.adk-rightbar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.2));
+  background: rgba(128,128,128,0.04);
+  flex: none;
+}
+.adk-rightbar-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.adk-rightbar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 210px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.26));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  flex: none;
+}
+.adk-rightbar-chip-active {
+  border-color: #3186ff;
+  background: rgba(49, 134, 255, 0.14);
+  color: #3186ff;
+  font-weight: 600;
+}
+.adk-rightbar-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adk-rightbar-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 `;
 
 export function ensureCraftStyles(): void {

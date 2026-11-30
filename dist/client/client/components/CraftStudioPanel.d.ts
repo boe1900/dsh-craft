@@ -22,5 +22,19 @@ export interface CraftComposerControlProps {
     rpc?: RpcCaller;
     sendPrompt?: (text: string) => Promise<void>;
     onOpenStudioPanel?: () => void;
+    onOpenRightSidebar?: () => void;
 }
 export declare const CraftComposerControl: React.FC<CraftComposerControlProps>;
+export interface CraftRightSidebarTabProps {
+    sessionId: string;
+    rpc?: RpcCaller;
+    sendPrompt?: (text: string) => Promise<void>;
+    useTabInfo?: () => {
+        tab?: {
+            navigation?: {
+                params?: Record<string, unknown>;
+            };
+        };
+    };
+}
+export declare const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps>;

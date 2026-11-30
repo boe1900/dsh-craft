@@ -1,5 +1,13 @@
 import React from 'react';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
+export interface WorkspaceSurfaceProps {
+    client: CraftClientApi;
+    artifactId: string;
+    compact?: boolean;
+    onClose?: () => void;
+    onExpandModal?: () => void;
+}
+export declare const WorkspaceSurface: React.FC<WorkspaceSurfaceProps>;
 interface WorkspaceModalProps {
     client: CraftClientApi;
     artifactId: string;

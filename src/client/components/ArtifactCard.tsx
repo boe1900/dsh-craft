@@ -19,6 +19,7 @@ interface ArtifactCardProps {
   meta: ArtifactSummaryMeta;
   phase: 'preparing' | 'start' | 'result';
   isError?: boolean;
+  onOpenInRightSidebar?: (artifactId: string) => void;
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -34,6 +35,7 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({
   meta,
   phase,
   isError,
+  onOpenInRightSidebar,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [quickPresentArtifact, setQuickPresentArtifact] = useState<Artifact | null>(null);
@@ -74,10 +76,26 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({
             type="button"
             className="adk-btn adk-btn-primary"
             disabled={!client || !meta.artifactId}
-            onClick={() => setModalOpen(true)}
+            onClick={() => {
+              if (onOpenInRightSidebar && meta.artifactId) {
+                onOpenInRightSidebar(meta.artifactId);
+              } else {
+                setModalOpen(true);
+              }
+            }}
           >
-            打开工作区
+            {onOpenInRightSidebar ? '在侧栏打开' : '打开工作区'}
           </button>
+          {onOpenInRightSidebar && (
+            <button
+              type="button"
+              className="adk-btn"
+              disabled={!client || !meta.artifactId}
+              onClick={() => setModalOpen(true)}
+            >
+              全屏工作区
+            </button>
+          )}
           {meta.kind === 'slides' && (
             <button
               type="button"

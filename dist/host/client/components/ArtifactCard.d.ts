@@ -14,6 +14,7 @@ interface ArtifactCardProps {
     meta: ArtifactSummaryMeta;
     phase: 'preparing' | 'start' | 'result';
     isError?: boolean;
+    onOpenInRightSidebar?: (artifactId: string) => void;
 }
 export declare const ArtifactCard: React.FC<ArtifactCardProps>;
 export {};

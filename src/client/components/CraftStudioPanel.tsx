@@ -3,7 +3,7 @@ import type { Artifact } from '../../shared/schema.js';
 import { createCraftClient, type CraftClientApi, type RpcCaller } from '../hooks/useArtifactSync.js';
 import { renderBodyPortal } from '../utils/portal.js';
 import { PresenterView } from './PresenterView.js';
-import { WorkspaceModal } from './WorkspaceModal.js';
+import { WorkspaceModal, WorkspaceSurface } from './WorkspaceModal.js';
 
 export interface CraftRecipe {
   id: Artifact['payload']['kind'];
@@ -429,6 +429,7 @@ export interface CraftComposerControlProps {
   rpc?: RpcCaller;
   sendPrompt?: (text: string) => Promise<void>;
   onOpenStudioPanel?: () => void;
+  onOpenRightSidebar?: () => void;
 }
 
 export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
@@ -436,6 +437,7 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
   rpc,
   sendPrompt,
   onOpenStudioPanel,
+  onOpenRightSidebar,
 }) => {
   const [open, setOpen] = useState(false);
   const [topic, setTopic] = useState('');
@@ -501,8 +503,14 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
       <button
         type="button"
         className="adk-composer-trigger"
-        title="打开 Craft 工作区与快捷创作入口"
-        onClick={() => setOpen(true)}
+        title="在 DSH 右侧边栏打开 Craft 工作台"
+        onClick={() => {
+          if (onOpenRightSidebar) {
+            onOpenRightSidebar();
+          } else {
+            setOpen(true);
+          }
+        }}
       >
         <span className="adk-composer-spark">✦</span>
         <span>Craft</span>
@@ -625,5 +633,230 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
         onClosePresenter={() => setOpenPresenterArt(null)}
       />
     </>
+  );
+};
+
+export interface CraftRightSidebarTabProps {
+  sessionId: string;
+  rpc?: RpcCaller;
+  sendPrompt?: (text: string) => Promise<void>;
+  useTabInfo?: () => {
+    tab?: {
+      navigation?: {
+        params?: Record<string, unknown>;
+      };
+    };
+  };
+}
+
+export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
+  sessionId,
+  rpc,
+  sendPrompt,
+  useTabInfo,
+}) => {
+  const tabInfo = useTabInfo?.();
+  const navParams = tabInfo?.tab?.navigation?.params as { artifactId?: string } | undefined;
+  const requestedArtifactId =
+    typeof navParams?.artifactId === 'string' ? navParams.artifactId : undefined;
+
+  const client = useMemo(
+    () => (rpc ? createCraftClient(rpc, sessionId) : null),
+    [rpc, sessionId],
+  );
+
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [createMode, setCreateMode] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [topic, setTopic] = useState('');
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [openWorkspaceArt, setOpenWorkspaceArt] = useState<Artifact | null>(null);
+  const [openPresenterArt, setOpenPresenterArt] = useState<Artifact | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!client) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await client.listArtifacts();
+      setArtifacts(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (requestedArtifactId) {
+      setSelectedId(requestedArtifactId);
+      setCreateMode(false);
+    }
+  }, [requestedArtifactId]);
+
+  const activeArtifact = useMemo(() => {
+    if (selectedId) {
+      const found = artifacts.find((a) => a.id === selectedId);
+      if (found) return found;
+    }
+    return artifacts[0] ?? null;
+  }, [artifacts, selectedId]);
+
+  const handleSendRecipe = useCallback(
+    async (recipe: CraftRecipe) => {
+      const prompt = buildRecipePrompt(recipe, topic);
+      if (sendPrompt) {
+        setSendingId(recipe.id);
+        setNotice(null);
+        try {
+          await sendPrompt(prompt);
+          setNotice(`已发送「${recipe.title}」指令，等待 AI 生成…`);
+          setTimeout(() => void refresh(), 1800);
+          return;
+        } catch (err) {
+          setNotice(err instanceof Error ? err.message : String(err));
+        } finally {
+          setSendingId(null);
+        }
+      }
+      const ok = await copyText(prompt);
+      setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
+    },
+    [refresh, sendPrompt, topic],
+  );
+
+  return (
+    <div className="adk-rightbar-shell">
+      <div className="adk-rightbar-bar">
+        <div className="adk-rightbar-chips">
+          {artifacts.map((art) => {
+            const isSelected = !createMode && activeArtifact?.id === art.id;
+            return (
+              <button
+                key={art.id}
+                type="button"
+                className={isSelected ? 'adk-rightbar-chip adk-rightbar-chip-active' : 'adk-rightbar-chip'}
+                title={art.title}
+                onClick={() => {
+                  setSelectedId(art.id);
+                  setCreateMode(false);
+                }}
+              >
+                <span>{KIND_LABELS[art.payload.kind] ?? art.payload.kind}</span>
+                <span>·</span>
+                <span className="adk-rightbar-chip-title">{art.title}</span>
+              </button>
+            );
+          })}
+          {artifacts.length === 0 && (
+            <span className="adk-studio-meta">当前会话暂无 Artifact</span>
+          )}
+        </div>
+        <div className="adk-actions" style={{ flexShrink: 0 }}>
+          {activeArtifact?.payload.kind === 'slides' && !createMode && (
+            <button
+              type="button"
+              className="adk-btn"
+              onClick={() => setOpenPresenterArt(activeArtifact)}
+            >
+              直接放映
+            </button>
+          )}
+          <button
+            type="button"
+            className={createMode ? 'adk-btn adk-btn-primary' : 'adk-btn'}
+            onClick={() => setCreateMode((v) => !v)}
+          >
+            {createMode ? '返回预览' : '+ 新建'}
+          </button>
+          <button type="button" className="adk-btn" onClick={() => void refresh()}>
+            刷新
+          </button>
+        </div>
+      </div>
+
+      {loading && artifacts.length === 0 ? (
+        <div className="adk-scroll-area">
+          <div className="adk-studio-empty">正在加载当前会话 Craft 产物…</div>
+        </div>
+      ) : error && artifacts.length === 0 ? (
+        <div className="adk-scroll-area">
+          <div className="adk-studio-empty adk-studio-error">加载失败：{error}</div>
+        </div>
+      ) : activeArtifact && client && !createMode ? (
+        <div className="adk-rightbar-workspace">
+          <WorkspaceSurface
+            compact
+            client={client}
+            artifactId={activeArtifact.id}
+            onExpandModal={() => setOpenWorkspaceArt(activeArtifact)}
+          />
+        </div>
+      ) : (
+        <div className="adk-scroll-area adk-launcher-body">
+          <div className="adk-studio-section">
+            <div className="adk-studio-section-head">
+              <div>
+                <h3>在当前对话快速创作</h3>
+                <p>生成后将直接在此侧边栏实时预览与批注。</p>
+              </div>
+              {notice && <span className="adk-studio-toast">{notice}</span>}
+            </div>
+            <input
+              type="text"
+              className="adk-studio-topic-input"
+              style={{ width: '100%', flex: 'none', boxSizing: 'border-box' }}
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="输入创作主题（可选）"
+            />
+            <div className="adk-studio-recipes adk-studio-recipes-compact">
+              {CRAFT_RECIPES.map((recipe) => (
+                <div key={recipe.id} className="adk-studio-recipe-card">
+                  <div className="adk-studio-art-top">
+                    <span className="adk-pill">{recipe.badge}</span>
+                  </div>
+                  <div className="adk-studio-recipe-title">{recipe.title}</div>
+                  <div className="adk-studio-recipe-sub">{recipe.subtitle}</div>
+                  <div className="adk-studio-art-actions">
+                    <button
+                      type="button"
+                      className="adk-btn adk-btn-primary"
+                      disabled={sendingId === recipe.id}
+                      onClick={() => void handleSendRecipe(recipe)}
+                    >
+                      {sendingId === recipe.id
+                        ? '发送中…'
+                        : sendPrompt
+                          ? '直接发送生成'
+                          : '复制提示词'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ArtifactInspectorOverlay
+        rpc={rpc}
+        fallbackClient={client}
+        activeArtifact={openWorkspaceArt}
+        presenterArtifact={openPresenterArt}
+        onCloseWorkspace={() => {
+          setOpenWorkspaceArt(null);
+          void refresh();
+        }}
+        onClosePresenter={() => setOpenPresenterArt(null)}
+      />
+    </div>
   );
 };

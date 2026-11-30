@@ -344,6 +344,219 @@ const CSS = `
   size: 1280px 720px;
   margin: 0;
 }
+
+/* Global Studio Panel & Composer Entry */
+.adk-studio {
+  height: 100%;
+  width: 100%;
+  overflow-y: auto;
+  padding: 28px 32px 48px;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.adk-studio-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.adk-studio-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(128,128,128,0.2);
+}
+.adk-studio-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.adk-studio-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+.adk-studio-subtitle {
+  margin: 8px 0 0;
+  font-size: 13px;
+  opacity: 0.78;
+  max-width: 720px;
+  line-height: 1.5;
+}
+.adk-studio-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.adk-studio-toast {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(49, 134, 255, 0.14);
+  color: #3186ff;
+}
+.adk-studio-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.adk-studio-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+.adk-studio-section-head h2,
+.adk-studio-section-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.adk-studio-section-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.72;
+}
+.adk-studio-topic-input {
+  min-width: 280px;
+  flex: 0 1 380px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(128,128,128,0.28);
+  background: rgba(128,128,128,0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.adk-studio-recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.adk-studio-recipes-compact {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.adk-studio-recipe-card,
+.adk-studio-art-card {
+  border: 1px solid rgba(128,128,128,0.22);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: rgba(128,128,128,0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adk-studio-recipe-title,
+.adk-studio-art-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.adk-studio-recipe-sub {
+  font-size: 12px;
+  opacity: 0.78;
+  line-height: 1.45;
+}
+.adk-studio-highlights {
+  margin: 2px 0 4px;
+  padding-left: 16px;
+  font-size: 11px;
+  opacity: 0.72;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.adk-studio-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adk-studio-artifacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+.adk-studio-art-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.adk-studio-meta {
+  font-size: 11px;
+  opacity: 0.68;
+}
+.adk-studio-art-actions {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adk-studio-empty {
+  border: 1px dashed rgba(128,128,128,0.28);
+  border-radius: 12px;
+  padding: 24px 18px;
+  text-align: center;
+  font-size: 13px;
+  opacity: 0.72;
+}
+.adk-studio-error {
+  color: #f87171;
+  opacity: 1;
+}
+.adk-composer-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(128,128,128,0.26);
+  background: rgba(128,128,128,0.08);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.adk-composer-trigger:hover {
+  border-color: rgba(49, 134, 255, 0.55);
+  background: rgba(49, 134, 255, 0.12);
+}
+.adk-composer-spark {
+  color: #3186ff;
+  font-size: 12px;
+}
+.adk-composer-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #3186ff;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+}
+.adk-launcher-modal {
+  width: min(92vw, 980px);
+  height: min(86vh, 760px);
+}
+.adk-launcher-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
 `;
 
 export function ensureCraftStyles(): void {

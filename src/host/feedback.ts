@@ -119,6 +119,18 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
   return lines.join('\n');
 }
 
+function getOptionalService<T>(ctx: Context, serviceName: string): T | undefined {
+  const getter = ctx as unknown as {
+    get?(key: string): T | undefined;
+    root?: { get?(key: string): T | undefined };
+  };
+  try {
+    return getter.get?.(serviceName) ?? getter.root?.get?.(serviceName);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Wake the owning DSH Agent session using followup (when idle) or inject/steer (when active).
  */
@@ -127,16 +139,16 @@ export async function deliverFeedbackWake(
   artifact: Artifact,
 ): Promise<{ delivered: boolean; mode?: 'followup' | 'inject' | 'steer' }> {
   const sid = artifact.sessionId as SessionId;
-  const agentsSvc = (ctx as unknown as {
-    agents?: { get?(id: SessionId): WakeableAgent | undefined };
-    sessionController?: { resolveAgent?(id: SessionId): Promise<WakeableAgent | undefined> };
-  }).agents;
+  const agentsSvc = getOptionalService<{ get?(id: SessionId): WakeableAgent | undefined }>(
+    ctx,
+    'agents',
+  );
 
   let agent = agentsSvc?.get?.(sid);
   if (!agent) {
-    const controller = (ctx as unknown as {
-      sessionController?: { resolveAgent?(id: SessionId): Promise<WakeableAgent | undefined> };
-    }).sessionController;
+    const controller = getOptionalService<{
+      resolveAgent?(id: SessionId): Promise<WakeableAgent | undefined>;
+    }>(ctx, 'sessionController');
     agent = await controller?.resolveAgent?.(sid);
   }
 

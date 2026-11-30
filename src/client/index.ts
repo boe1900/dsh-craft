@@ -4,6 +4,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { CRAFT_TOOLS } from '../shared/protocol.js';
 import { ArtifactCard, type ArtifactSummaryMeta } from './components/ArtifactCard.js';
+import { CraftComposerControl, CraftStudioPanel } from './components/CraftStudioPanel.js';
 import { PresenterView } from './components/PresenterView.js';
 import { createCraftClient, type RpcCaller } from './hooks/useArtifactSync.js';
 import { ensureCraftStyles } from './styles.js';
@@ -82,6 +83,60 @@ function mountAudienceMirrorIfRequested(rpc?: RpcCaller): void {
     });
 }
 
+type SlotRegistry = {
+  inject(name: string, factory: () => () => void): void;
+  register(
+    spec: {
+      name: string;
+      key?: string;
+      id?: string;
+      order?: number;
+      label?: () => string;
+      inject?: (sessionId: string) => Record<string, unknown>;
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    component: React.FC<any>,
+  ): () => void;
+};
+
+type SessionsServiceLike = {
+  binding?(id: string): unknown;
+  scope?(id: string): { get?(key: string): { send?(text: string): Promise<void> } | undefined } | undefined;
+};
+
+type UiWorkspaceServiceLike = {
+  startSession?(
+    workspaceId?: string,
+    options?: { prompt?: string; whenDraftExists?: 'replace' | 'append' | 'keep' },
+  ): void;
+};
+
+type LayoutServiceLike = {
+  selectPanel?(panelId: string | null): void;
+};
+
+function CraftSidebarIcon(props: { size?: number }): React.ReactElement {
+  const size = props?.size ?? 18;
+  return React.createElement(
+    'svg',
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 1.6,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+    },
+    React.createElement('rect', { x: 3, y: 4, width: 18, height: 14, rx: 2.5 }),
+    React.createElement('path', { d: 'M8 21h8' }),
+    React.createElement('path', { d: 'M12 18v3' }),
+    React.createElement('path', { d: 'M8 9h4' }),
+    React.createElement('path', { d: 'M8 13h8' }),
+  );
+}
+
 export function apply(ctx: Context): void {
   ensureCraftStyles();
 
@@ -90,27 +145,33 @@ export function apply(ctx: Context): void {
   }).connection;
   mountAudienceMirrorIfRequested(connection?.rpc);
 
-  const slots = (ctx as unknown as {
-    slots?: {
-      inject(name: string, factory: () => () => void): void;
-      register(
-        spec: {
-          name: string;
-          key: string;
-          inject?: (sessionId: string) => Record<string, unknown>;
-        },
-        component: React.FC<
-          ToolCallViewProps & {
-            craftClient?: ReturnType<typeof createCraftClient> | null;
-          }
-        >,
-      ): () => void;
-    };
-  }).slots;
-
+  const slots = (ctx as unknown as { slots?: SlotRegistry }).slots;
   if (!slots) return;
 
-  const makeInjection = (sessionId: string) => ({
+  let sessionsSvc: SessionsServiceLike | undefined;
+  let uiWorkspaceSvc: UiWorkspaceServiceLike | undefined;
+  let layoutSvc: LayoutServiceLike | undefined;
+
+  const maybeInject = (ctx as unknown as {
+    inject?(deps: string[], cb: (c: Record<string, unknown>) => void): void;
+  }).inject;
+  if (typeof maybeInject === 'function') {
+    try {
+      maybeInject.call(ctx, ['sessions'], (c) => {
+        sessionsSvc = c.sessions as SessionsServiceLike | undefined;
+      });
+      maybeInject.call(ctx, ['uiWorkspace'], (c) => {
+        uiWorkspaceSvc = c.uiWorkspace as UiWorkspaceServiceLike | undefined;
+      });
+      maybeInject.call(ctx, ['layout'], (c) => {
+        layoutSvc = c.layout as LayoutServiceLike | undefined;
+      });
+    } catch {
+      // Optional UI services absent in minimal test harnesses.
+    }
+  }
+
+  const makeToolInjection = (sessionId: string) => ({
     craftClient: connection?.rpc ? createCraftClient(connection.rpc, sessionId) : null,
   });
 
@@ -120,9 +181,13 @@ export function apply(ctx: Context): void {
         {
           name: 'tool.call.toolview',
           key: toolName,
-          inject: makeInjection,
+          inject: makeToolInjection,
         },
-        (props) => {
+        (
+          props: ToolCallViewProps & {
+            craftClient?: ReturnType<typeof createCraftClient> | null;
+          },
+        ) => {
           const meta = parseMetaFromProps(props);
           const isError = props.phase === 'result' && Boolean(props.block.isError);
           return React.createElement(ArtifactCard, {
@@ -135,6 +200,101 @@ export function apply(ctx: Context): void {
       ),
     );
   }
+
+  // 1. Global Sidebar + Main Studio Panel (mirrors dsh-guizang-design's entry pattern)
+  slots.inject('sidebar.panellist', () =>
+    slots.register(
+      {
+        name: 'sidebar.panellist',
+        id: 'craft',
+        order: 7,
+        label: () => 'Craft 工作台',
+      },
+      CraftSidebarIcon,
+    ),
+  );
+
+  slots.inject('main', () =>
+    slots.register(
+      {
+        name: 'main',
+        key: 'craft',
+      },
+      () => {
+        const ws =
+          uiWorkspaceSvc ??
+          (ctx as unknown as { get?(k: string): UiWorkspaceServiceLike | undefined }).get?.('uiWorkspace');
+        const lay =
+          layoutSvc ??
+          (ctx as unknown as { get?(k: string): LayoutServiceLike | undefined }).get?.('layout');
+        return React.createElement(CraftStudioPanel, {
+          rpc: connection?.rpc,
+          onStartSession: ws?.startSession
+            ? (prompt: string) => {
+                ws.startSession?.(undefined, {
+                  prompt,
+                  whenDraftExists: 'replace',
+                });
+                lay?.selectPanel?.(null);
+              }
+            : undefined,
+        });
+      },
+    ),
+  );
+
+  // 2. Session Composer Toolbar Entry (quick access inside active conversations)
+  slots.inject('conversation.input.left', () =>
+    slots.register(
+      {
+        name: 'conversation.input.left',
+        id: 'dsh-craft',
+        order: 20,
+        inject: (sessionId: string) => {
+          const sess =
+            sessionsSvc ??
+            (ctx as unknown as { get?(k: string): SessionsServiceLike | undefined }).get?.('sessions');
+          const lay =
+            layoutSvc ??
+            (ctx as unknown as { get?(k: string): LayoutServiceLike | undefined }).get?.('layout');
+          const binding = sess?.binding?.(sessionId);
+          const scope = sess?.scope?.(sessionId);
+          return {
+            sessionId,
+            rpc: connection?.rpc,
+            sendPrompt:
+              sess && binding && scope
+                ? async (text: string) => {
+                    if (sess.binding?.(sessionId) !== binding) {
+                      throw new Error('当前会话状态已失效，请重新打开');
+                    }
+                    const conv = scope.get?.('conversation');
+                    if (!conv?.send) {
+                      throw new Error('当前会话发送接口不可用');
+                    }
+                    await conv.send(text);
+                  }
+                : undefined,
+            onOpenStudioPanel: lay?.selectPanel
+              ? () => lay.selectPanel?.('craft')
+              : undefined,
+          };
+        },
+      },
+      (props: {
+        sessionId: string;
+        rpc?: RpcCaller;
+        sendPrompt?: (text: string) => Promise<void>;
+        onOpenStudioPanel?: () => void;
+      }) =>
+        React.createElement(CraftComposerControl, {
+          sessionId: props.sessionId,
+          rpc: props.rpc,
+          sendPrompt: props.sendPrompt,
+          onOpenStudioPanel: props.onOpenStudioPanel,
+        }),
+    ),
+  );
 }
 
-export { ArtifactCard };
+export { ArtifactCard, CraftComposerControl, CraftStudioPanel };

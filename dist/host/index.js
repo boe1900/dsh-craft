@@ -75,12 +75,20 @@ function buildFeedbackNoticeText(artifact) {
     lines.push('请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。');
     return lines.join('\n');
 }
+function getOptionalService(ctx, serviceName) {
+    const getter = ctx;
+    try {
+        return getter.get?.(serviceName) ?? getter.root?.get?.(serviceName);
+    } catch  {
+        return;
+    }
+}
 async function deliverFeedbackWake(ctx, artifact) {
     const sid = artifact.sessionId;
-    const agentsSvc = ctx.agents;
+    const agentsSvc = getOptionalService(ctx, 'agents');
     let agent = agentsSvc?.get?.(sid);
     if (!agent) {
-        const controller = ctx.sessionController;
+        const controller = getOptionalService(ctx, 'sessionController');
         agent = await controller?.resolveAgent?.(sid);
     }
     if (!agent || agent.meta?.origin === 'subagent') return {
@@ -2342,6 +2350,14 @@ const Config = schemastery.object({
     artifactsDir: schemastery.string().default('.dsh-artifacts')
 });
 const CRAFT_SERVICE = 'dshCraftService';
+function host_getOptionalService(ctx, serviceName) {
+    const getter = ctx;
+    try {
+        return getter.get?.(serviceName) ?? getter.root?.get?.(serviceName);
+    } catch  {
+        return;
+    }
+}
 function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
     const stores = new Map();
     const globalListeners = new Set();
@@ -2360,14 +2376,14 @@ function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
     };
     const resolveWorkspaceForSession = async (sessionId, agent)=>{
         const sid = sessionId ?? agent?.id;
-        const liveAgent = agent ?? (sid ? ctx.agents?.get?.(sid) : void 0);
-        const wd = ctx.workingDirectory;
+        const liveAgent = agent ?? (sid ? host_getOptionalService(ctx, 'agents')?.get?.(sid) : void 0);
+        const wd = host_getOptionalService(ctx, 'workingDirectory');
         if (liveAgent && wd?.ensure) try {
             const dir = await wd.ensure(liveAgent);
             if (dir) return dir;
         } catch  {}
         if (sid) {
-            const sessions = ctx.sessions;
+            const sessions = host_getOptionalService(ctx, 'sessions');
             const rec = sessions?.get?.(sid);
             const cwd = rec?.meta?.cwd ?? rec?.cwd;
             if (cwd) return cwd;
@@ -2381,6 +2397,25 @@ function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
             const ws = await resolveWorkspaceForSession(sessionId, agent);
             return getStoreForWorkspace(ws);
         },
+        async listAllArtifacts () {
+            const seenStores = new Set(stores.values());
+            seenStores.add(getStoreForWorkspace(process.cwd()));
+            const sessionsSvc = host_getOptionalService(ctx, 'sessions');
+            const sessionRecords = sessionsSvc?.list?.() ?? (sessionsSvc?.values ? Array.from(sessionsSvc.values()) : []);
+            for (const rec of sessionRecords){
+                const cwd = rec?.meta?.cwd ?? rec?.cwd;
+                if (cwd) seenStores.add(getStoreForWorkspace(cwd));
+            }
+            const deduped = new Map();
+            for (const store of seenStores){
+                const items = await store.listBySession(void 0);
+                for (const item of items){
+                    const prev = deduped.get(item.id);
+                    if (!prev || item.updatedAt > prev.updatedAt) deduped.set(item.id, item);
+                }
+            }
+            return Array.from(deduped.values()).sort((a, b)=>b.updatedAt.localeCompare(a.updatedAt));
+        },
         onArtifactUpdated (listener) {
             globalListeners.add(listener);
             return ()=>globalListeners.delete(listener);
@@ -2390,8 +2425,17 @@ function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
 function makeRpcHandler(ctx, service) {
     return async (endpoint, rawPayload)=>{
         const payload = rawPayload ?? {};
-        const sessionId = 'string' == typeof payload.sessionId ? payload.sessionId : void 0;
+        const sessionId = 'string' == typeof payload.sessionId && payload.sessionId.trim() ? payload.sessionId : void 0;
         try {
+            if ('list' === endpoint && (true === payload.all || !sessionId)) {
+                const artifacts = await service.listAllArtifacts();
+                return {
+                    status: 'ok',
+                    data: {
+                        artifacts
+                    }
+                };
+            }
             const store = await service.resolveStoreForSession(sessionId);
             switch(endpoint){
                 case 'list':
@@ -2508,7 +2552,7 @@ function registerHttpFallback(webCtx, rpcHandler) {
                     res.end();
                     return;
                 }
-                const connection = webCtx.connection;
+                const connection = host_getOptionalService(webCtx, 'connection');
                 const rejection = connection?.requestRejection?.(req);
                 if (void 0 !== rejection) {
                     res.writeHead(rejection);
@@ -2561,7 +2605,7 @@ function apply(ctx, config = {}) {
     ], (webCtx)=>{
         registerHttpFallback(webCtx, rpcHandler);
         try {
-            const conn = webCtx.connection;
+            const conn = host_getOptionalService(ctx, 'connection');
             conn?.rpc?.handle?.(CRAFT_RPC_CHANNEL, async (endpoint, payload)=>({
                     ok: true,
                     value: await rpcHandler(endpoint, payload)

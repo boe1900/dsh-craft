@@ -21,7 +21,20 @@ export interface CraftHostService {
   readonly artifactsDir: string;
   getStoreForWorkspace(workspaceRoot: string): ArtifactStore;
   resolveStoreForSession(sessionId?: string, agent?: { id?: string }): Promise<ArtifactStore>;
+  listAllArtifacts(): Promise<Artifact[]>;
   onArtifactUpdated(listener: (artifact: Artifact) => void): () => void;
+}
+
+function getOptionalService<T>(ctx: Context, serviceName: string): T | undefined {
+  const getter = ctx as unknown as {
+    get?(key: string): T | undefined;
+    root?: { get?(key: string): T | undefined };
+  };
+  try {
+    return getter.get?.(serviceName) ?? getter.root?.get?.(serviceName);
+  } catch {
+    return undefined;
+  }
 }
 
 export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'): CraftHostService {
@@ -53,12 +66,13 @@ export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'
     const liveAgent =
       agent ??
       (sid
-        ? (ctx as unknown as { agents?: { get?(id: SessionId): { id?: string } | undefined } })
-            .agents?.get?.(sid)
+        ? getOptionalService<{ get?(id: SessionId): { id?: string } | undefined }>(ctx, 'agents')
+            ?.get?.(sid)
         : undefined);
-    const wd = (ctx as unknown as {
-      workingDirectory?: { ensure?(agent: unknown): Promise<string> };
-    }).workingDirectory;
+    const wd = getOptionalService<{ ensure?(agent: unknown): Promise<string> }>(
+      ctx,
+      'workingDirectory',
+    );
     if (liveAgent && wd?.ensure) {
       try {
         const dir = await wd.ensure(liveAgent);
@@ -68,9 +82,9 @@ export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'
       }
     }
     if (sid) {
-      const sessions = (ctx as unknown as {
-        sessions?: { get?(id: SessionId): { meta?: { cwd?: string }; cwd?: string } | undefined };
-      }).sessions;
+      const sessions = getOptionalService<{
+        get?(id: SessionId): { meta?: { cwd?: string }; cwd?: string } | undefined;
+      }>(ctx, 'sessions');
       const rec = sessions?.get?.(sid);
       const cwd = rec?.meta?.cwd ?? rec?.cwd;
       if (cwd) return cwd;
@@ -85,6 +99,30 @@ export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'
       const ws = await resolveWorkspaceForSession(sessionId, agent);
       return getStoreForWorkspace(ws);
     },
+    async listAllArtifacts() {
+      const seenStores = new Set<ArtifactStore>(stores.values());
+      seenStores.add(getStoreForWorkspace(process.cwd()));
+      const sessionsSvc = getOptionalService<{
+        list?(): Array<{ id?: string; meta?: { cwd?: string }; cwd?: string }>;
+        values?(): Iterable<{ id?: string; meta?: { cwd?: string }; cwd?: string }>;
+      }>(ctx, 'sessions');
+      const sessionRecords = sessionsSvc?.list?.() ?? (sessionsSvc?.values ? Array.from(sessionsSvc.values()) : []);
+      for (const rec of sessionRecords) {
+        const cwd = rec?.meta?.cwd ?? rec?.cwd;
+        if (cwd) seenStores.add(getStoreForWorkspace(cwd));
+      }
+      const deduped = new Map<string, Artifact>();
+      for (const store of seenStores) {
+        const items = await store.listBySession(undefined);
+        for (const item of items) {
+          const prev = deduped.get(item.id);
+          if (!prev || item.updatedAt > prev.updatedAt) {
+            deduped.set(item.id, item);
+          }
+        }
+      }
+      return Array.from(deduped.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    },
     onArtifactUpdated(listener) {
       globalListeners.add(listener);
       return () => globalListeners.delete(listener);
@@ -98,9 +136,15 @@ function makeRpcHandler(ctx: Context, service: CraftHostService) {
     rawPayload: unknown,
   ): Promise<CraftRpcResult<unknown>> => {
     const payload = (rawPayload ?? {}) as Record<string, unknown>;
-    const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : undefined;
+    const sessionId = typeof payload.sessionId === 'string' && payload.sessionId.trim()
+      ? payload.sessionId
+      : undefined;
 
     try {
+      if (endpoint === 'list' && (payload.all === true || !sessionId)) {
+        const artifacts = await service.listAllArtifacts();
+        return { status: 'ok', data: { artifacts } };
+      }
       const store = await service.resolveStoreForSession(sessionId);
 
       switch (endpoint) {
@@ -185,9 +229,9 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
           res.end();
           return;
         }
-        const connection = (webCtx as unknown as {
-          connection?: { requestRejection?(r: unknown): number | undefined };
-        }).connection;
+        const connection = getOptionalService<{
+          requestRejection?(r: unknown): number | undefined;
+        }>(webCtx, 'connection');
         const rejection = connection?.requestRejection?.(req);
         if (rejection !== undefined) {
           res.writeHead(rejection);
@@ -250,17 +294,15 @@ export function apply(
   ctx.inject(['webServer'], (webCtx) => {
     registerHttpFallback(webCtx, rpcHandler);
     try {
-      const conn = (webCtx as unknown as {
-        connection?: {
-          rpc?: {
-            handle?(
-              channel: string,
-              handler: (endpoint: string, payload: unknown) => Promise<unknown>,
-              opts?: { authority?: string },
-            ): void;
-          };
+      const conn = getOptionalService<{
+        rpc?: {
+          handle?(
+            channel: string,
+            handler: (endpoint: string, payload: unknown) => Promise<unknown>,
+            opts?: { authority?: string },
+          ): void;
         };
-      }).connection;
+      }>(ctx, 'connection');
       conn?.rpc?.handle?.(
         CRAFT_RPC_CHANNEL,
         async (endpoint, payload) => ({ ok: true, value: await rpcHandler(endpoint, payload) }),

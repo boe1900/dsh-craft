@@ -19,7 +19,7 @@ export interface RpcCaller {
 export interface CraftClientApi {
   readonly sessionId: string;
   getArtifact(artifactId: string): Promise<Artifact>;
-  listArtifacts(): Promise<Artifact[]>;
+  listArtifacts(opts?: { all?: boolean }): Promise<Artifact[]>;
   applyEdit(req: Omit<UserEditOperation, 'sessionId'>): Promise<Artifact>;
   addComment(input: {
     artifactId: string;
@@ -74,8 +74,8 @@ export function createCraftClient(rpc: RpcCaller, sessionId: string): CraftClien
       const res = await invoke<{ artifact: Artifact }>('get', { artifactId });
       return res.artifact;
     },
-    async listArtifacts() {
-      const res = await invoke<{ artifacts: Artifact[] }>('list', {});
+    async listArtifacts(opts) {
+      const res = await invoke<{ artifacts: Artifact[] }>('list', opts?.all ? { all: true } : {});
       return res.artifacts;
     },
     async applyEdit(req) {

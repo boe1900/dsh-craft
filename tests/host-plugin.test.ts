@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@rstest/core';
+import * as clientPlugin from '../src/client/index.js';
 import * as hostPlugin from '../src/host/index.js';
 import * as presetPlugin from '../src/host/preset.js';
 
@@ -126,7 +127,49 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(submitRes.value.data.wake).toEqual({ delivered: true, mode: 'followup' });
     expect(followups).toHaveLength(1);
 
+    const listAllRes = (await rpcHandler!('list', { all: true })) as {
+      ok: boolean;
+      value: { status: string; data?: { artifacts: Array<{ id: string }> }; error?: unknown };
+    };
+    expect(listAllRes.ok).toBe(true);
+    expect(listAllRes.value.error).toBeUndefined();
+    expect(listAllRes.value.status).toBe('ok');
+    expect(listAllRes.value.data!.artifacts.map((a) => a.id)).toContain('deck-test');
+
     await presetFork.dispose();
     await hostFork.dispose();
+  });
+
+  it('mounts client plugin and registers sidebar.panellist, main, conversation.input.left, and toolview slots', async () => {
+    const registrations: Array<{ name: string; key?: string; id?: string }> = [];
+    const ctx = new Context();
+    const anyCtx = ctx as unknown as {
+      provide(key: string, value: unknown): void;
+      plugin(p: unknown, cfg?: unknown): Promise<unknown> & { dispose(): Promise<void> };
+    };
+
+    anyCtx.provide('connection', { rpc: undefined });
+    anyCtx.provide('slots', {
+      inject(slotName: string, factory: () => () => void) {
+        void slotName;
+        factory();
+      },
+      register(spec: { name: string; key?: string; id?: string }) {
+        registrations.push({ name: spec.name, key: spec.key, id: spec.id });
+        return () => {};
+      },
+    });
+
+    const fork = anyCtx.plugin(clientPlugin);
+    await fork;
+
+    expect(registrations.some((r) => r.name === 'sidebar.panellist' && r.id === 'craft')).toBe(true);
+    expect(registrations.some((r) => r.name === 'main' && r.key === 'craft')).toBe(true);
+    expect(
+      registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
+    ).toBe(true);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
+
+    await fork.dispose();
   });
 });

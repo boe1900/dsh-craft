@@ -10,7 +10,7 @@ const __rslib_import_meta_url__ = /*#__PURE__*/ (function () {
       new URL('main.js', document.baseURI).href;
 })();
 var __rspack_modules = ({
-"S"(module, __unused_rspack_exports, __rspack_context) {
+"SV"(module, __unused_rspack_exports, __rspack_context) {
 /*!
 
 JSZip v3.10.2 - A JavaScript class for generating and reading zip files
@@ -141,6 +141,8 @@ __rspack_context.N(__rspack_exports);
 // EXPORTS
 __rspack_context.d(__rspack_exports, {
   ArtifactCard: () => (/* reexport */ ArtifactCard),
+  CraftComposerControl: () => (/* reexport */ CraftComposerControl),
+  CraftStudioPanel: () => (/* reexport */ CraftStudioPanel),
   apply: () => (/* binding */ client_apply),
   inject: () => (/* binding */ client_inject),
   name: () => (/* binding */ client_name)
@@ -5666,8 +5668,10 @@ function createCraftClient(rpc, sessionId) {
             });
             return res.artifact;
         },
-        async listArtifacts () {
-            const res = await invoke('list', {});
+        async listArtifacts (opts) {
+            const res = await invoke('list', opts?.all ? {
+                all: true
+            } : {});
             return res.artifacts;
         },
         async applyEdit (req) {
@@ -31167,7 +31171,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment,
 }
 
 // EXTERNAL MODULE: ./node_modules/jszip/dist/jszip.min.js
-var jszip_min = __rspack_context.r("S");
+var jszip_min = __rspack_context.r("SV");
 var jszip_min_default = /*#__PURE__*/__rspack_context.n(jszip_min);
 ;// CONCATENATED MODULE: ./node_modules/pptxgenjs/dist/pptxgen.es.js
 /* PptxGenJS 4.0.1 @ 2025-06-25T23:35:35.098Z */
@@ -40770,6 +40774,738 @@ const ArtifactCard = ({ client, meta, phase, isError })=>{
     });
 };
 
+;// CONCATENATED MODULE: ./src/client/components/CraftStudioPanel.tsx
+
+
+
+
+
+const CRAFT_RECIPES = [
+    {
+        id: 'slides',
+        badge: 'SLIDES',
+        title: 'Slides 演示文稿',
+        subtitle: '8~12 页结构化演示稿 · 双屏演说者视图 · 一键导出 PPTX / PDF',
+        highlights: [
+            '演说者提词器 & 倒计时',
+            '激光笔 & 画笔批注',
+            '可编辑 PPTX + PDF 导出'
+        ],
+        defaultTopic: 'DeepSeek Harness 插件架构与实战',
+        template: '请围绕「{{TOPIC}}」设计一份 8 页 Slides 演示文稿：使用深色现代科技风格，每页结构简洁清晰、信息密度适中并附带演说者备注（notes），使用 Craft Slides 工具展示。'
+    },
+    {
+        id: 'artboard',
+        badge: 'ARTBOARD',
+        title: 'Artboard 方案对比看板',
+        subtitle: '多套 HTML/UI 视觉变体同屏并排比较 · Pin 定点批注迭代',
+        highlights: [
+            '2~3 套方案同屏对比',
+            '屏幕右上角精准打点批注',
+            '一键采纳并通知 Agent 精修'
+        ],
+        defaultTopic: 'AI 智能体工作台首页仪表盘',
+        template: '请为「{{TOPIC}}」设计 3 套不同视觉方向的 HTML 界面原型方案（极简瑞士网格风、深色专业控制台风、温暖编辑杂志风），并使用 Craft Artboard 工具同屏并排展示供我挑选与批注。'
+    },
+    {
+        id: 'html',
+        badge: 'HTML BENCH',
+        title: 'HTML Bench 交互调参台',
+        subtitle: '独立运行态交互原型 · Live CSS/状态滑块微调 · Console 自动回传',
+        highlights: [
+            '实时滑块 & 配色调参',
+            '内置运行时错误监控',
+            '改动差异自动同步给模型'
+        ],
+        defaultTopic: '实时收益预测交互计算器',
+        template: '请构建一个「{{TOPIC}}」的独立交互式 HTML 原型，在 `<style>` 或配置中声明核心色彩、圆角、间距等可调参数（@tweak），并通过 Craft HTML Bench 工具展示以便我实时拖动调参。'
+    },
+    {
+        id: 'document',
+        badge: 'DOCUMENT',
+        title: 'Document 结构化长文档',
+        subtitle: 'PRD / 技术设计书 / 调研报告 · 逐段批注 · 清晰排版与 PDF 导出',
+        highlights: [
+            '按段落/标题精确定位批注',
+            '所见即所得长文阅读器',
+            '支持单页印刷级 PDF 导出'
+        ],
+        defaultTopic: 'Craft 交互式工作区系统设计方案',
+        template: '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档，包含背景目标、核心架构、关键流程与风险评估四个章节，使用 Craft Document 工具展示以便我逐节审核与批注。'
+    },
+    {
+        id: 'verify',
+        badge: 'VERIFY',
+        title: 'Verify 验收与 QA 看板',
+        subtitle: '逐条核对交付声明、检查命令/测试证据与已知 Gap 缺口',
+        highlights: [
+            '声明 × 证据矩阵核验',
+            '自动标出未验证的 Gap',
+            '一键退回修复或确认通过'
+        ],
+        defaultTopic: '当前仓库核心功能与构建质量检查',
+        template: '请对「{{TOPIC}}」进行系统性检查，整理已完成特性、运行验证命令并收集真实输出证据与潜在 Gap，通过 Craft Verify 工具输出一份可逐条核验的 QA 验收报告。'
+    }
+];
+function buildRecipePrompt(recipe, customTopic) {
+    const topic = customTopic.trim() || recipe.defaultTopic;
+    return recipe.template.replace('{{TOPIC}}', topic);
+}
+const CraftStudioPanel_KIND_LABELS = {
+    slides: 'Slides',
+    artboard: 'Artboard',
+    html: 'HTML Bench',
+    document: 'Document',
+    verify: 'Verify'
+};
+function getItemCount(artifact) {
+    const p = artifact.payload;
+    switch(p.kind){
+        case 'slides':
+            return p.slides.length;
+        case 'artboard':
+            return p.variants.length;
+        case 'document':
+            return p.blocks.length;
+        case 'verify':
+            return p.claims.length;
+        case 'html':
+            return 1;
+    }
+}
+function getOpenComments(artifact) {
+    return artifact.comments.filter((c)=>c.status === 'open').length;
+}
+function formatTime(iso) {
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return iso;
+    return new Date(ms).toLocaleString();
+}
+function copyText(text) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        return navigator.clipboard.writeText(text).then(()=>true, ()=>false);
+    }
+    return Promise.resolve(false);
+}
+const ArtifactInspectorOverlay = ({ rpc, fallbackClient, activeArtifact, presenterArtifact, onCloseWorkspace, onClosePresenter })=>{
+    const boundClient = (0,external_react_namespaceObject.useMemo)(()=>{
+        if (!activeArtifact) return fallbackClient;
+        if (rpc) return createCraftClient(rpc, activeArtifact.sessionId);
+        return fallbackClient;
+    }, [
+        rpc,
+        fallbackClient,
+        activeArtifact
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+        children: [
+            activeArtifact && boundClient && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(WorkspaceModal, {
+                client: boundClient,
+                artifactId: activeArtifact.id,
+                onClose: onCloseWorkspace
+            }),
+            presenterArtifact && presenterArtifact.payload.kind === 'slides' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PresenterView, {
+                artifactId: presenterArtifact.id,
+                title: presenterArtifact.title,
+                payload: presenterArtifact.payload,
+                role: "presenter",
+                onClose: onClosePresenter
+            })
+        ]
+    });
+};
+const ArtifactGalleryList = ({ artifacts, loading, error, emptyText, onOpenWorkspace, onOpenPresenter })=>{
+    if (loading && artifacts.length === 0) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-studio-empty",
+            children: "正在加载 Artifacts 作品列表…"
+        });
+    }
+    if (error) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            className: "adk-studio-empty adk-studio-error",
+            children: [
+                "加载失败：",
+                error
+            ]
+        });
+    }
+    if (artifacts.length === 0) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-studio-empty",
+            children: emptyText
+        });
+    }
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+        className: "adk-studio-artifacts",
+        children: artifacts.map((art)=>{
+            const openComments = getOpenComments(art);
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-studio-art-card",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-studio-art-top",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-pill",
+                                children: CraftStudioPanel_KIND_LABELS[art.payload.kind] ?? art.payload.kind
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                className: "adk-studio-meta",
+                                children: [
+                                    "rev ",
+                                    art.rev
+                                ]
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-studio-art-title",
+                        title: art.title,
+                        children: art.title
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-studio-meta",
+                        children: [
+                            getItemCount(art),
+                            " 项内容 \xb7 ",
+                            openComments,
+                            " 条待处理批注"
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-studio-meta",
+                        title: art.updatedAt,
+                        children: [
+                            "更新于 ",
+                            formatTime(art.updatedAt)
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-studio-art-actions",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-primary",
+                                onClick: ()=>onOpenWorkspace(art),
+                                children: "打开工作区"
+                            }),
+                            art.payload.kind === 'slides' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn",
+                                onClick: ()=>onOpenPresenter(art),
+                                children: "直接放映"
+                            })
+                        ]
+                    })
+                ]
+            }, `${art.sessionId}:${art.id}`);
+        })
+    });
+};
+const CraftStudioPanel = ({ rpc, onStartSession })=>{
+    const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
+    const [kindFilter, setKindFilter] = (0,external_react_namespaceObject.useState)('all');
+    const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
+    const [loading, setLoading] = (0,external_react_namespaceObject.useState)(false);
+    const [error, setError] = (0,external_react_namespaceObject.useState)(null);
+    const [toast, setToast] = (0,external_react_namespaceObject.useState)(null);
+    const [openWorkspaceArt, setOpenWorkspaceArt] = (0,external_react_namespaceObject.useState)(null);
+    const [openPresenterArt, setOpenPresenterArt] = (0,external_react_namespaceObject.useState)(null);
+    const studioClient = (0,external_react_namespaceObject.useMemo)(()=>rpc ? createCraftClient(rpc, '') : null, [
+        rpc
+    ]);
+    const loadArtifacts = (0,external_react_namespaceObject.useCallback)(async ()=>{
+        if (!studioClient) return;
+        setLoading(true);
+        setError(null);
+        try {
+            const list = await studioClient.listArtifacts({
+                all: true
+            });
+            setArtifacts(list);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally{
+            setLoading(false);
+        }
+    }, [
+        studioClient
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        void loadArtifacts();
+    }, [
+        loadArtifacts
+    ]);
+    const showToast = (0,external_react_namespaceObject.useCallback)((msg)=>{
+        setToast(msg);
+        setTimeout(()=>setToast((curr)=>curr === msg ? null : curr), 2600);
+    }, []);
+    const filteredArtifacts = (0,external_react_namespaceObject.useMemo)(()=>kindFilter === 'all' ? artifacts : artifacts.filter((a)=>a.payload.kind === kindFilter), [
+        artifacts,
+        kindFilter
+    ]);
+    const handleLaunchRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
+        const prompt = buildRecipePrompt(recipe, topic);
+        if (onStartSession) {
+            onStartSession(prompt);
+            showToast(`已创建对话并填入「${recipe.title}」提示词`);
+            return;
+        }
+        const copied = await copyText(prompt);
+        showToast(copied ? '已复制提示词，可粘贴到任意对话发送' : '请复制模板后在对话中使用');
+    }, [
+        onStartSession,
+        showToast,
+        topic
+    ]);
+    const handleCopyRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
+        const prompt = buildRecipePrompt(recipe, topic);
+        const ok = await copyText(prompt);
+        showToast(ok ? `已复制「${recipe.title}」提示词` : '浏览器未授权剪贴板复制');
+    }, [
+        showToast,
+        topic
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-studio",
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-studio-inner",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-studio-header",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        className: "adk-studio-brand",
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                className: "adk-pill",
+                                                children: "CRAFT STUDIO"
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h1", {
+                                                className: "adk-studio-title",
+                                                children: "DSH Craft 交互式创作工作台"
+                                            })
+                                        ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                                        className: "adk-studio-subtitle",
+                                        children: "选择一个创作模式即可带入提示词开新对话，或直接打开历史会话中已生成的交互式 Artifact（Slides / Artboard / HTML Bench / Document / Verify）。"
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-studio-header-actions",
+                                children: [
+                                    toast && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                        className: "adk-studio-toast",
+                                        children: toast
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-btn",
+                                        onClick: ()=>void loadArtifacts(),
+                                        children: "刷新作品库"
+                                    })
+                                ]
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
+                        className: "adk-studio-section",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-studio-section-head",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h2", {
+                                                children: "5 大交互式创作模式"
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                                                children: "先填一个主题（可选），再点击卡片即可在新对话输入框填入完整 Craft 指令。"
+                                            })
+                                        ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                        type: "text",
+                                        className: "adk-studio-topic-input",
+                                        value: topic,
+                                        onChange: (e)=>setTopic(e.target.value),
+                                        placeholder: "输入创作主题（例如：Q3 技术架构复盘、新品落地页设计）"
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-studio-recipes",
+                                children: CRAFT_RECIPES.map((recipe)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        className: "adk-studio-recipe-card",
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                className: "adk-studio-art-top",
+                                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                    className: "adk-pill",
+                                                    children: recipe.badge
+                                                })
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                className: "adk-studio-recipe-title",
+                                                children: recipe.title
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                className: "adk-studio-recipe-sub",
+                                                children: recipe.subtitle
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
+                                                className: "adk-studio-highlights",
+                                                children: recipe.highlights.map((h)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
+                                                        children: h
+                                                    }, h))
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                className: "adk-studio-art-actions",
+                                                children: [
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                        type: "button",
+                                                        className: "adk-btn adk-btn-primary",
+                                                        onClick: ()=>void handleLaunchRecipe(recipe),
+                                                        children: onStartSession ? '开新对话使用' : '复制提示词'
+                                                    }),
+                                                    onStartSession && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                        type: "button",
+                                                        className: "adk-btn",
+                                                        onClick: ()=>void handleCopyRecipe(recipe),
+                                                        children: "复制提示词"
+                                                    })
+                                                ]
+                                            })
+                                        ]
+                                    }, recipe.id))
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
+                        className: "adk-studio-section",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-studio-section-head",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("h2", {
+                                                children: [
+                                                    "已生成的 Artifacts 作品库 (",
+                                                    artifacts.length,
+                                                    ")"
+                                                ]
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                                                children: "保存在当前工作区 `.dsh-artifacts/` 目录下的持久化工件，支持跨会话随时继续编辑或放映。"
+                                            })
+                                        ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        className: "adk-studio-filters",
+                                        children: [
+                                            'all',
+                                            'slides',
+                                            'artboard',
+                                            'html',
+                                            'document',
+                                            'verify'
+                                        ].map((k)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                type: "button",
+                                                className: kindFilter === k ? 'adk-btn adk-btn-primary' : 'adk-btn',
+                                                onClick: ()=>setKindFilter(k),
+                                                children: k === 'all' ? '全部' : CraftStudioPanel_KIND_LABELS[k]
+                                            }, k))
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactGalleryList, {
+                                artifacts: filteredArtifacts,
+                                loading: loading,
+                                error: error,
+                                emptyText: "当前工作区暂无已保存的 Craft Artifact。点击上方任意创作模式，或在对话中让 AI 生成 Slides / 对比看板即可在此查看。",
+                                onOpenWorkspace: (art)=>setOpenWorkspaceArt(art),
+                                onOpenPresenter: (art)=>setOpenPresenterArt(art)
+                            })
+                        ]
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactInspectorOverlay, {
+                rpc: rpc,
+                fallbackClient: studioClient,
+                activeArtifact: openWorkspaceArt,
+                presenterArtifact: openPresenterArt,
+                onCloseWorkspace: ()=>{
+                    setOpenWorkspaceArt(null);
+                    void loadArtifacts();
+                },
+                onClosePresenter: ()=>setOpenPresenterArt(null)
+            })
+        ]
+    });
+};
+const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel })=>{
+    const [open, setOpen] = (0,external_react_namespaceObject.useState)(false);
+    const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
+    const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
+    const [loading, setLoading] = (0,external_react_namespaceObject.useState)(false);
+    const [error, setError] = (0,external_react_namespaceObject.useState)(null);
+    const [sendingId, setSendingId] = (0,external_react_namespaceObject.useState)(null);
+    const [notice, setNotice] = (0,external_react_namespaceObject.useState)(null);
+    const [openWorkspaceArt, setOpenWorkspaceArt] = (0,external_react_namespaceObject.useState)(null);
+    const [openPresenterArt, setOpenPresenterArt] = (0,external_react_namespaceObject.useState)(null);
+    const client = (0,external_react_namespaceObject.useMemo)(()=>rpc ? createCraftClient(rpc, sessionId) : null, [
+        rpc,
+        sessionId
+    ]);
+    const refresh = (0,external_react_namespaceObject.useCallback)(async ()=>{
+        if (!client) return;
+        setLoading(true);
+        setError(null);
+        try {
+            const list = await client.listArtifacts();
+            setArtifacts(list);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally{
+            setLoading(false);
+        }
+    }, [
+        client
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (open) void refresh();
+    }, [
+        open,
+        refresh
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        void refresh();
+    }, [
+        refresh
+    ]);
+    const handleSendRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
+        const prompt = buildRecipePrompt(recipe, topic);
+        if (sendPrompt) {
+            setSendingId(recipe.id);
+            setNotice(null);
+            try {
+                await sendPrompt(prompt);
+                setOpen(false);
+                return;
+            } catch (err) {
+                setNotice(err instanceof Error ? err.message : String(err));
+            } finally{
+                setSendingId(null);
+            }
+        }
+        const ok = await copyText(prompt);
+        setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
+    }, [
+        sendPrompt,
+        topic
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                type: "button",
+                className: "adk-composer-trigger",
+                title: "打开 Craft 工作区与快捷创作入口",
+                onClick: ()=>setOpen(true),
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-composer-spark",
+                        children: "✦"
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        children: "Craft"
+                    }),
+                    artifacts.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-composer-badge",
+                        children: artifacts.length
+                    })
+                ]
+            }),
+            open && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-modal-backdrop",
+                onClick: ()=>setOpen(false),
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    className: "adk-modal adk-launcher-modal",
+                    onClick: (e)=>e.stopPropagation(),
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            className: "adk-modal-header",
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-modal-title",
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-pill",
+                                            children: "CRAFT"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: "当前会话工作台"
+                                        })
+                                    ]
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-actions",
+                                    children: [
+                                        notice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-studio-toast",
+                                            children: notice
+                                        }),
+                                        onOpenStudioPanel && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn",
+                                            onClick: ()=>{
+                                                setOpen(false);
+                                                onOpenStudioPanel();
+                                            },
+                                            children: "打开 Craft 主工作台"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn",
+                                            onClick: ()=>void refresh(),
+                                            children: "刷新"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn",
+                                            onClick: ()=>setOpen(false),
+                                            children: "关闭"
+                                        })
+                                    ]
+                                })
+                            ]
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            className: "adk-scroll-area adk-launcher-body",
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-studio-section",
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            className: "adk-studio-section-head",
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                children: [
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("h3", {
+                                                        children: [
+                                                            "本会话已生成的 Artifacts (",
+                                                            artifacts.length,
+                                                            ")"
+                                                        ]
+                                                    }),
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                                                        children: "无需翻找聊天记录，直接在这里打开全屏工作区或 Slides 放映。"
+                                                    })
+                                                ]
+                                            })
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactGalleryList, {
+                                            artifacts: artifacts,
+                                            loading: loading,
+                                            error: error,
+                                            emptyText: "当前对话还没有 Craft 产物，可以在下方选择一个模式直接发起创作。",
+                                            onOpenWorkspace: (art)=>{
+                                                setOpen(false);
+                                                setOpenWorkspaceArt(art);
+                                            },
+                                            onOpenPresenter: (art)=>{
+                                                setOpen(false);
+                                                setOpenPresenterArt(art);
+                                            }
+                                        })
+                                    ]
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-studio-section",
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            className: "adk-studio-section-head",
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                    children: [
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h3", {
+                                                            children: "在当前对话中快速发起"
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                                                            children: "输入主题后点击，立即发送给 AI 生成可交互产物。"
+                                                        })
+                                                    ]
+                                                }),
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                                    type: "text",
+                                                    className: "adk-studio-topic-input",
+                                                    value: topic,
+                                                    onChange: (e)=>setTopic(e.target.value),
+                                                    placeholder: "输入本轮创作主题（可选）"
+                                                })
+                                            ]
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            className: "adk-studio-recipes adk-studio-recipes-compact",
+                                            children: CRAFT_RECIPES.map((recipe)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                    className: "adk-studio-recipe-card",
+                                                    children: [
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                            className: "adk-studio-art-top",
+                                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                                className: "adk-pill",
+                                                                children: recipe.badge
+                                                            })
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                            className: "adk-studio-recipe-title",
+                                                            children: recipe.title
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                            className: "adk-studio-recipe-sub",
+                                                            children: recipe.subtitle
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                            className: "adk-studio-art-actions",
+                                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                                type: "button",
+                                                                className: "adk-btn adk-btn-primary",
+                                                                disabled: sendingId === recipe.id,
+                                                                onClick: ()=>void handleSendRecipe(recipe),
+                                                                children: sendingId === recipe.id ? '发送中…' : sendPrompt ? '直接发送生成' : '复制提示词'
+                                                            })
+                                                        })
+                                                    ]
+                                                }, recipe.id))
+                                        })
+                                    ]
+                                })
+                            ]
+                        })
+                    ]
+                })
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactInspectorOverlay, {
+                rpc: rpc,
+                fallbackClient: client,
+                activeArtifact: openWorkspaceArt,
+                presenterArtifact: openPresenterArt,
+                onCloseWorkspace: ()=>{
+                    setOpenWorkspaceArt(null);
+                    void refresh();
+                },
+                onClosePresenter: ()=>setOpenPresenterArt(null)
+            })
+        ]
+    });
+};
+
 ;// CONCATENATED MODULE: ./src/client/styles.ts
 const STYLE_TAG_ID = 'dsh-craft-styles';
 const CSS = `
@@ -41116,6 +41852,219 @@ const CSS = `
   size: 1280px 720px;
   margin: 0;
 }
+
+/* Global Studio Panel & Composer Entry */
+.adk-studio {
+  height: 100%;
+  width: 100%;
+  overflow-y: auto;
+  padding: 28px 32px 48px;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.adk-studio-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.adk-studio-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(128,128,128,0.2);
+}
+.adk-studio-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.adk-studio-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+.adk-studio-subtitle {
+  margin: 8px 0 0;
+  font-size: 13px;
+  opacity: 0.78;
+  max-width: 720px;
+  line-height: 1.5;
+}
+.adk-studio-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.adk-studio-toast {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(49, 134, 255, 0.14);
+  color: #3186ff;
+}
+.adk-studio-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.adk-studio-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+.adk-studio-section-head h2,
+.adk-studio-section-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.adk-studio-section-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.72;
+}
+.adk-studio-topic-input {
+  min-width: 280px;
+  flex: 0 1 380px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(128,128,128,0.28);
+  background: rgba(128,128,128,0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.adk-studio-recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.adk-studio-recipes-compact {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.adk-studio-recipe-card,
+.adk-studio-art-card {
+  border: 1px solid rgba(128,128,128,0.22);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: rgba(128,128,128,0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adk-studio-recipe-title,
+.adk-studio-art-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.adk-studio-recipe-sub {
+  font-size: 12px;
+  opacity: 0.78;
+  line-height: 1.45;
+}
+.adk-studio-highlights {
+  margin: 2px 0 4px;
+  padding-left: 16px;
+  font-size: 11px;
+  opacity: 0.72;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.adk-studio-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adk-studio-artifacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+.adk-studio-art-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.adk-studio-meta {
+  font-size: 11px;
+  opacity: 0.68;
+}
+.adk-studio-art-actions {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adk-studio-empty {
+  border: 1px dashed rgba(128,128,128,0.28);
+  border-radius: 12px;
+  padding: 24px 18px;
+  text-align: center;
+  font-size: 13px;
+  opacity: 0.72;
+}
+.adk-studio-error {
+  color: #f87171;
+  opacity: 1;
+}
+.adk-composer-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(128,128,128,0.26);
+  background: rgba(128,128,128,0.08);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.adk-composer-trigger:hover {
+  border-color: rgba(49, 134, 255, 0.55);
+  background: rgba(49, 134, 255, 0.12);
+}
+.adk-composer-spark {
+  color: #3186ff;
+  font-size: 12px;
+}
+.adk-composer-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #3186ff;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+}
+.adk-launcher-modal {
+  width: min(92vw, 980px);
+  height: min(86vh, 760px);
+}
+.adk-launcher-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
 `;
 function ensureCraftStyles() {
     if (typeof document === 'undefined') return;
@@ -41128,6 +42077,7 @@ function ensureCraftStyles() {
 }
 
 ;// CONCATENATED MODULE: ./src/client/index.ts
+
 
 
 
@@ -41186,20 +42136,72 @@ function mountAudienceMirrorIfRequested(rpc) {
     // Ignore standalone audience mount failure.
     });
 }
+function CraftSidebarIcon(props) {
+    const size = props?.size ?? 18;
+    return external_react_default().createElement('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round'
+    }, external_react_default().createElement('rect', {
+        x: 3,
+        y: 4,
+        width: 18,
+        height: 14,
+        rx: 2.5
+    }), external_react_default().createElement('path', {
+        d: 'M8 21h8'
+    }), external_react_default().createElement('path', {
+        d: 'M12 18v3'
+    }), external_react_default().createElement('path', {
+        d: 'M8 9h4'
+    }), external_react_default().createElement('path', {
+        d: 'M8 13h8'
+    }));
+}
 function client_apply(ctx) {
     ensureCraftStyles();
     const connection = ctx.connection;
     mountAudienceMirrorIfRequested(connection?.rpc);
     const slots = ctx.slots;
     if (!slots) return;
-    const makeInjection = (sessionId)=>({
+    let sessionsSvc;
+    let uiWorkspaceSvc;
+    let layoutSvc;
+    const maybeInject = ctx.inject;
+    if (typeof maybeInject === 'function') {
+        try {
+            maybeInject.call(ctx, [
+                'sessions'
+            ], (c)=>{
+                sessionsSvc = c.sessions;
+            });
+            maybeInject.call(ctx, [
+                'uiWorkspace'
+            ], (c)=>{
+                uiWorkspaceSvc = c.uiWorkspace;
+            });
+            maybeInject.call(ctx, [
+                'layout'
+            ], (c)=>{
+                layoutSvc = c.layout;
+            });
+        } catch  {
+        // Optional UI services absent in minimal test harnesses.
+        }
+    }
+    const makeToolInjection = (sessionId)=>({
             craftClient: connection?.rpc ? createCraftClient(connection.rpc, sessionId) : null
         });
     for (const toolName of CRAFT_TOOLS){
         slots.inject('tool.call.toolview', ()=>slots.register({
                 name: 'tool.call.toolview',
                 key: toolName,
-                inject: makeInjection
+                inject: makeToolInjection
             }, (props)=>{
                 const meta = parseMetaFromProps(props);
                 const isError = props.phase === 'result' && Boolean(props.block.isError);
@@ -41211,6 +42213,62 @@ function client_apply(ctx) {
                 });
             }));
     }
+    // 1. Global Sidebar + Main Studio Panel (mirrors dsh-guizang-design's entry pattern)
+    slots.inject('sidebar.panellist', ()=>slots.register({
+            name: 'sidebar.panellist',
+            id: 'craft',
+            order: 7,
+            label: ()=>'Craft 工作台'
+        }, CraftSidebarIcon));
+    slots.inject('main', ()=>slots.register({
+            name: 'main',
+            key: 'craft'
+        }, ()=>{
+            const ws = uiWorkspaceSvc ?? ctx.get?.('uiWorkspace');
+            const lay = layoutSvc ?? ctx.get?.('layout');
+            return external_react_default().createElement(CraftStudioPanel, {
+                rpc: connection?.rpc,
+                onStartSession: ws?.startSession ? (prompt)=>{
+                    ws.startSession?.(undefined, {
+                        prompt,
+                        whenDraftExists: 'replace'
+                    });
+                    lay?.selectPanel?.(null);
+                } : undefined
+            });
+        }));
+    // 2. Session Composer Toolbar Entry (quick access inside active conversations)
+    slots.inject('conversation.input.left', ()=>slots.register({
+            name: 'conversation.input.left',
+            id: 'dsh-craft',
+            order: 20,
+            inject: (sessionId)=>{
+                const sess = sessionsSvc ?? ctx.get?.('sessions');
+                const lay = layoutSvc ?? ctx.get?.('layout');
+                const binding = sess?.binding?.(sessionId);
+                const scope = sess?.scope?.(sessionId);
+                return {
+                    sessionId,
+                    rpc: connection?.rpc,
+                    sendPrompt: sess && binding && scope ? async (text)=>{
+                        if (sess.binding?.(sessionId) !== binding) {
+                            throw new Error('当前会话状态已失效，请重新打开');
+                        }
+                        const conv = scope.get?.('conversation');
+                        if (!conv?.send) {
+                            throw new Error('当前会话发送接口不可用');
+                        }
+                        await conv.send(text);
+                    } : undefined,
+                    onOpenStudioPanel: lay?.selectPanel ? ()=>lay.selectPanel?.('craft') : undefined
+                };
+            }
+        }, (props)=>external_react_default().createElement(CraftComposerControl, {
+                sessionId: props.sessionId,
+                rpc: props.rpc,
+                sendPrompt: props.sendPrompt,
+                onOpenStudioPanel: props.onOpenStudioPanel
+            })));
 }
 
 

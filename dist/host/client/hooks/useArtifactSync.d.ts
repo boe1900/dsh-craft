@@ -12,7 +12,9 @@ export interface RpcCaller {
 export interface CraftClientApi {
     readonly sessionId: string;
     getArtifact(artifactId: string): Promise<Artifact>;
-    listArtifacts(): Promise<Artifact[]>;
+    listArtifacts(opts?: {
+        all?: boolean;
+    }): Promise<Artifact[]>;
     applyEdit(req: Omit<UserEditOperation, 'sessionId'>): Promise<Artifact>;
     addComment(input: {
         artifactId: string;

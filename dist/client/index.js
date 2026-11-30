@@ -145,6 +145,7 @@ __rspack_context.d(__rspack_exports, {
   CraftStudioPanel: () => (/* reexport */ CraftStudioPanel),
   apply: () => (/* binding */ client_apply),
   inject: () => (/* binding */ client_inject),
+  isPlugin: () => (/* binding */ isPlugin),
   name: () => (/* binding */ client_name)
 });
 
@@ -42085,10 +42086,10 @@ function ensureCraftStyles() {
 
 
 
+const isPlugin = true;
 const client_name = 'dsh-craft';
 const client_inject = [
-    'slots',
-    'connection'
+    'slots'
 ];
 function parseMetaFromProps(props) {
     if (props.phase === 'result' && props.block.meta && typeof props.block.meta === 'object') {
@@ -42165,16 +42166,25 @@ function CraftSidebarIcon(props) {
 }
 function client_apply(ctx) {
     ensureCraftStyles();
-    const connection = ctx.connection;
-    mountAudienceMirrorIfRequested(connection?.rpc);
+    let connectionSvc = ctx.get?.('connection');
+    if (connectionSvc?.rpc) {
+        mountAudienceMirrorIfRequested(connectionSvc.rpc);
+    }
     const slots = ctx.slots;
     if (!slots) return;
     let sessionsSvc;
     let uiWorkspaceSvc;
     let layoutSvc;
+    const getRpc = ()=>(connectionSvc ?? ctx.get?.('connection'))?.rpc;
     const maybeInject = ctx.inject;
     if (typeof maybeInject === 'function') {
         try {
+            maybeInject.call(ctx, [
+                'connection'
+            ], (c)=>{
+                connectionSvc = c.connection;
+                mountAudienceMirrorIfRequested(connectionSvc?.rpc);
+            });
             maybeInject.call(ctx, [
                 'sessions'
             ], (c)=>{
@@ -42194,9 +42204,12 @@ function client_apply(ctx) {
         // Optional UI services absent in minimal test harnesses.
         }
     }
-    const makeToolInjection = (sessionId)=>({
-            craftClient: connection?.rpc ? createCraftClient(connection.rpc, sessionId) : null
-        });
+    const makeToolInjection = (sessionId)=>{
+        const rpc = getRpc();
+        return {
+            craftClient: rpc ? createCraftClient(rpc, sessionId) : null
+        };
+    };
     for (const toolName of CRAFT_TOOLS){
         slots.inject('tool.call.toolview', ()=>slots.register({
                 name: 'tool.call.toolview',
@@ -42227,7 +42240,7 @@ function client_apply(ctx) {
             const ws = uiWorkspaceSvc ?? ctx.get?.('uiWorkspace');
             const lay = layoutSvc ?? ctx.get?.('layout');
             return external_react_default().createElement(CraftStudioPanel, {
-                rpc: connection?.rpc,
+                rpc: getRpc(),
                 onStartSession: ws?.startSession ? (prompt)=>{
                     ws.startSession?.(undefined, {
                         prompt,
@@ -42249,7 +42262,7 @@ function client_apply(ctx) {
                 const scope = sess?.scope?.(sessionId);
                 return {
                     sessionId,
-                    rpc: connection?.rpc,
+                    rpc: getRpc(),
                     sendPrompt: sess && binding && scope ? async (text)=>{
                         if (sess.binding?.(sessionId) !== binding) {
                             throw new Error('当前会话状态已失效，请重新打开');

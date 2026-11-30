@@ -9,8 +9,9 @@ import { PresenterView } from './components/PresenterView.js';
 import { createCraftClient, type RpcCaller } from './hooks/useArtifactSync.js';
 import { ensureCraftStyles } from './styles.js';
 
+export const isPlugin = true;
 export const name = 'dsh-craft';
-export const inject = ['slots', 'connection'];
+export const inject = ['slots'];
 
 function parseMetaFromProps(props: ToolCallViewProps): ArtifactSummaryMeta {
   if (props.phase === 'result' && props.block.meta && typeof props.block.meta === 'object') {
@@ -140,10 +141,12 @@ function CraftSidebarIcon(props: { size?: number }): React.ReactElement {
 export function apply(ctx: Context): void {
   ensureCraftStyles();
 
-  const connection = (ctx as unknown as {
-    connection?: { rpc?: RpcCaller };
-  }).connection;
-  mountAudienceMirrorIfRequested(connection?.rpc);
+  let connectionSvc = (ctx as unknown as {
+    get?(k: string): { rpc?: RpcCaller } | undefined;
+  }).get?.('connection');
+  if (connectionSvc?.rpc) {
+    mountAudienceMirrorIfRequested(connectionSvc.rpc);
+  }
 
   const slots = (ctx as unknown as { slots?: SlotRegistry }).slots;
   if (!slots) return;
@@ -152,11 +155,20 @@ export function apply(ctx: Context): void {
   let uiWorkspaceSvc: UiWorkspaceServiceLike | undefined;
   let layoutSvc: LayoutServiceLike | undefined;
 
+  const getRpc = (): RpcCaller | undefined =>
+    (connectionSvc ??
+      (ctx as unknown as { get?(k: string): { rpc?: RpcCaller } | undefined }).get?.('connection'))
+      ?.rpc;
+
   const maybeInject = (ctx as unknown as {
     inject?(deps: string[], cb: (c: Record<string, unknown>) => void): void;
   }).inject;
   if (typeof maybeInject === 'function') {
     try {
+      maybeInject.call(ctx, ['connection'], (c) => {
+        connectionSvc = c.connection as { rpc?: RpcCaller } | undefined;
+        mountAudienceMirrorIfRequested(connectionSvc?.rpc);
+      });
       maybeInject.call(ctx, ['sessions'], (c) => {
         sessionsSvc = c.sessions as SessionsServiceLike | undefined;
       });
@@ -171,9 +183,12 @@ export function apply(ctx: Context): void {
     }
   }
 
-  const makeToolInjection = (sessionId: string) => ({
-    craftClient: connection?.rpc ? createCraftClient(connection.rpc, sessionId) : null,
-  });
+  const makeToolInjection = (sessionId: string) => {
+    const rpc = getRpc();
+    return {
+      craftClient: rpc ? createCraftClient(rpc, sessionId) : null,
+    };
+  };
 
   for (const toolName of CRAFT_TOOLS) {
     slots.inject('tool.call.toolview', () =>
@@ -228,7 +243,7 @@ export function apply(ctx: Context): void {
           layoutSvc ??
           (ctx as unknown as { get?(k: string): LayoutServiceLike | undefined }).get?.('layout');
         return React.createElement(CraftStudioPanel, {
-          rpc: connection?.rpc,
+          rpc: getRpc(),
           onStartSession: ws?.startSession
             ? (prompt: string) => {
                 ws.startSession?.(undefined, {
@@ -261,7 +276,7 @@ export function apply(ctx: Context): void {
           const scope = sess?.scope?.(sessionId);
           return {
             sessionId,
-            rpc: connection?.rpc,
+            rpc: getRpc(),
             sendPrompt:
               sess && binding && scope
                 ? async (text: string) => {

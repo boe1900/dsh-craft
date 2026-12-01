@@ -1,4 +1,5 @@
 import React from 'react';
+import { sanitizeSvgMarkup } from '../../shared/doc-xml.js';
 
 export interface ExcalidrawElementLike {
   id: string;
@@ -301,7 +302,7 @@ export const ExcalidrawSvgLayers: React.FC<{
       if (el.type === 'svg' && el.svg) {
         return wrapHandlers(
           <foreignObject x={el.x} y={el.y} width={w} height={h}>
-            <div dangerouslySetInnerHTML={{ __html: el.svg }} />
+            <div dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(el.svg) }} />
           </foreignObject>,
         );
       }

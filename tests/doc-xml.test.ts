@@ -6,6 +6,9 @@ import { ArtifactStore } from '../src/host/store.js';
 import {
   extractMarkdownFromBlocks,
   parseDocXml,
+  sanitizeSafeHref,
+  sanitizeSafeImageSrc,
+  sanitizeSvgMarkup,
   serializeDocToXml,
   updateAskInXml,
 } from '../src/shared/doc-xml.js';
@@ -225,5 +228,69 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
       },
     });
     expect(afterEdit.pendingHumanChanges.some((c) => c.targetType === 'whiteboard_scene')).toBe(true);
+  });
+
+  it('preserves untouched XML losslessly on block edit, uses compact diff ledger, tolerates dirty < / &, and enforces URI/SVG sanitization', async () => {
+    // 1. Dirty unescaped '<' & '&' tolerance
+    const dirtyXml = `<doc>
+      <p id="p1">条件为 x < 10 && y > 0 时触发</p>
+      <math id="m1" display="block">a < b</math>
+      <details id="d1" summary="配置" open="false" data-custom="keep-me"><codeblock lang="ts">const n = 1;</codeblock></details>
+    </doc>`;
+    const { blocks: dirtyBlocks, warnings } = parseDocXml(dirtyXml);
+    expect(warnings).toEqual([]);
+    expect(dirtyBlocks).toHaveLength(3);
+    expect(dirtyBlocks[0]!.markdown).toContain('x < 10 && y > 0');
+    expect(dirtyBlocks[1]!.markdown).toBe('a < b');
+
+    // 2. Lossless round-trip on single-block edit & compact ledger on doc_xml_replace
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-lossless-'));
+    dirs.push(tmp);
+    const store = new ArtifactStore(tmp);
+    const { artifact } = await store.create({
+      id: 'lossless-doc',
+      sessionId: 's1',
+      title: 'Lossless Test',
+      payload: { kind: 'document', xml: dirtyXml, blocks: [] },
+    });
+
+    const edited = await store.applyUserEdit({
+      sessionId: 's1',
+      artifactId: 'lossless-doc',
+      expectedRev: artifact.rev,
+      mutation: { kind: 'doc_block_edit', blockId: 'p1', markdown: '已修改的第一段' },
+    });
+    if (edited.payload.kind !== 'document') throw new Error('unexpected');
+    // Untouched <details> preserves custom attributes verbatim!
+    expect(edited.payload.xml).toContain('data-custom="keep-me"');
+    expect(edited.payload.xml).toContain('open="false"');
+
+    const replaced = await store.applyUserEdit({
+      sessionId: 's1',
+      artifactId: 'lossless-doc',
+      expectedRev: edited.rev,
+      mutation: {
+        kind: 'doc_xml_replace',
+        xml: `<doc><p id="p1">新版首段</p><p id="p2">新增段</p></doc>`,
+      },
+    });
+    const lastChange = replaced.pendingHumanChanges[replaced.pendingHumanChanges.length - 1]!;
+    expect(lastChange.field).toBe('xml_summary');
+    expect(JSON.stringify(lastChange.currentValue)).toContain('changedIds');
+
+    // 3. XSS / Protocol allowlists
+    expect(sanitizeSafeHref('javascript:alert(1)')).toBe('#');
+    expect(sanitizeSafeHref('data:text/html,<script>alert(1)</script>')).toBe('#');
+    expect(sanitizeSafeHref('https://artideck.dev')).toBe('https://artideck.dev');
+
+    expect(sanitizeSafeImageSrc('javascript:alert(1)')).toBeNull();
+    expect(sanitizeSafeImageSrc('data:image/svg+xml;base64,PHN2Zz4=')).toBeNull();
+    expect(sanitizeSafeImageSrc('data:image/png;base64,iVBORw0KGgo=')).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(sanitizeSafeImageSrc('https://cdn.example.com/a.png')).toBe('https://cdn.example.com/a.png');
+
+    const cleanedSvg = sanitizeSvgMarkup('<svg onload="alert(1)"><script>alert(1)</script><rect width="10" height="10"/></svg>');
+    expect(cleanedSvg).not.toContain('<script');
+    expect(cleanedSvg).not.toContain('onload=');
+    expect(cleanedSvg).toContain('<rect');
   });
 });

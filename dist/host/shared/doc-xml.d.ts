@@ -6,12 +6,15 @@ export interface XmlNode {
     rawInner: string;
     rawOuter: string;
 }
+export declare function sanitizeSafeHref(raw: string | undefined): string;
+export declare function sanitizeSafeImageSrc(raw: string | undefined): string | null;
+export declare function sanitizeSvgMarkup(rawSvg: string): string;
 export declare function decodeXmlEntities(input: string): string;
 export declare function escapeXmlAttr(value: string): string;
 export declare function escapeXmlText(value: string): string;
 /**
- * Pure TypeScript LiteXML tokenizer supporting nested tags, self-closing tags,
- * attributes, and `<![CDATA[...]]>` sections without relying on browser DOMParser.
+ * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
+ * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
  */
 export declare function parseXmlFragment(xml: string): Array<XmlNode | string>;
 export declare function extractPlainText(nodes: Array<XmlNode | string>): string;
@@ -20,6 +23,11 @@ export declare function parseDocXml(xml: string): {
     blocks: DocBlock[];
     warnings: string[];
 };
+/**
+ * Lossless serialization: whenever a block still carries `rawOuterXml`
+ * (untouched since parse/creation), emit its exact original outer XML verbatim
+ * instead of lossily regenerating tags/attributes/comments.
+ */
 export declare function serializeDocToXml(blocks: DocBlock[]): string;
 export declare function updateAskInXml(xml: string, askId: string, chosenValue: string): string;
 export declare function extractMarkdownFromBlocks(blocks: DocBlock[]): string;

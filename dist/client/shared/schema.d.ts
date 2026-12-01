@@ -2224,7 +2224,9 @@ export declare const DocBlockSchema: z.ZodObject<{
     level: z.ZodOptional<z.ZodNumber>;
     markdown: z.ZodDefault<z.ZodString>;
     rawXml: z.ZodOptional<z.ZodString>;
+    rawOuterXml: z.ZodOptional<z.ZodString>;
     summary: z.ZodOptional<z.ZodString>;
+    detailsOpen: z.ZodOptional<z.ZodBoolean>;
     alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
     codeLang: z.ZodOptional<z.ZodString>;
     ordered: z.ZodOptional<z.ZodBoolean>;
@@ -2274,6 +2276,7 @@ export declare const DocBlockSchema: z.ZodObject<{
         ref: string;
     }>, "many">>;
     imageSrc: z.ZodOptional<z.ZodString>;
+    imageAlt: z.ZodOptional<z.ZodString>;
     imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
     imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
     imageCaption: z.ZodOptional<z.ZodString>;
@@ -2364,6 +2367,8 @@ export declare const DocBlockSchema: z.ZodObject<{
     summary?: string | undefined;
     level?: number | undefined;
     rawXml?: string | undefined;
+    rawOuterXml?: string | undefined;
+    detailsOpen?: boolean | undefined;
     alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
     ordered?: boolean | undefined;
     listStart?: number | undefined;
@@ -2381,6 +2386,7 @@ export declare const DocBlockSchema: z.ZodObject<{
         ref: string;
     }[] | undefined;
     imageSrc?: string | undefined;
+    imageAlt?: string | undefined;
     imageWidth?: string | number | undefined;
     imageHeight?: string | number | undefined;
     imageCaption?: string | undefined;
@@ -2422,6 +2428,8 @@ export declare const DocBlockSchema: z.ZodObject<{
     level?: number | undefined;
     markdown?: string | undefined;
     rawXml?: string | undefined;
+    rawOuterXml?: string | undefined;
+    detailsOpen?: boolean | undefined;
     alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
     ordered?: boolean | undefined;
     listStart?: number | undefined;
@@ -2439,6 +2447,7 @@ export declare const DocBlockSchema: z.ZodObject<{
         ref: string;
     }[] | undefined;
     imageSrc?: string | undefined;
+    imageAlt?: string | undefined;
     imageWidth?: string | number | undefined;
     imageHeight?: string | number | undefined;
     imageCaption?: string | undefined;
@@ -2477,7 +2486,9 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
+        rawOuterXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        detailsOpen: z.ZodOptional<z.ZodBoolean>;
         alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
         codeLang: z.ZodOptional<z.ZodString>;
         ordered: z.ZodOptional<z.ZodBoolean>;
@@ -2527,6 +2538,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             ref: string;
         }>, "many">>;
         imageSrc: z.ZodOptional<z.ZodString>;
+        imageAlt: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageCaption: z.ZodOptional<z.ZodString>;
@@ -2617,6 +2629,8 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -2634,6 +2648,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -2675,6 +2690,8 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -2692,6 +2709,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -2737,6 +2755,8 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -2754,6 +2774,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -2800,6 +2821,8 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -2817,6 +2840,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -3966,7 +3990,9 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
+        rawOuterXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        detailsOpen: z.ZodOptional<z.ZodBoolean>;
         alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
         codeLang: z.ZodOptional<z.ZodString>;
         ordered: z.ZodOptional<z.ZodBoolean>;
@@ -4016,6 +4042,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             ref: string;
         }>, "many">>;
         imageSrc: z.ZodOptional<z.ZodString>;
+        imageAlt: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageCaption: z.ZodOptional<z.ZodString>;
@@ -4106,6 +4133,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -4123,6 +4152,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -4164,6 +4194,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -4181,6 +4213,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -4226,6 +4259,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -4243,6 +4278,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -4289,6 +4325,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -4306,6 +4344,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -5483,7 +5522,9 @@ export declare const ArtifactSchema: z.ZodObject<{
             level: z.ZodOptional<z.ZodNumber>;
             markdown: z.ZodDefault<z.ZodString>;
             rawXml: z.ZodOptional<z.ZodString>;
+            rawOuterXml: z.ZodOptional<z.ZodString>;
             summary: z.ZodOptional<z.ZodString>;
+            detailsOpen: z.ZodOptional<z.ZodBoolean>;
             alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
             codeLang: z.ZodOptional<z.ZodString>;
             ordered: z.ZodOptional<z.ZodBoolean>;
@@ -5533,6 +5574,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 ref: string;
             }>, "many">>;
             imageSrc: z.ZodOptional<z.ZodString>;
+            imageAlt: z.ZodOptional<z.ZodString>;
             imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
             imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
             imageCaption: z.ZodOptional<z.ZodString>;
@@ -5623,6 +5665,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             summary?: string | undefined;
             level?: number | undefined;
             rawXml?: string | undefined;
+            rawOuterXml?: string | undefined;
+            detailsOpen?: boolean | undefined;
             alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
             ordered?: boolean | undefined;
             listStart?: number | undefined;
@@ -5640,6 +5684,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 ref: string;
             }[] | undefined;
             imageSrc?: string | undefined;
+            imageAlt?: string | undefined;
             imageWidth?: string | number | undefined;
             imageHeight?: string | number | undefined;
             imageCaption?: string | undefined;
@@ -5681,6 +5726,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             level?: number | undefined;
             markdown?: string | undefined;
             rawXml?: string | undefined;
+            rawOuterXml?: string | undefined;
+            detailsOpen?: boolean | undefined;
             alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
             ordered?: boolean | undefined;
             listStart?: number | undefined;
@@ -5698,6 +5745,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 ref: string;
             }[] | undefined;
             imageSrc?: string | undefined;
+            imageAlt?: string | undefined;
             imageWidth?: string | number | undefined;
             imageHeight?: string | number | undefined;
             imageCaption?: string | undefined;
@@ -5743,6 +5791,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             summary?: string | undefined;
             level?: number | undefined;
             rawXml?: string | undefined;
+            rawOuterXml?: string | undefined;
+            detailsOpen?: boolean | undefined;
             alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
             ordered?: boolean | undefined;
             listStart?: number | undefined;
@@ -5760,6 +5810,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 ref: string;
             }[] | undefined;
             imageSrc?: string | undefined;
+            imageAlt?: string | undefined;
             imageWidth?: string | number | undefined;
             imageHeight?: string | number | undefined;
             imageCaption?: string | undefined;
@@ -5806,6 +5857,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             level?: number | undefined;
             markdown?: string | undefined;
             rawXml?: string | undefined;
+            rawOuterXml?: string | undefined;
+            detailsOpen?: boolean | undefined;
             alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
             ordered?: boolean | undefined;
             listStart?: number | undefined;
@@ -5823,6 +5876,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 ref: string;
             }[] | undefined;
             imageSrc?: string | undefined;
+            imageAlt?: string | undefined;
             imageWidth?: string | number | undefined;
             imageHeight?: string | number | undefined;
             imageCaption?: string | undefined;
@@ -6453,6 +6507,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             summary?: string | undefined;
             level?: number | undefined;
             rawXml?: string | undefined;
+            rawOuterXml?: string | undefined;
+            detailsOpen?: boolean | undefined;
             alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
             ordered?: boolean | undefined;
             listStart?: number | undefined;
@@ -6470,6 +6526,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 ref: string;
             }[] | undefined;
             imageSrc?: string | undefined;
+            imageAlt?: string | undefined;
             imageWidth?: string | number | undefined;
             imageHeight?: string | number | undefined;
             imageCaption?: string | undefined;
@@ -6771,6 +6828,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             level?: number | undefined;
             markdown?: string | undefined;
             rawXml?: string | undefined;
+            rawOuterXml?: string | undefined;
+            detailsOpen?: boolean | undefined;
             alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
             ordered?: boolean | undefined;
             listStart?: number | undefined;
@@ -6788,6 +6847,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 ref: string;
             }[] | undefined;
             imageSrc?: string | undefined;
+            imageAlt?: string | undefined;
             imageWidth?: string | number | undefined;
             imageHeight?: string | number | undefined;
             imageCaption?: string | undefined;
@@ -7960,7 +8020,9 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
+        rawOuterXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        detailsOpen: z.ZodOptional<z.ZodBoolean>;
         alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
         codeLang: z.ZodOptional<z.ZodString>;
         ordered: z.ZodOptional<z.ZodBoolean>;
@@ -8010,6 +8072,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }>, "many">>;
         imageSrc: z.ZodOptional<z.ZodString>;
+        imageAlt: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageCaption: z.ZodOptional<z.ZodString>;
@@ -8100,6 +8163,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8117,6 +8182,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -8158,6 +8224,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8175,6 +8243,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -8218,6 +8287,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8235,6 +8306,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -8279,6 +8351,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8296,6 +8370,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -8334,7 +8409,9 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
+        rawOuterXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        detailsOpen: z.ZodOptional<z.ZodBoolean>;
         alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
         codeLang: z.ZodOptional<z.ZodString>;
         ordered: z.ZodOptional<z.ZodBoolean>;
@@ -8384,6 +8461,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }>, "many">>;
         imageSrc: z.ZodOptional<z.ZodString>;
+        imageAlt: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
         imageCaption: z.ZodOptional<z.ZodString>;
@@ -8474,6 +8552,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8491,6 +8571,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -8532,6 +8613,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8549,6 +8632,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -8592,6 +8676,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         summary?: string | undefined;
         level?: number | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8609,6 +8695,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;
@@ -8654,6 +8741,8 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         level?: number | undefined;
         markdown?: string | undefined;
         rawXml?: string | undefined;
+        rawOuterXml?: string | undefined;
+        detailsOpen?: boolean | undefined;
         alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
         ordered?: boolean | undefined;
         listStart?: number | undefined;
@@ -8671,6 +8760,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             ref: string;
         }[] | undefined;
         imageSrc?: string | undefined;
+        imageAlt?: string | undefined;
         imageWidth?: string | number | undefined;
         imageHeight?: string | number | undefined;
         imageCaption?: string | undefined;

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   extractMarkdownFromBlocks,
   parseDocXml,
+  sanitizeSafeImageSrc,
   serializeDocToXml,
 } from '../../shared/doc-xml.js';
 import type { UserEditOperation } from '../../shared/protocol.js';
@@ -43,13 +44,24 @@ interface DocumentViewProps {
 const TiptapBlockEditor: React.FC<{
   block: DocBlock;
   onSaveMarkdown: (markdown: string) => void;
-}> = ({ block, onSaveMarkdown }) => {
+  onCancel?: () => void;
+}> = ({ block, onSaveMarkdown, onCancel }) => {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCommittedRef = useRef(block.markdown);
 
   const editor = useEditor({
     extensions: [StarterKit],
     content: block.markdown,
+    autofocus: 'end',
+    onBlur: ({ editor: ed }) => {
+      const text = ed.getText({ blockSeparator: '\n' });
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (text !== lastCommittedRef.current) {
+        lastCommittedRef.current = text;
+        onSaveMarkdown(text);
+      }
+      onCancel?.();
+    },
     onUpdate: ({ editor: ed }) => {
       const text = ed.getText({ blockSeparator: '\n' });
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -58,7 +70,7 @@ const TiptapBlockEditor: React.FC<{
           lastCommittedRef.current = text;
           onSaveMarkdown(text);
         }
-      }, 500);
+      }, 600);
     },
   });
 
@@ -88,6 +100,19 @@ const TiptapBlockEditor: React.FC<{
         fontSize,
         fontWeight: isHeading ? 650 : 400,
         letterSpacing: isHeading ? '-0.02em' : undefined,
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          onCancel?.();
+        } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editor) {
+          e.preventDefault();
+          const text = editor.getText({ blockSeparator: '\n' });
+          if (text !== lastCommittedRef.current) {
+            lastCommittedRef.current = text;
+            onSaveMarkdown(text);
+          }
+          onCancel?.();
+        }
       }}
     >
       <EditorContent editor={editor} />
@@ -132,7 +157,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     () => ({ ...(autoWhiteboards ?? {}), ...(payload.embeddedWhiteboards ?? {}) }),
     [autoWhiteboards, payload.embeddedWhiteboards],
   );
-  const [mode, setMode] = useState<'read' | 'edit' | 'xml'>('read');
+  const [mode, setMode] = useState<'read' | 'xml'>('read');
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
+  const [rawBlockDraft, setRawBlockDraft] = useState('');
   const [showOutline, setShowOutline] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -198,7 +225,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   };
 
   const handleReaderMouseUp = () => {
-    if (mode !== 'read') return;
+    if (mode !== 'read' || editingBlockId) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed) {
       setSelectionPop(null);
@@ -209,20 +236,32 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       setSelectionPop(null);
       return;
     }
-    const anchorNode = sel.anchorNode;
-    const el = anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement;
-    const blockEl = el?.closest('[data-block-id]');
-    const blockId = blockEl?.getAttribute('data-block-id');
-    if (!blockId) {
+    const findBlockId = (node: Node | null): string | null => {
+      const el = node instanceof Element ? node : node?.parentElement;
+      return el?.closest('[data-block-id]')?.getAttribute('data-block-id') ?? null;
+    };
+    const anchorBlockId = findBlockId(sel.anchorNode);
+    const focusBlockId = findBlockId(sel.focusNode);
+    if (!anchorBlockId && !focusBlockId) {
       setSelectionPop(null);
       return;
     }
+    let primaryBlockId = anchorBlockId ?? focusBlockId!;
+    const crossBlock = Boolean(anchorBlockId && focusBlockId && anchorBlockId !== focusBlockId);
+    if (crossBlock) {
+      const idxA = blocks.findIndex((b) => b.blockId === anchorBlockId);
+      const idxF = blocks.findIndex((b) => b.blockId === focusBlockId);
+      if (idxF !== -1 && (idxA === -1 || idxF < idxA)) {
+        primaryBlockId = focusBlockId!;
+      }
+    }
     const rect = sel.getRangeAt(0).getBoundingClientRect();
+    const prefix = crossBlock ? '[跨段] ' : '';
     setSelectionPop({
       x: rect.left + rect.width / 2,
       y: Math.max(44, rect.top - 8),
-      blockId,
-      quote: text.slice(0, 180),
+      blockId: primaryBlockId,
+      quote: `${prefix}${text}`.slice(0, 220),
     });
   };
 
@@ -502,15 +541,18 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     }
 
     if (block.type === 'image') {
+      const safeSrc = sanitizeSafeImageSrc(block.imageSrc);
       return (
         <figure style={{ margin: 0 }}>
-          {block.imageSrc && (
+          {safeSrc ? (
             <img
-              src={block.imageSrc}
-              alt={block.imageCaption ?? ''}
+              src={safeSrc}
+              alt={block.imageAlt ?? block.imageCaption ?? ''}
               style={{ maxWidth: '100%', borderRadius: 10, border: '1px solid var(--adk-border)' }}
             />
-          )}
+          ) : block.imageSrc ? (
+            <div className="adk-badge adk-badge-warn">已拦截不安全图片地址</div>
+          ) : null}
           {block.imageCaption && (
             <figcaption style={{ fontSize: 12, color: 'var(--adk-muted)', marginTop: 6 }}>
               {block.imageCaption}
@@ -603,7 +645,6 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
             {(
               [
                 ['read', '阅读'],
-                ['edit', '编辑'],
                 ['xml', 'XML'],
               ] as const
             ).map(([m, label]) => (
@@ -614,6 +655,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 data-active={mode === m}
                 onClick={() => {
                   setSelectionPop(null);
+                  setEditingBlockId(null);
                   setMode(m);
                 }}
               >
@@ -621,6 +663,11 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               </button>
             ))}
           </div>
+          {mode === 'read' && (
+            <span style={{ fontSize: 11, color: 'var(--adk-muted)' }}>
+              双击段落可就地编辑
+            </span>
+          )}
 
           {headings.length > 0 && mode === 'read' && (
             <button
@@ -804,8 +851,26 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                       )}
                     </div>
 
-                    <div style={{ minWidth: 0 }}>
-                      {mode === 'edit' &&
+                    <div
+                      style={{ minWidth: 0 }}
+                      onDoubleClick={() => {
+                        if (mode !== 'read' || editingBlockId === block.blockId) return;
+                        if (
+                          block.type === 'heading' ||
+                          block.type === 'paragraph' ||
+                          block.type === 'callout' ||
+                          block.type === 'quote' ||
+                          block.type === 'code' ||
+                          block.type === 'mermaid' ||
+                          block.type === 'math'
+                        ) {
+                          setSelectionPop(null);
+                          setEditingBlockId(block.blockId);
+                          setRawBlockDraft(block.markdown);
+                        }
+                      }}
+                    >
+                      {editingBlockId === block.blockId &&
                       (block.type === 'heading' ||
                         block.type === 'paragraph' ||
                         block.type === 'callout' ||
@@ -819,7 +884,45 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                               markdown: md,
                             })
                           }
+                          onCancel={() => setEditingBlockId(null)}
                         />
+                      ) : editingBlockId === block.blockId &&
+                        (block.type === 'code' || block.type === 'mermaid' || block.type === 'math') ? (
+                        <div className="adk-doc-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <textarea
+                            className="adk-notes-textarea"
+                            autoFocus
+                            value={rawBlockDraft}
+                            onChange={(e) => setRawBlockDraft(e.target.value)}
+                            style={{
+                              minHeight: 110,
+                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                            }}
+                          />
+                          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              className="adk-btn adk-btn-sm"
+                              onClick={() => setEditingBlockId(null)}
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              className="adk-btn adk-btn-primary adk-btn-sm"
+                              onClick={() => {
+                                void onCommitEdit({
+                                  kind: 'doc_block_edit',
+                                  blockId: block.blockId,
+                                  markdown: rawBlockDraft,
+                                });
+                                setEditingBlockId(null);
+                              }}
+                            >
+                              保存局部块
+                            </button>
+                          </div>
+                        </div>
                       ) : (
                         <div data-commented={openComments.length > 0 ? 'true' : undefined}>
                           {renderReadBlock(block)}

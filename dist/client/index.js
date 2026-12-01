@@ -5755,7 +5755,9 @@ const DocBlockSchema = objectType({
     level: numberType().int().min(1).max(4).optional(),
     markdown: stringType().default(''),
     rawXml: stringType().optional(),
+    rawOuterXml: stringType().optional(),
     summary: stringType().optional(),
+    detailsOpen: booleanType().optional(),
     alertType: enumType([
         'note',
         'tip',
@@ -5775,6 +5777,7 @@ const DocBlockSchema = objectType({
     tableRows: arrayType(arrayType(DocTableCellSchema)).optional(),
     footnotes: arrayType(DocFootnoteDefSchema).optional(),
     imageSrc: stringType().optional(),
+    imageAlt: stringType().optional(),
     imageWidth: unionType([
         numberType(),
         stringType()
@@ -30557,6 +30560,51 @@ const VOID_TAGS = new Set([
     'ref',
     'footnote'
 ]);
+const RAW_TEXT_TAGS = new Set([
+    'mermaid',
+    'codeblock',
+    'math'
+]);
+// ============================================================================
+// URL / SVG Sanitization (XSS & Protocol Allowlist)
+// ============================================================================
+function sanitizeSafeHref(raw) {
+    if (!raw) return '#';
+    const trimmed = raw.trim();
+    if (!trimmed) return '#';
+    if (trimmed.startsWith('#') || trimmed.startsWith('/')) {
+        return trimmed.startsWith('//') ? '#' : trimmed;
+    }
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx === -1) return trimmed;
+    const scheme = trimmed.slice(0, colonIdx + 1).toLowerCase();
+    if (scheme === 'http:' || scheme === 'https:' || scheme === 'mailto:') {
+        return trimmed;
+    }
+    return '#';
+}
+function sanitizeSafeImageSrc(raw) {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('assets/') || trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+        return trimmed;
+    }
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith('https://') || lower.startsWith('http://')) {
+        return trimmed;
+    }
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+        return trimmed;
+    }
+    return null;
+}
+function sanitizeSvgMarkup(rawSvg) {
+    return rawSvg.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '').replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'href="#"');
+}
+// ============================================================================
+// LiteXML Entity Helpers & Dirty-Input Tolerant Tokenizer
+// ============================================================================
 function decodeXmlEntities(input) {
     return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
 }
@@ -30575,9 +30623,31 @@ function parseAttributes(raw) {
     }
     return attrs;
 }
+function findTagClose(xml, openLt) {
+    let gt = openLt + 1;
+    let inQuote = null;
+    while(gt < xml.length){
+        const ch = xml[gt];
+        if (inQuote) {
+            if (ch === inQuote) inQuote = null;
+        } else if (ch === '"' || ch === "'") {
+            inQuote = ch;
+        } else if (ch === '>') {
+            return gt;
+        } else if (ch === '<' && !inQuote) {
+            // Unescaped '<' encountered before '>', meaning openLt was likely a literal comparison operator.
+            return -1;
+        }
+        gt++;
+    }
+    return -1;
+}
+function isPlausibleOpenTag(inner) {
+    return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
+}
 /**
- * Pure TypeScript LiteXML tokenizer supporting nested tags, self-closing tags,
- * attributes, and `<![CDATA[...]]>` sections without relying on browser DOMParser.
+ * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
+ * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
  */ function parseXmlFragment(xml) {
     const root = [];
     const stack = [];
@@ -30611,61 +30681,66 @@ function parseAttributes(raw) {
             const txt = decodeXmlEntities(xml.slice(i, lt));
             if (txt) pushNode(txt);
         }
+        // Closing tag `</tag>`
         if (xml.startsWith('</', lt)) {
-            const gt = xml.indexOf('>', lt + 2);
-            if (gt === -1) break;
-            const closeTag = xml.slice(lt + 2, gt).trim().toLowerCase();
-            // Unwind matching tag cleanly even if an inner tag wasn't closed.
-            let matchIdx = -1;
-            for(let s = stack.length - 1; s >= 0; s--){
-                if (stack[s].tag === closeTag) {
-                    matchIdx = s;
-                    break;
+            const closeMatch = xml.slice(lt).match(/^<\/([A-Za-z_][A-Za-z0-9_:-]*)\s*>/);
+            if (closeMatch) {
+                const closeTag = closeMatch[1].toLowerCase();
+                const closeEnd = lt + closeMatch[0].length;
+                let matchIdx = -1;
+                for(let s = stack.length - 1; s >= 0; s--){
+                    if (stack[s].tag === closeTag) {
+                        matchIdx = s;
+                        break;
+                    }
                 }
-            }
-            if (matchIdx !== -1) {
-                while(stack.length > matchIdx){
-                    const popped = stack.pop();
-                    const finished = {
-                        tag: popped.tag,
-                        attrs: popped.attrs,
-                        children: popped.children,
-                        rawInner: xml.slice(popped.innerStartIdx, lt),
-                        rawOuter: xml.slice(popped.startIdx, gt + 1)
-                    };
-                    pushNode(finished);
+                if (matchIdx !== -1) {
+                    while(stack.length > matchIdx){
+                        const popped = stack.pop();
+                        pushNode({
+                            tag: popped.tag,
+                            attrs: popped.attrs,
+                            children: popped.children,
+                            rawInner: xml.slice(popped.innerStartIdx, lt),
+                            rawOuter: xml.slice(popped.startIdx, closeEnd)
+                        });
+                    }
                 }
+                i = closeEnd;
+                continue;
             }
-            i = gt + 1;
+            // Malformed closing sequence: emit literal '<'
+            pushNode('<');
+            i = lt + 1;
             continue;
         }
-        // Opening or self-closing tag
-        let gt = lt + 1;
-        let inQuote = null;
-        while(gt < len){
-            const ch = xml[gt];
-            if (inQuote) {
-                if (ch === inQuote) inQuote = null;
-            } else if (ch === '"' || ch === "'") {
-                inQuote = ch;
-            } else if (ch === '>') {
-                break;
-            }
-            gt++;
+        // Must start with `[A-Za-z_]` to be an XML opening tag; otherwise treat `<` as literal (e.g. `x < 10`)
+        const nextCh = xml[lt + 1] ?? '';
+        if (!/[A-Za-z_]/.test(nextCh)) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
         }
-        if (gt >= len) break;
+        const gt = findTagClose(xml, lt);
+        if (gt === -1) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
         const rawTagContent = xml.slice(lt + 1, gt).trim();
-        const selfClosing = rawTagContent.endsWith('/') || VOID_TAGS.has(rawTagContent.split(/\s/)[0].toLowerCase());
-        const cleanContent = rawTagContent.endsWith('/') ? rawTagContent.slice(0, -1).trim() : rawTagContent;
+        const selfClosingExplicit = rawTagContent.endsWith('/');
+        const cleanContent = selfClosingExplicit ? rawTagContent.slice(0, -1).trim() : rawTagContent;
+        if (!isPlausibleOpenTag(cleanContent)) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
         const spaceIdx = cleanContent.search(/\s/);
         const tagName = (spaceIdx === -1 ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
         const attrStr = spaceIdx === -1 ? '' : cleanContent.slice(spaceIdx + 1);
         const attrs = parseAttributes(attrStr);
-        if (!tagName) {
-            i = gt + 1;
-            continue;
-        }
-        if (selfClosing) {
+        const isVoid = selfClosingExplicit || VOID_TAGS.has(tagName);
+        if (isVoid) {
             pushNode({
                 tag: tagName,
                 attrs,
@@ -30673,15 +30748,38 @@ function parseAttributes(raw) {
                 rawInner: '',
                 rawOuter: xml.slice(lt, gt + 1)
             });
-        } else {
-            stack.push({
-                tag: tagName,
-                attrs,
-                children: [],
-                startIdx: lt,
-                innerStartIdx: gt + 1
-            });
+            i = gt + 1;
+            continue;
         }
+        // For raw-text tags (<math>, <mermaid>, <codeblock>), scan directly for their matching `</tag>`
+        // so expressions like `<math>a < b && c > d</math>` don't parse `< b` as markup.
+        if (RAW_TEXT_TAGS.has(tagName)) {
+            const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
+            const rest = xml.slice(gt + 1);
+            const closeHit = closeRe.exec(rest);
+            if (closeHit) {
+                const rawInner = rest.slice(0, closeHit.index);
+                const endPos = gt + 1 + closeHit.index + closeHit[0].length;
+                pushNode({
+                    tag: tagName,
+                    attrs,
+                    children: [
+                        decodeXmlEntities(rawInner)
+                    ],
+                    rawInner,
+                    rawOuter: xml.slice(lt, endPos)
+                });
+                i = endPos;
+                continue;
+            }
+        }
+        stack.push({
+            tag: tagName,
+            attrs,
+            children: [],
+            startIdx: lt,
+            innerStartIdx: gt + 1
+        });
         i = gt + 1;
     }
     while(stack.length > 0){
@@ -30778,6 +30876,13 @@ function parseDocXml(xml) {
     const warnings = [];
     const topNodes = parseXmlFragment(xml);
     const docNode = topNodes.find((n)=>typeof n !== 'string' && n.tag === 'doc');
+    // Detect unclosed or dangling root structure if non-trivial text ended up outside tags
+    if (docNode) {
+        const danglingText = docNode.children.filter((n)=>typeof n === 'string' && n.trim().length > 0);
+        if (danglingText.length > 0) {
+            warnings.push(`Document contains unwrapped text outside block tags: "${danglingText[0].trim().slice(0, 60)}"`);
+        }
+    }
     const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : topNodes.filter((n)=>typeof n !== 'string');
     const blocks = [];
     elements.forEach((node, idx)=>{
@@ -30793,7 +30898,8 @@ function parseDocXml(xml) {
                 type: 'heading',
                 level,
                 markdown: extractPlainText(node.children),
-                rawXml: node.rawOuter,
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
                 ...asks.length ? {
                     asks
                 } : {},
@@ -30809,6 +30915,7 @@ function parseDocXml(xml) {
                 type: 'paragraph',
                 markdown: extractPlainText(node.children),
                 rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
                 ...asks.length ? {
                     asks
                 } : {},
@@ -30827,6 +30934,7 @@ function parseDocXml(xml) {
                 alertType,
                 markdown: extractPlainText(node.children),
                 rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
                 ...asks.length ? {
                     asks
                 } : {},
@@ -30841,7 +30949,7 @@ function parseDocXml(xml) {
                 blockId,
                 type: 'mermaid',
                 markdown: decodeXmlEntities(node.rawInner).trim(),
-                rawXml: node.rawOuter
+                rawOuterXml: node.rawOuter
             });
             return;
         }
@@ -30850,7 +30958,7 @@ function parseDocXml(xml) {
                 blockId,
                 type: 'math',
                 markdown: decodeXmlEntities(node.rawInner).trim(),
-                rawXml: node.rawOuter
+                rawOuterXml: node.rawOuter
             });
             return;
         }
@@ -30862,7 +30970,7 @@ function parseDocXml(xml) {
                 type: 'code',
                 codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
                 markdown: codeText.replace(/^\n+|\n+$/g, ''),
-                rawXml: node.rawOuter
+                rawOuterXml: node.rawOuter
             });
             return;
         }
@@ -30879,7 +30987,7 @@ function parseDocXml(xml) {
                 type: 'chart',
                 markdown: typeof chartSpec?.title === 'string' ? chartSpec.title : 'Chart',
                 chartSpec,
-                rawXml: node.rawOuter
+                rawOuterXml: node.rawOuter
             });
             return;
         }
@@ -30894,7 +31002,7 @@ function parseDocXml(xml) {
                 type: 'steps',
                 steps,
                 markdown: steps.map((s)=>`${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
-                rawXml: node.rawOuter,
+                rawOuterXml: node.rawOuter,
                 ...asks.length ? {
                     asks
                 } : {},
@@ -30919,7 +31027,7 @@ function parseDocXml(xml) {
                 type: 'table',
                 tableRows,
                 markdown: tableRows.map((r)=>`| ${r.map((c)=>extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
-                rawXml: node.rawOuter,
+                rawOuterXml: node.rawOuter,
                 ...refs.length ? {
                     refs
                 } : {}
@@ -30934,9 +31042,11 @@ function parseDocXml(xml) {
                 blockId,
                 type: 'details',
                 summary: node.attrs.summary ?? '详情',
+                detailsOpen: node.attrs.open === 'true',
                 codeLang,
                 markdown,
                 rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
                 ...asks.length ? {
                     asks
                 } : {},
@@ -30960,7 +31070,7 @@ function parseDocXml(xml) {
                 listStart: node.attrs.start ? Number(node.attrs.start) : undefined,
                 listItems,
                 markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${extractPlainText(parseXmlFragment(li.contentXml))}` : tag === 'ol' ? `${(Number(node.attrs.start) || 1) + lIdx}. ${extractPlainText(parseXmlFragment(li.contentXml))}` : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`).join('\n'),
-                rawXml: node.rawOuter,
+                rawOuterXml: node.rawOuter,
                 ...refs.length ? {
                     refs
                 } : {}
@@ -30973,6 +31083,7 @@ function parseDocXml(xml) {
                 type: 'quote',
                 markdown: extractPlainText(node.children),
                 rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
                 ...refs.length ? {
                     refs
                 } : {}
@@ -30984,7 +31095,7 @@ function parseDocXml(xml) {
                 blockId,
                 type: 'hr',
                 markdown: '---',
-                rawXml: node.rawOuter
+                rawOuterXml: node.rawOuter
             });
             return;
         }
@@ -30993,11 +31104,12 @@ function parseDocXml(xml) {
                 blockId,
                 type: 'image',
                 imageSrc: node.attrs.src ?? '',
+                imageAlt: node.attrs.alt,
                 imageWidth: node.attrs.width,
                 imageHeight: node.attrs.height,
                 imageCaption: node.attrs.caption,
                 markdown: node.attrs.caption ?? node.attrs.alt ?? '',
-                rawXml: node.rawOuter
+                rawOuterXml: node.rawOuter
             });
             return;
         }
@@ -31011,17 +31123,17 @@ function parseDocXml(xml) {
                 type: 'footnote_section',
                 footnotes,
                 markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
-                rawXml: node.rawOuter
+                rawOuterXml: node.rawOuter
             });
             return;
         }
-        // Fallback generic block
         warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
         blocks.push({
             blockId,
             type: 'paragraph',
             markdown: extractPlainText(node.children),
-            rawXml: node.rawOuter,
+            rawXml: node.rawInner,
+            rawOuterXml: node.rawOuter,
             ...asks.length ? {
                 asks
             } : {},
@@ -31035,15 +31147,23 @@ function parseDocXml(xml) {
         warnings
     };
 }
-function serializeDocToXml(blocks) {
+/**
+ * Lossless serialization: whenever a block still carries `rawOuterXml`
+ * (untouched since parse/creation), emit its exact original outer XML verbatim
+ * instead of lossily regenerating tags/attributes/comments.
+ */ function serializeDocToXml(blocks) {
     const lines = [
         '<doc>'
     ];
     for (const b of blocks){
+        if (b.rawOuterXml) {
+            lines.push(`  ${b.rawOuterXml.trim()}`);
+            continue;
+        }
         const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
         if (b.type === 'heading') {
             const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
-            const inner = b.rawXml && b.rawXml.startsWith('<h') ? parseXmlFragment(b.rawXml).find((n)=>typeof n !== 'string')?.rawInner ?? escapeXmlText(b.markdown) : escapeXmlText(b.markdown);
+            const inner = b.rawXml ?? escapeXmlText(b.markdown);
             lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
         } else if (b.type === 'paragraph') {
             const inner = b.rawXml ?? escapeXmlText(b.markdown);
@@ -31063,8 +31183,9 @@ function serializeDocToXml(blocks) {
             lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
         } else if (b.type === 'details') {
             const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
+            const openAttr = b.detailsOpen !== undefined ? ` open="${b.detailsOpen}"` : '';
             const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
-            lines.push(`  <details${idAttr}${sumAttr}>${inner}</details>`);
+            lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
         } else if (b.type === 'steps' && b.steps) {
             lines.push(`  <steps${idAttr}>`);
             for (const st of b.steps){
@@ -31097,15 +31218,16 @@ function serializeDocToXml(blocks) {
             lines.push(`  <hr${idAttr} />`);
         } else if (b.type === 'image') {
             const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
-            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${cap} />`);
+            const alt = b.imageAlt ? ` alt="${escapeXmlAttr(b.imageAlt)}"` : '';
+            const w = b.imageWidth !== undefined ? ` width="${escapeXmlAttr(String(b.imageWidth))}"` : '';
+            const h = b.imageHeight !== undefined ? ` height="${escapeXmlAttr(String(b.imageHeight))}"` : '';
+            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${alt}${w}${h}${cap} />`);
         } else if (b.type === 'footnote_section' && b.footnotes) {
             lines.push(`  <footnote-section${idAttr}>`);
             for (const f of b.footnotes){
                 lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
             }
             lines.push('  </footnote-section>');
-        } else if (b.rawXml) {
-            lines.push(`  ${b.rawXml}`);
         } else {
             lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
         }
@@ -31139,374 +31261,9 @@ function extractMarkdownFromBlocks(blocks) {
     }).filter(Boolean).join('\n\n');
 }
 
-;// CONCATENATED MODULE: ./src/client/components/ExcalidrawSvg.tsx
+;// CONCATENATED MODULE: ./src/client/components/doc/ChartRenderer.tsx
 
 
-function extractExcalidrawElements(scene, frameId) {
-    const raw = (Array.isArray(scene?.elements) ? scene.elements : []).filter((e)=>!e.isDeleted);
-    if (!frameId) return raw;
-    const targetFrame = raw.find((e)=>e.id === frameId && e.type === 'frame');
-    if (!targetFrame) return raw;
-    return raw.filter((e)=>e.id === targetFrame.id || e.frameId === targetFrame.id);
-}
-function computeExcalidrawBounds(elements) {
-    if (elements.length === 0) {
-        return {
-            vbX: 0,
-            vbY: 0,
-            vbW: 800,
-            vbH: 480
-        };
-    }
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const el of elements){
-        const w = el.width ?? 0;
-        const h = el.height ?? 0;
-        minX = Math.min(minX, el.x);
-        minY = Math.min(minY, el.y);
-        maxX = Math.max(maxX, el.x + Math.max(w, 0));
-        maxY = Math.max(maxY, el.y + Math.max(h, 0));
-        if (el.points) {
-            for (const [px, py] of el.points){
-                minX = Math.min(minX, el.x + px);
-                minY = Math.min(minY, el.y + py);
-                maxX = Math.max(maxX, el.x + px);
-                maxY = Math.max(maxY, el.y + py);
-            }
-        }
-    }
-    const pad = 28;
-    const vbX = (Number.isFinite(minX) ? minX : 0) - pad;
-    const vbY = (Number.isFinite(minY) ? minY : 0) - pad;
-    const vbW = Math.max(240, (Number.isFinite(maxX) ? maxX - minX : 600) + pad * 2);
-    const vbH = Math.max(160, (Number.isFinite(maxY) ? maxY - minY : 320) + pad * 2);
-    return {
-        vbX,
-        vbY,
-        vbW,
-        vbH
-    };
-}
-function extractRichTextLines(rt) {
-    const out = [];
-    const blocks = rt?.root?.children ?? [];
-    for (const blk of blocks){
-        if (blk.type === 'list' && blk.children) {
-            blk.children.forEach((li, idx)=>{
-                const text = (li.children ?? []).map((t)=>t.text ?? '').join('');
-                if (text) out.push(`${idx + 1}. ${text}`);
-            });
-        } else if (blk.children) {
-            const text = blk.children.map((t)=>t.text ?? '').join('');
-            if (text) out.push(text);
-        }
-    }
-    return out;
-}
-const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', onElementMouseDown, onElementDoubleClick })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
-                    id: markerId,
-                    viewBox: "0 0 10 10",
-                    refX: "8",
-                    refY: "5",
-                    markerWidth: "6",
-                    markerHeight: "6",
-                    orient: "auto-start-reverse",
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
-                        d: "M 0 1.5 L 8.5 5 L 0 8.5 z",
-                        fill: "#334155"
-                    })
-                })
-            }),
-            elements.map((el)=>{
-                const w = el.width ?? 0;
-                const h = el.height ?? 0;
-                const stroke = el.strokeColor && el.strokeColor !== 'transparent' ? el.strokeColor : '#1e1e1e';
-                const fill = el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
-                const sw = el.strokeWidth ?? 1.8;
-                const dash = el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
-                const isSelected = selectedId === el.id;
-                const wrapHandlers = (node)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
-                        opacity: el.opacity !== undefined ? el.opacity / 100 : 1,
-                        style: onElementMouseDown ? {
-                            cursor: 'grab'
-                        } : undefined,
-                        onMouseDown: onElementMouseDown ? (e)=>onElementMouseDown(e, el) : undefined,
-                        onDoubleClick: onElementDoubleClick ? (e)=>onElementDoubleClick(e, el) : undefined,
-                        children: [
-                            node,
-                            isSelected && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                x: el.x - 4,
-                                y: el.y - 4,
-                                width: Math.max(w, 16) + 8,
-                                height: Math.max(h, 16) + 8,
-                                rx: 6,
-                                fill: "none",
-                                stroke: "var(--adk-accent)",
-                                strokeWidth: 1.6,
-                                strokeDasharray: "4 3",
-                                pointerEvents: "none"
-                            })
-                        ]
-                    }, el.id);
-                if (el.type === 'frame') {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                x: el.x,
-                                y: el.y,
-                                width: w,
-                                height: h,
-                                rx: 10,
-                                fill: "none",
-                                stroke: "var(--adk-border-strong)",
-                                strokeWidth: 1.5
-                            }),
-                            el.name && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                x: el.x + 8,
-                                y: el.y - 8,
-                                fontSize: 14,
-                                fontWeight: 600,
-                                fill: "var(--adk-ink-2)",
-                                children: el.name
-                            })
-                        ]
-                    }));
-                }
-                if (el.type === 'rectangle') {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                        x: el.x,
-                        y: el.y,
-                        width: w,
-                        height: h,
-                        rx: 10,
-                        fill: fill,
-                        stroke: stroke,
-                        strokeWidth: sw,
-                        strokeDasharray: dash
-                    }));
-                }
-                if (el.type === 'diamond') {
-                    const cx = el.x + w / 2;
-                    const cy = el.y + h / 2;
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polygon", {
-                        points: `${cx},${el.y} ${el.x + w},${cy} ${cx},${el.y + h} ${el.x},${cy}`,
-                        fill: fill,
-                        stroke: stroke,
-                        strokeWidth: sw
-                    }));
-                }
-                if (el.type === 'ellipse') {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ellipse", {
-                        cx: el.x + w / 2,
-                        cy: el.y + h / 2,
-                        rx: w / 2,
-                        ry: h / 2,
-                        fill: fill,
-                        stroke: stroke,
-                        strokeWidth: sw
-                    }));
-                }
-                if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
-                    const pts = el.points.map(([px, py])=>`${el.x + px},${el.y + py}`).join(' ');
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
-                        points: pts,
-                        fill: "none",
-                        stroke: stroke,
-                        strokeWidth: sw,
-                        strokeDasharray: dash,
-                        markerEnd: el.type === 'arrow' && el.endArrowhead !== null ? `url(#${markerId})` : undefined
-                    }));
-                }
-                if (el.type === 'text' && el.text) {
-                    const lines = el.text.split('\n');
-                    const fs = el.fontSize ?? 16;
-                    const lh = fs * 1.25;
-                    const totalH = lines.length * lh;
-                    const startY = el.y + (h > totalH ? (h - totalH) / 2 : 0) + fs;
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                        x: el.x + w / 2,
-                        textAnchor: "middle",
-                        fontSize: fs,
-                        fontWeight: el.containerId ? 600 : 500,
-                        fill: stroke,
-                        children: lines.map((line, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tspan", {
-                                x: el.x + w / 2,
-                                y: startY + i * lh,
-                                children: line
-                            }, i))
-                    }));
-                }
-                if (el.type === 'richtext' && el.richText) {
-                    const rtLines = extractRichTextLines(el.richText);
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                x: el.x,
-                                y: el.y,
-                                width: w,
-                                height: h,
-                                rx: 10,
-                                fill: el.backgroundColor ?? '#ffffff',
-                                stroke: "var(--adk-border-strong)",
-                                strokeWidth: 1.5
-                            }),
-                            rtLines.map((ln, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                    x: el.x + 14,
-                                    y: el.y + 24 + idx * 20,
-                                    fontSize: 13.5,
-                                    fill: "#18181b",
-                                    children: ln
-                                }, idx))
-                        ]
-                    }));
-                }
-                if (el.type === 'svg' && el.svg) {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
-                        x: el.x,
-                        y: el.y,
-                        width: w,
-                        height: h,
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            dangerouslySetInnerHTML: {
-                                __html: el.svg
-                            }
-                        })
-                    }));
-                }
-                return null;
-            })
-        ]
-    });
-
-;// CONCATENATED MODULE: ./src/client/components/DocRichRenderers.tsx
-
-
-
-
-
-// ============================================================================
-// 1. MathML TeX Renderer (Zero External Font / Bundle Overhead)
-// ============================================================================
-const TEX_SYMBOLS = {
-    '\\min': 'min',
-    '\\max': 'max',
-    '\\log': 'log',
-    '\\ln': 'ln',
-    '\\exp': 'exp',
-    '\\sin': 'sin',
-    '\\cos': 'cos',
-    '\\lim': 'lim',
-    '\\cdot': '·',
-    '\\times': '×',
-    '\\div': '÷',
-    '\\pm': '±',
-    '\\le': '≤',
-    '\\leq': '≤',
-    '\\ge': '≥',
-    '\\geq': '≥',
-    '\\neq': '≠',
-    '\\ne': '≠',
-    '\\approx': '≈',
-    '\\equiv': '≡',
-    '\\to': '→',
-    '\\rightarrow': '→',
-    '\\leftarrow': '←',
-    '\\Rightarrow': '⇒',
-    '\\infty': '∞',
-    '\\sum': '∑',
-    '\\prod': '∏',
-    '\\alpha': 'α',
-    '\\beta': 'β',
-    '\\gamma': 'γ',
-    '\\delta': 'δ',
-    '\\epsilon': 'ε',
-    '\\theta': 'θ',
-    '\\lambda': 'λ',
-    '\\mu': 'μ',
-    '\\pi': 'π',
-    '\\sigma': 'σ',
-    '\\tau': 'τ',
-    '\\phi': 'φ',
-    '\\omega': 'ω',
-    '\\Delta': 'Δ',
-    '\\Sigma': 'Σ',
-    '\\Omega': 'Ω',
-    '\\ ': ' ',
-    '\\,': ' ',
-    '\\;': ' '
-};
-function formatMathUnicode(tex) {
-    let out = tex.trim();
-    for (const [cmd, sym] of Object.entries(TEX_SYMBOLS)){
-        out = out.split(cmd).join(sym);
-    }
-    out = out.replace(/\\text\{([^}]*)\}/g, '$1');
-    out = out.replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)');
-    out = out.replace(/\\sqrt\{([^}]*)\}/g, '√($1)');
-    out = out.replace(/\\left\(/g, '(').replace(/\\right\)/g, ')');
-    out = out.replace(/\\left\[/g, '[').replace(/\\right\]/g, ']');
-    return out;
-}
-const MathExpr = ({ tex, display })=>{
-    const formatted = (0,external_react_namespaceObject.useMemo)(()=>{
-        const clean = formatMathUnicode(tex);
-        // Split base_{sub} and base^{sup} cleanly into JSX spans for crisp rendering across WebViews
-        const tokens = [];
-        const re = /([A-Za-z0-9\u0391-\u03C9)+]+)(?:_\{([^}]+)\}|_([A-Za-z0-9])|\^\{([^}]+)\}|\^([A-Za-z0-9]))/g;
-        let last = 0;
-        let m;
-        let k = 0;
-        while((m = re.exec(clean)) !== null){
-            if (m.index > last) tokens.push(clean.slice(last, m.index));
-            const base = m[1];
-            const sub = m[2] ?? m[3];
-            const sup = m[4] ?? m[5];
-            tokens.push(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                children: [
-                    base,
-                    sub && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sub", {
-                        style: {
-                            fontSize: '0.72em',
-                            lineHeight: 0
-                        },
-                        children: sub
-                    }),
-                    sup && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sup", {
-                        style: {
-                            fontSize: '0.72em',
-                            lineHeight: 0
-                        },
-                        children: sup
-                    })
-                ]
-            }, k++));
-            last = re.lastIndex;
-        }
-        if (last < clean.length) tokens.push(clean.slice(last));
-        return tokens;
-    }, [
-        tex
-    ]);
-    if (display) {
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            className: "adk-math-block",
-            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                className: "adk-math-expr",
-                children: formatted
-            })
-        });
-    }
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-        className: "adk-math-inline",
-        children: formatted
-    });
-};
 const CHART_PALETTE = [
     '#94a3b8',
     '#c9643b',
@@ -31829,7 +31586,8 @@ const ChartRenderer = ({ spec })=>{
                                 }),
                                 ' ',
                                 ser.label ?? ser.key,
-                                ": ",
+                                ":",
+                                ' ',
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("strong", {
                                     children: [
                                         Number(rows[hoverIdx][ser.key] ?? 0).toFixed(decimals),
@@ -31843,6 +31601,488 @@ const ChartRenderer = ({ spec })=>{
         ]
     });
 };
+
+;// CONCATENATED MODULE: ./src/client/components/ExcalidrawSvg.tsx
+
+
+
+function extractExcalidrawElements(scene, frameId) {
+    const raw = (Array.isArray(scene?.elements) ? scene.elements : []).filter((e)=>!e.isDeleted);
+    if (!frameId) return raw;
+    const targetFrame = raw.find((e)=>e.id === frameId && e.type === 'frame');
+    if (!targetFrame) return raw;
+    return raw.filter((e)=>e.id === targetFrame.id || e.frameId === targetFrame.id);
+}
+function computeExcalidrawBounds(elements) {
+    if (elements.length === 0) {
+        return {
+            vbX: 0,
+            vbY: 0,
+            vbW: 800,
+            vbH: 480
+        };
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of elements){
+        const w = el.width ?? 0;
+        const h = el.height ?? 0;
+        minX = Math.min(minX, el.x);
+        minY = Math.min(minY, el.y);
+        maxX = Math.max(maxX, el.x + Math.max(w, 0));
+        maxY = Math.max(maxY, el.y + Math.max(h, 0));
+        if (el.points) {
+            for (const [px, py] of el.points){
+                minX = Math.min(minX, el.x + px);
+                minY = Math.min(minY, el.y + py);
+                maxX = Math.max(maxX, el.x + px);
+                maxY = Math.max(maxY, el.y + py);
+            }
+        }
+    }
+    const pad = 28;
+    const vbX = (Number.isFinite(minX) ? minX : 0) - pad;
+    const vbY = (Number.isFinite(minY) ? minY : 0) - pad;
+    const vbW = Math.max(240, (Number.isFinite(maxX) ? maxX - minX : 600) + pad * 2);
+    const vbH = Math.max(160, (Number.isFinite(maxY) ? maxY - minY : 320) + pad * 2);
+    return {
+        vbX,
+        vbY,
+        vbW,
+        vbH
+    };
+}
+function extractRichTextLines(rt) {
+    const out = [];
+    const blocks = rt?.root?.children ?? [];
+    for (const blk of blocks){
+        if (blk.type === 'list' && blk.children) {
+            blk.children.forEach((li, idx)=>{
+                const text = (li.children ?? []).map((t)=>t.text ?? '').join('');
+                if (text) out.push(`${idx + 1}. ${text}`);
+            });
+        } else if (blk.children) {
+            const text = blk.children.map((t)=>t.text ?? '').join('');
+            if (text) out.push(text);
+        }
+    }
+    return out;
+}
+const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', onElementMouseDown, onElementDoubleClick })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                    id: markerId,
+                    viewBox: "0 0 10 10",
+                    refX: "8",
+                    refY: "5",
+                    markerWidth: "6",
+                    markerHeight: "6",
+                    orient: "auto-start-reverse",
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                        d: "M 0 1.5 L 8.5 5 L 0 8.5 z",
+                        fill: "#334155"
+                    })
+                })
+            }),
+            elements.map((el)=>{
+                const w = el.width ?? 0;
+                const h = el.height ?? 0;
+                const stroke = el.strokeColor && el.strokeColor !== 'transparent' ? el.strokeColor : '#1e1e1e';
+                const fill = el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
+                const sw = el.strokeWidth ?? 1.8;
+                const dash = el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
+                const isSelected = selectedId === el.id;
+                const wrapHandlers = (node)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                        opacity: el.opacity !== undefined ? el.opacity / 100 : 1,
+                        style: onElementMouseDown ? {
+                            cursor: 'grab'
+                        } : undefined,
+                        onMouseDown: onElementMouseDown ? (e)=>onElementMouseDown(e, el) : undefined,
+                        onDoubleClick: onElementDoubleClick ? (e)=>onElementDoubleClick(e, el) : undefined,
+                        children: [
+                            node,
+                            isSelected && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x - 4,
+                                y: el.y - 4,
+                                width: Math.max(w, 16) + 8,
+                                height: Math.max(h, 16) + 8,
+                                rx: 6,
+                                fill: "none",
+                                stroke: "var(--adk-accent)",
+                                strokeWidth: 1.6,
+                                strokeDasharray: "4 3",
+                                pointerEvents: "none"
+                            })
+                        ]
+                    }, el.id);
+                if (el.type === 'frame') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                rx: 10,
+                                fill: "none",
+                                stroke: "var(--adk-border-strong)",
+                                strokeWidth: 1.5
+                            }),
+                            el.name && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                x: el.x + 8,
+                                y: el.y - 8,
+                                fontSize: 14,
+                                fontWeight: 600,
+                                fill: "var(--adk-ink-2)",
+                                children: el.name
+                            })
+                        ]
+                    }));
+                }
+                if (el.type === 'rectangle') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                        x: el.x,
+                        y: el.y,
+                        width: w,
+                        height: h,
+                        rx: 10,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw,
+                        strokeDasharray: dash
+                    }));
+                }
+                if (el.type === 'diamond') {
+                    const cx = el.x + w / 2;
+                    const cy = el.y + h / 2;
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polygon", {
+                        points: `${cx},${el.y} ${el.x + w},${cy} ${cx},${el.y + h} ${el.x},${cy}`,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw
+                    }));
+                }
+                if (el.type === 'ellipse') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ellipse", {
+                        cx: el.x + w / 2,
+                        cy: el.y + h / 2,
+                        rx: w / 2,
+                        ry: h / 2,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw
+                    }));
+                }
+                if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
+                    const pts = el.points.map(([px, py])=>`${el.x + px},${el.y + py}`).join(' ');
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
+                        points: pts,
+                        fill: "none",
+                        stroke: stroke,
+                        strokeWidth: sw,
+                        strokeDasharray: dash,
+                        markerEnd: el.type === 'arrow' && el.endArrowhead !== null ? `url(#${markerId})` : undefined
+                    }));
+                }
+                if (el.type === 'text' && el.text) {
+                    const lines = el.text.split('\n');
+                    const fs = el.fontSize ?? 16;
+                    const lh = fs * 1.25;
+                    const totalH = lines.length * lh;
+                    const startY = el.y + (h > totalH ? (h - totalH) / 2 : 0) + fs;
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                        x: el.x + w / 2,
+                        textAnchor: "middle",
+                        fontSize: fs,
+                        fontWeight: el.containerId ? 600 : 500,
+                        fill: stroke,
+                        children: lines.map((line, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tspan", {
+                                x: el.x + w / 2,
+                                y: startY + i * lh,
+                                children: line
+                            }, i))
+                    }));
+                }
+                if (el.type === 'richtext' && el.richText) {
+                    const rtLines = extractRichTextLines(el.richText);
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                rx: 10,
+                                fill: el.backgroundColor ?? '#ffffff',
+                                stroke: "var(--adk-border-strong)",
+                                strokeWidth: 1.5
+                            }),
+                            rtLines.map((ln, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                    x: el.x + 14,
+                                    y: el.y + 24 + idx * 20,
+                                    fontSize: 13.5,
+                                    fill: "#18181b",
+                                    children: ln
+                                }, idx))
+                        ]
+                    }));
+                }
+                if (el.type === 'svg' && el.svg) {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
+                        x: el.x,
+                        y: el.y,
+                        width: w,
+                        height: h,
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            dangerouslySetInnerHTML: {
+                                __html: sanitizeSvgMarkup(el.svg)
+                            }
+                        })
+                    }));
+                }
+                return null;
+            })
+        ]
+    });
+
+;// CONCATENATED MODULE: ./src/client/components/doc/ExcalidrawRenderer.tsx
+
+
+
+
+const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull })=>{
+    const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
+    const visible = (0,external_react_namespaceObject.useMemo)(()=>extractExcalidrawElements(scene, frameId), [
+        scene,
+        frameId
+    ]);
+    const { vbX, vbY, vbW, vbH } = (0,external_react_namespaceObject.useMemo)(()=>computeExcalidrawBounds(visible), [
+        visible
+    ]);
+    if (visible.length === 0) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-doc-card",
+            style: {
+                padding: 14,
+                color: 'var(--adk-muted)',
+                fontSize: 12
+            },
+            children: "白板内容为空"
+        });
+    }
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-card",
+        style: {
+            padding: '12px 14px'
+        },
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 8
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                        style: {
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: 'var(--adk-ink-2)'
+                        },
+                        children: [
+                            title ?? 'Whiteboard',
+                            frameId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge",
+                                style: {
+                                    marginLeft: 8
+                                },
+                                children: frameId
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            gap: 4
+                        },
+                        children: [
+                            onOpenFull && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                onClick: onOpenFull,
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
+                                        size: 12
+                                    }),
+                                    "打开白板"
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                onClick: ()=>setExpanded((v)=>!v),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
+                                        size: 12
+                                    }),
+                                    expanded ? '收起高度' : '放大查看'
+                                ]
+                            })
+                        ]
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    borderRadius: 8,
+                    background: '#fafaf9',
+                    border: '1px solid var(--adk-border)',
+                    padding: 8,
+                    overflowX: 'auto'
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
+                    viewBox: `${vbX} ${vbY} ${vbW} ${vbH}`,
+                    style: {
+                        width: '100%',
+                        maxHeight: expanded ? 640 : 320,
+                        height: 'auto',
+                        display: 'block'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawSvgLayers, {
+                        elements: visible,
+                        markerId: `adk-ex-doc-${frameId ?? 'all'}`
+                    })
+                })
+            })
+        ]
+    });
+};
+
+;// CONCATENATED MODULE: ./src/client/components/doc/MathExpr.tsx
+
+
+const TEX_SYMBOLS = {
+    '\\min': 'min',
+    '\\max': 'max',
+    '\\log': 'log',
+    '\\ln': 'ln',
+    '\\exp': 'exp',
+    '\\sin': 'sin',
+    '\\cos': 'cos',
+    '\\lim': 'lim',
+    '\\cdot': '·',
+    '\\times': '×',
+    '\\div': '÷',
+    '\\pm': '±',
+    '\\le': '≤',
+    '\\leq': '≤',
+    '\\ge': '≥',
+    '\\geq': '≥',
+    '\\neq': '≠',
+    '\\ne': '≠',
+    '\\approx': '≈',
+    '\\equiv': '≡',
+    '\\to': '→',
+    '\\rightarrow': '→',
+    '\\leftarrow': '←',
+    '\\Rightarrow': '⇒',
+    '\\infty': '∞',
+    '\\sum': '∑',
+    '\\prod': '∏',
+    '\\alpha': 'α',
+    '\\beta': 'β',
+    '\\gamma': 'γ',
+    '\\delta': 'δ',
+    '\\epsilon': 'ε',
+    '\\theta': 'θ',
+    '\\lambda': 'λ',
+    '\\mu': 'μ',
+    '\\pi': 'π',
+    '\\sigma': 'σ',
+    '\\tau': 'τ',
+    '\\phi': 'φ',
+    '\\omega': 'ω',
+    '\\Delta': 'Δ',
+    '\\Sigma': 'Σ',
+    '\\Omega': 'Ω',
+    '\\ ': ' ',
+    '\\,': ' ',
+    '\\;': ' '
+};
+function formatMathUnicode(tex) {
+    let out = tex.trim();
+    for (const [cmd, sym] of Object.entries(TEX_SYMBOLS)){
+        out = out.split(cmd).join(sym);
+    }
+    out = out.replace(/\\text\{([^}]*)\}/g, '$1');
+    out = out.replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)');
+    out = out.replace(/\\sqrt\{([^}]*)\}/g, '√($1)');
+    out = out.replace(/\\left\(/g, '(').replace(/\\right\)/g, ')');
+    out = out.replace(/\\left\[/g, '[').replace(/\\right\]/g, ']');
+    return out;
+}
+const MathExpr = ({ tex, display })=>{
+    const formatted = (0,external_react_namespaceObject.useMemo)(()=>{
+        const clean = formatMathUnicode(tex);
+        const tokens = [];
+        const re = /([A-Za-z0-9\u0391-\u03C9)+]+)(?:_\{([^}]+)\}|_([A-Za-z0-9])|\^\{([^}]+)\}|\^([A-Za-z0-9]))/g;
+        let last = 0;
+        let m;
+        let k = 0;
+        while((m = re.exec(clean)) !== null){
+            if (m.index > last) tokens.push(clean.slice(last, m.index));
+            const base = m[1];
+            const sub = m[2] ?? m[3];
+            const sup = m[4] ?? m[5];
+            tokens.push(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                children: [
+                    base,
+                    sub && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sub", {
+                        style: {
+                            fontSize: '0.72em',
+                            lineHeight: 0
+                        },
+                        children: sub
+                    }),
+                    sup && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sup", {
+                        style: {
+                            fontSize: '0.72em',
+                            lineHeight: 0
+                        },
+                        children: sup
+                    })
+                ]
+            }, k++));
+            last = re.lastIndex;
+        }
+        if (last < clean.length) tokens.push(clean.slice(last));
+        return tokens;
+    }, [
+        tex
+    ]);
+    if (display) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-math-block",
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                className: "adk-math-expr",
+                children: formatted
+            })
+        });
+    }
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+        className: "adk-math-inline",
+        children: formatted
+    });
+};
+
+;// CONCATENATED MODULE: ./src/client/components/doc/MermaidRenderer.tsx
+
+
+
 function parseSequenceDiagram(code) {
     const lines = code.split('\n').map((l)=>l.trim()).filter((l)=>l && !l.startsWith('%%'));
     if (!lines[0]?.toLowerCase().startsWith('sequencediagram')) return null;
@@ -32087,8 +32327,7 @@ const MermaidRenderer = ({ code })=>{
                                 const y = rowStartY + idx * rowH;
                                 const x1 = xFor(m.from);
                                 const x2 = xFor(m.to);
-                                const isSelf = m.from === m.to;
-                                if (isSelf) {
+                                if (m.from === m.to) {
                                     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
                                         children: [
                                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
@@ -32257,117 +32496,14 @@ const MermaidRenderer = ({ code })=>{
         ]
     });
 };
-// ============================================================================
-// 4. Excalidraw Whiteboard SVG Renderer (shared layers via ExcalidrawSvg.tsx)
-// ============================================================================
-const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull })=>{
-    const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
-    const visible = (0,external_react_namespaceObject.useMemo)(()=>extractExcalidrawElements(scene, frameId), [
-        scene,
-        frameId
-    ]);
-    const { vbX, vbY, vbW, vbH } = (0,external_react_namespaceObject.useMemo)(()=>computeExcalidrawBounds(visible), [
-        visible
-    ]);
-    if (visible.length === 0) {
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            className: "adk-doc-card",
-            style: {
-                padding: 14,
-                color: 'var(--adk-muted)',
-                fontSize: 12
-            },
-            children: "白板内容为空"
-        });
-    }
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-doc-card",
-        style: {
-            padding: '12px 14px'
-        },
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: 8
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                        style: {
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: 'var(--adk-ink-2)'
-                        },
-                        children: [
-                            title ?? 'Whiteboard',
-                            frameId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                className: "adk-badge",
-                                style: {
-                                    marginLeft: 8
-                                },
-                                children: frameId
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            gap: 4
-                        },
-                        children: [
-                            onOpenFull && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                onClick: onOpenFull,
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
-                                        size: 12
-                                    }),
-                                    "打开白板"
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                onClick: ()=>setExpanded((v)=>!v),
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
-                                        size: 12
-                                    }),
-                                    expanded ? '收起高度' : '放大查看'
-                                ]
-                            })
-                        ]
-                    })
-                ]
-            }),
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    borderRadius: 8,
-                    background: '#fafaf9',
-                    border: '1px solid var(--adk-border)',
-                    padding: 8,
-                    overflowX: 'auto'
-                },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
-                    viewBox: `${vbX} ${vbY} ${vbW} ${vbH}`,
-                    style: {
-                        width: '100%',
-                        maxHeight: expanded ? 640 : 320,
-                        height: 'auto',
-                        display: 'block'
-                    },
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawSvgLayers, {
-                        elements: visible,
-                        markerId: `adk-ex-doc-${frameId ?? 'all'}`
-                    })
-                })
-            })
-        ]
-    });
-};
+
+;// CONCATENATED MODULE: ./src/client/components/doc/RichInlineXml.tsx
+
+
+
+
+
+
 const RichInlineXml = ({ xml, ctx })=>{
     const nodes = (0,external_react_namespaceObject.useMemo)(()=>parseXmlFragment(xml), [
         xml
@@ -32412,16 +32548,19 @@ const RichInlineXml = ({ xml, ctx })=>{
                         children: renderNodes(node.children, k)
                     }, k);
                 case 'a':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
-                        href: node.attrs.href ?? '#',
-                        target: "_blank",
-                        rel: "noreferrer",
-                        style: {
-                            color: 'var(--adk-accent)',
-                            textDecoration: 'underline'
-                        },
-                        children: renderNodes(node.children, k)
-                    }, k);
+                    {
+                        const safeHref = sanitizeSafeHref(node.attrs.href);
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
+                            href: safeHref,
+                            target: safeHref.startsWith('#') ? undefined : '_blank',
+                            rel: "noopener noreferrer",
+                            style: {
+                                color: 'var(--adk-accent)',
+                                textDecoration: 'underline'
+                            },
+                            children: renderNodes(node.children, k)
+                        }, k);
+                    }
                 case 'math':
                     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
                         tex: decodeXmlEntities(node.rawInner),
@@ -32534,6 +32673,13 @@ const RichInlineXml = ({ xml, ctx })=>{
     });
 };
 
+;// CONCATENATED MODULE: ./src/client/components/DocRichRenderers.tsx
+
+
+
+
+
+
 ;// CONCATENATED MODULE: ./src/client/components/DocumentView.tsx
 
 
@@ -32542,7 +32688,7 @@ const RichInlineXml = ({ xml, ctx })=>{
 
 
 
-const TiptapBlockEditor = ({ block, onSaveMarkdown })=>{
+const TiptapBlockEditor = ({ block, onSaveMarkdown, onCancel })=>{
     const timerRef = (0,external_react_namespaceObject.useRef)(null);
     const lastCommittedRef = (0,external_react_namespaceObject.useRef)(block.markdown);
     const editor = useEditor({
@@ -32550,6 +32696,18 @@ const TiptapBlockEditor = ({ block, onSaveMarkdown })=>{
             StarterKit
         ],
         content: block.markdown,
+        autofocus: 'end',
+        onBlur: ({ editor: ed })=>{
+            const text = ed.getText({
+                blockSeparator: '\n'
+            });
+            if (timerRef.current) clearTimeout(timerRef.current);
+            if (text !== lastCommittedRef.current) {
+                lastCommittedRef.current = text;
+                onSaveMarkdown(text);
+            }
+            onCancel?.();
+        },
         onUpdate: ({ editor: ed })=>{
             const text = ed.getText({
                 blockSeparator: '\n'
@@ -32560,7 +32718,7 @@ const TiptapBlockEditor = ({ block, onSaveMarkdown })=>{
                     lastCommittedRef.current = text;
                     onSaveMarkdown(text);
                 }
-            }, 500);
+            }, 600);
         }
     });
     (0,external_react_namespaceObject.useEffect)(()=>{
@@ -32585,6 +32743,21 @@ const TiptapBlockEditor = ({ block, onSaveMarkdown })=>{
             fontSize,
             fontWeight: isHeading ? 650 : 400,
             letterSpacing: isHeading ? '-0.02em' : undefined
+        },
+        onKeyDown: (e)=>{
+            if (e.key === 'Escape') {
+                onCancel?.();
+            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editor) {
+                e.preventDefault();
+                const text = editor.getText({
+                    blockSeparator: '\n'
+                });
+                if (text !== lastCommittedRef.current) {
+                    lastCommittedRef.current = text;
+                    onSaveMarkdown(text);
+                }
+                onCancel?.();
+            }
         },
         children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(EditorContent, {
             editor: editor
@@ -32647,6 +32820,8 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
         payload.embeddedWhiteboards
     ]);
     const [mode, setMode] = (0,external_react_namespaceObject.useState)('read');
+    const [editingBlockId, setEditingBlockId] = (0,external_react_namespaceObject.useState)(null);
+    const [rawBlockDraft, setRawBlockDraft] = (0,external_react_namespaceObject.useState)('');
     const [showOutline, setShowOutline] = (0,external_react_namespaceObject.useState)(false);
     const [copiedId, setCopiedId] = (0,external_react_namespaceObject.useState)(null);
     const [statusNotice, setStatusNotice] = (0,external_react_namespaceObject.useState)(null);
@@ -32704,7 +32879,7 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
         setShowOutline(false);
     };
     const handleReaderMouseUp = ()=>{
-        if (mode !== 'read') return;
+        if (mode !== 'read' || editingBlockId) return;
         const sel = window.getSelection();
         if (!sel || sel.isCollapsed) {
             setSelectionPop(null);
@@ -32715,20 +32890,32 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             setSelectionPop(null);
             return;
         }
-        const anchorNode = sel.anchorNode;
-        const el = anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement;
-        const blockEl = el?.closest('[data-block-id]');
-        const blockId = blockEl?.getAttribute('data-block-id');
-        if (!blockId) {
+        const findBlockId = (node)=>{
+            const el = node instanceof Element ? node : node?.parentElement;
+            return el?.closest('[data-block-id]')?.getAttribute('data-block-id') ?? null;
+        };
+        const anchorBlockId = findBlockId(sel.anchorNode);
+        const focusBlockId = findBlockId(sel.focusNode);
+        if (!anchorBlockId && !focusBlockId) {
             setSelectionPop(null);
             return;
         }
+        let primaryBlockId = anchorBlockId ?? focusBlockId;
+        const crossBlock = Boolean(anchorBlockId && focusBlockId && anchorBlockId !== focusBlockId);
+        if (crossBlock) {
+            const idxA = blocks.findIndex((b)=>b.blockId === anchorBlockId);
+            const idxF = blocks.findIndex((b)=>b.blockId === focusBlockId);
+            if (idxF !== -1 && (idxA === -1 || idxF < idxA)) {
+                primaryBlockId = focusBlockId;
+            }
+        }
         const rect = sel.getRangeAt(0).getBoundingClientRect();
+        const prefix = crossBlock ? '[跨段] ' : '';
         setSelectionPop({
             x: rect.left + rect.width / 2,
             y: Math.max(44, rect.top - 8),
-            blockId,
-            quote: text.slice(0, 180)
+            blockId: primaryBlockId,
+            quote: `${prefix}${text}`.slice(0, 220)
         });
     };
     const handleXmlUpload = async (e)=>{
@@ -33127,20 +33314,24 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             });
         }
         if (block.type === 'image') {
+            const safeSrc = sanitizeSafeImageSrc(block.imageSrc);
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("figure", {
                 style: {
                     margin: 0
                 },
                 children: [
-                    block.imageSrc && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("img", {
-                        src: block.imageSrc,
-                        alt: block.imageCaption ?? '',
+                    safeSrc ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("img", {
+                        src: safeSrc,
+                        alt: block.imageAlt ?? block.imageCaption ?? '',
                         style: {
                             maxWidth: '100%',
                             borderRadius: 10,
                             border: '1px solid var(--adk-border)'
                         }
-                    }),
+                    }) : block.imageSrc ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-badge adk-badge-warn",
+                        children: "已拦截不安全图片地址"
+                    }) : null,
                     block.imageCaption && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("figcaption", {
                         style: {
                             fontSize: 12,
@@ -33300,10 +33491,6 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
                                         '阅读'
                                     ],
                                     [
-                                        'edit',
-                                        '编辑'
-                                    ],
-                                    [
                                         'xml',
                                         'XML'
                                     ]
@@ -33313,10 +33500,18 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
                                         "data-active": mode === m,
                                         onClick: ()=>{
                                             setSelectionPop(null);
+                                            setEditingBlockId(null);
                                             setMode(m);
                                         },
                                         children: label
                                     }, m))
+                            }),
+                            mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                style: {
+                                    fontSize: 11,
+                                    color: 'var(--adk-muted)'
+                                },
+                                children: "双击段落可就地编辑"
                             }),
                             headings.length > 0 && mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
@@ -33516,14 +33711,71 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
                                         style: {
                                             minWidth: 0
                                         },
+                                        onDoubleClick: ()=>{
+                                            if (mode !== 'read' || editingBlockId === block.blockId) return;
+                                            if (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote' || block.type === 'code' || block.type === 'mermaid' || block.type === 'math') {
+                                                setSelectionPop(null);
+                                                setEditingBlockId(block.blockId);
+                                                setRawBlockDraft(block.markdown);
+                                            }
+                                        },
                                         children: [
-                                            mode === 'edit' && (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(TiptapBlockEditor, {
+                                            editingBlockId === block.blockId && (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(TiptapBlockEditor, {
                                                 block: block,
                                                 onSaveMarkdown: (md)=>void onCommitEdit({
                                                         kind: 'doc_block_edit',
                                                         blockId: block.blockId,
                                                         markdown: md
+                                                    }),
+                                                onCancel: ()=>setEditingBlockId(null)
+                                            }) : editingBlockId === block.blockId && (block.type === 'code' || block.type === 'mermaid' || block.type === 'math') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                className: "adk-doc-card",
+                                                style: {
+                                                    padding: 10,
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: 8
+                                                },
+                                                children: [
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                                                        className: "adk-notes-textarea",
+                                                        autoFocus: true,
+                                                        value: rawBlockDraft,
+                                                        onChange: (e)=>setRawBlockDraft(e.target.value),
+                                                        style: {
+                                                            minHeight: 110,
+                                                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+                                                        }
+                                                    }),
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                        style: {
+                                                            display: 'flex',
+                                                            gap: 6,
+                                                            justifyContent: 'flex-end'
+                                                        },
+                                                        children: [
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                                type: "button",
+                                                                className: "adk-btn adk-btn-sm",
+                                                                onClick: ()=>setEditingBlockId(null),
+                                                                children: "取消"
+                                                            }),
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                                type: "button",
+                                                                className: "adk-btn adk-btn-primary adk-btn-sm",
+                                                                onClick: ()=>{
+                                                                    void onCommitEdit({
+                                                                        kind: 'doc_block_edit',
+                                                                        blockId: block.blockId,
+                                                                        markdown: rawBlockDraft
+                                                                    });
+                                                                    setEditingBlockId(null);
+                                                                },
+                                                                children: "保存局部块"
+                                                            })
+                                                        ]
                                                     })
+                                                ]
                                             }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                                 "data-commented": openComments.length > 0 ? 'true' : undefined,
                                                 children: renderReadBlock(block)

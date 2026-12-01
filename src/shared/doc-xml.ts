@@ -15,13 +15,58 @@ export interface XmlNode {
   rawOuter: string;
 }
 
-const VOID_TAGS = new Set([
-  'hr',
-  'br',
-  'img',
-  'ref',
-  'footnote',
-]);
+const VOID_TAGS = new Set(['hr', 'br', 'img', 'ref', 'footnote']);
+const RAW_TEXT_TAGS = new Set(['mermaid', 'codeblock', 'math']);
+
+// ============================================================================
+// URL / SVG Sanitization (XSS & Protocol Allowlist)
+// ============================================================================
+
+export function sanitizeSafeHref(raw: string | undefined): string {
+  if (!raw) return '#';
+  const trimmed = raw.trim();
+  if (!trimmed) return '#';
+  if (trimmed.startsWith('#') || trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') ? '#' : trimmed;
+  }
+  const colonIdx = trimmed.indexOf(':');
+  if (colonIdx === -1) return trimmed;
+  const scheme = trimmed.slice(0, colonIdx + 1).toLowerCase();
+  if (scheme === 'http:' || scheme === 'https:' || scheme === 'mailto:') {
+    return trimmed;
+  }
+  return '#';
+}
+
+export function sanitizeSafeImageSrc(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('assets/') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+    return trimmed;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('https://') || lower.startsWith('http://')) {
+    return trimmed;
+  }
+  if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
+export function sanitizeSvgMarkup(rawSvg: string): string {
+  return rawSvg
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'href="#"');
+}
+
+// ============================================================================
+// LiteXML Entity Helpers & Dirty-Input Tolerant Tokenizer
+// ============================================================================
 
 export function decodeXmlEntities(input: string): string {
   return input
@@ -60,9 +105,33 @@ function parseAttributes(raw: string): Record<string, string> {
   return attrs;
 }
 
+function findTagClose(xml: string, openLt: number): number {
+  let gt = openLt + 1;
+  let inQuote: '"' | "'" | null = null;
+  while (gt < xml.length) {
+    const ch = xml[gt]!;
+    if (inQuote) {
+      if (ch === inQuote) inQuote = null;
+    } else if (ch === '"' || ch === "'") {
+      inQuote = ch;
+    } else if (ch === '>') {
+      return gt;
+    } else if (ch === '<' && !inQuote) {
+      // Unescaped '<' encountered before '>', meaning openLt was likely a literal comparison operator.
+      return -1;
+    }
+    gt++;
+  }
+  return -1;
+}
+
+function isPlausibleOpenTag(inner: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
+}
+
 /**
- * Pure TypeScript LiteXML tokenizer supporting nested tags, self-closing tags,
- * attributes, and `<![CDATA[...]]>` sections without relying on browser DOMParser.
+ * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
+ * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
  */
 export function parseXmlFragment(xml: string): Array<XmlNode | string> {
   const root: Array<XmlNode | string> = [];
@@ -109,65 +178,74 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
       if (txt) pushNode(txt);
     }
 
+    // Closing tag `</tag>`
     if (xml.startsWith('</', lt)) {
-      const gt = xml.indexOf('>', lt + 2);
-      if (gt === -1) break;
-      const closeTag = xml.slice(lt + 2, gt).trim().toLowerCase();
-      // Unwind matching tag cleanly even if an inner tag wasn't closed.
-      let matchIdx = -1;
-      for (let s = stack.length - 1; s >= 0; s--) {
-        if (stack[s]!.tag === closeTag) {
-          matchIdx = s;
-          break;
+      const closeMatch = xml.slice(lt).match(/^<\/([A-Za-z_][A-Za-z0-9_:-]*)\s*>/);
+      if (closeMatch) {
+        const closeTag = closeMatch[1]!.toLowerCase();
+        const closeEnd = lt + closeMatch[0].length;
+        let matchIdx = -1;
+        for (let s = stack.length - 1; s >= 0; s--) {
+          if (stack[s]!.tag === closeTag) {
+            matchIdx = s;
+            break;
+          }
         }
-      }
-      if (matchIdx !== -1) {
-        while (stack.length > matchIdx) {
-          const popped = stack.pop()!;
-          const finished: XmlNode = {
-            tag: popped.tag,
-            attrs: popped.attrs,
-            children: popped.children,
-            rawInner: xml.slice(popped.innerStartIdx, lt),
-            rawOuter: xml.slice(popped.startIdx, gt + 1),
-          };
-          pushNode(finished);
+        if (matchIdx !== -1) {
+          while (stack.length > matchIdx) {
+            const popped = stack.pop()!;
+            pushNode({
+              tag: popped.tag,
+              attrs: popped.attrs,
+              children: popped.children,
+              rawInner: xml.slice(popped.innerStartIdx, lt),
+              rawOuter: xml.slice(popped.startIdx, closeEnd),
+            });
+          }
         }
+        i = closeEnd;
+        continue;
       }
-      i = gt + 1;
+      // Malformed closing sequence: emit literal '<'
+      pushNode('<');
+      i = lt + 1;
       continue;
     }
 
-    // Opening or self-closing tag
-    let gt = lt + 1;
-    let inQuote: '"' | "'" | null = null;
-    while (gt < len) {
-      const ch = xml[gt]!;
-      if (inQuote) {
-        if (ch === inQuote) inQuote = null;
-      } else if (ch === '"' || ch === "'") {
-        inQuote = ch;
-      } else if (ch === '>') {
-        break;
-      }
-      gt++;
+    // Must start with `[A-Za-z_]` to be an XML opening tag; otherwise treat `<` as literal (e.g. `x < 10`)
+    const nextCh = xml[lt + 1] ?? '';
+    if (!/[A-Za-z_]/.test(nextCh)) {
+      pushNode('<');
+      i = lt + 1;
+      continue;
     }
-    if (gt >= len) break;
+
+    const gt = findTagClose(xml, lt);
+    if (gt === -1) {
+      pushNode('<');
+      i = lt + 1;
+      continue;
+    }
 
     const rawTagContent = xml.slice(lt + 1, gt).trim();
-    const selfClosing = rawTagContent.endsWith('/') || VOID_TAGS.has(rawTagContent.split(/\s/)[0]!.toLowerCase());
-    const cleanContent = rawTagContent.endsWith('/') ? rawTagContent.slice(0, -1).trim() : rawTagContent;
+    const selfClosingExplicit = rawTagContent.endsWith('/');
+    const cleanContent = selfClosingExplicit
+      ? rawTagContent.slice(0, -1).trim()
+      : rawTagContent;
+
+    if (!isPlausibleOpenTag(cleanContent)) {
+      pushNode('<');
+      i = lt + 1;
+      continue;
+    }
+
     const spaceIdx = cleanContent.search(/\s/);
     const tagName = (spaceIdx === -1 ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
     const attrStr = spaceIdx === -1 ? '' : cleanContent.slice(spaceIdx + 1);
     const attrs = parseAttributes(attrStr);
+    const isVoid = selfClosingExplicit || VOID_TAGS.has(tagName);
 
-    if (!tagName) {
-      i = gt + 1;
-      continue;
-    }
-
-    if (selfClosing) {
+    if (isVoid) {
       pushNode({
         tag: tagName,
         attrs,
@@ -175,15 +253,38 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
         rawInner: '',
         rawOuter: xml.slice(lt, gt + 1),
       });
-    } else {
-      stack.push({
-        tag: tagName,
-        attrs,
-        children: [],
-        startIdx: lt,
-        innerStartIdx: gt + 1,
-      });
+      i = gt + 1;
+      continue;
     }
+
+    // For raw-text tags (<math>, <mermaid>, <codeblock>), scan directly for their matching `</tag>`
+    // so expressions like `<math>a < b && c > d</math>` don't parse `< b` as markup.
+    if (RAW_TEXT_TAGS.has(tagName)) {
+      const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
+      const rest = xml.slice(gt + 1);
+      const closeHit = closeRe.exec(rest);
+      if (closeHit) {
+        const rawInner = rest.slice(0, closeHit.index);
+        const endPos = gt + 1 + closeHit.index + closeHit[0].length;
+        pushNode({
+          tag: tagName,
+          attrs,
+          children: [decodeXmlEntities(rawInner)],
+          rawInner,
+          rawOuter: xml.slice(lt, endPos),
+        });
+        i = endPos;
+        continue;
+      }
+    }
+
+    stack.push({
+      tag: tagName,
+      attrs,
+      children: [],
+      startIdx: lt,
+      innerStartIdx: gt + 1,
+    });
     i = gt + 1;
   }
 
@@ -305,6 +406,15 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
   const warnings: string[] = [];
   const topNodes = parseXmlFragment(xml);
   const docNode = topNodes.find((n): n is XmlNode => typeof n !== 'string' && n.tag === 'doc');
+
+  // Detect unclosed or dangling root structure if non-trivial text ended up outside tags
+  if (docNode) {
+    const danglingText = docNode.children.filter((n): n is string => typeof n === 'string' && n.trim().length > 0);
+    if (danglingText.length > 0) {
+      warnings.push(`Document contains unwrapped text outside block tags: "${danglingText[0]!.trim().slice(0, 60)}"`);
+    }
+  }
+
   const elements = docNode
     ? docNode.children.filter((n): n is XmlNode => typeof n !== 'string')
     : topNodes.filter((n): n is XmlNode => typeof n !== 'string');
@@ -324,7 +434,8 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         type: 'heading',
         level,
         markdown: extractPlainText(node.children),
-        rawXml: node.rawOuter,
+        rawXml: node.rawInner,
+        rawOuterXml: node.rawOuter,
         ...(asks.length ? { asks } : {}),
         ...(refs.length ? { refs } : {}),
       });
@@ -337,6 +448,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         type: 'paragraph',
         markdown: extractPlainText(node.children),
         rawXml: node.rawInner,
+        rawOuterXml: node.rawOuter,
         ...(asks.length ? { asks } : {}),
         ...(refs.length ? { refs } : {}),
       });
@@ -353,6 +465,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         alertType,
         markdown: extractPlainText(node.children),
         rawXml: node.rawInner,
+        rawOuterXml: node.rawOuter,
         ...(asks.length ? { asks } : {}),
         ...(refs.length ? { refs } : {}),
       });
@@ -364,7 +477,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         blockId,
         type: 'mermaid',
         markdown: decodeXmlEntities(node.rawInner).trim(),
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
       });
       return;
     }
@@ -374,7 +487,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         blockId,
         type: 'math',
         markdown: decodeXmlEntities(node.rawInner).trim(),
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
       });
       return;
     }
@@ -387,7 +500,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         type: 'code',
         codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
         markdown: codeText.replace(/^\n+|\n+$/g, ''),
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
       });
       return;
     }
@@ -405,7 +518,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         type: 'chart',
         markdown: typeof chartSpec?.title === 'string' ? chartSpec.title : 'Chart',
         chartSpec,
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
       });
       return;
     }
@@ -423,7 +536,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         type: 'steps',
         steps,
         markdown: steps.map((s) => `${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
         ...(asks.length ? { asks } : {}),
         ...(refs.length ? { refs } : {}),
       });
@@ -449,7 +562,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         markdown: tableRows
           .map((r) => `| ${r.map((c) => extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`)
           .join('\n'),
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
         ...(refs.length ? { refs } : {}),
       });
       return;
@@ -467,9 +580,11 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         blockId,
         type: 'details',
         summary: node.attrs.summary ?? '详情',
+        detailsOpen: node.attrs.open === 'true',
         codeLang,
         markdown,
         rawXml: node.rawInner,
+        rawOuterXml: node.rawOuter,
         ...(asks.length ? { asks } : {}),
         ...(refs.length ? { refs } : {}),
       });
@@ -503,7 +618,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
                 : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`,
           )
           .join('\n'),
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
         ...(refs.length ? { refs } : {}),
       });
       return;
@@ -515,6 +630,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         type: 'quote',
         markdown: extractPlainText(node.children),
         rawXml: node.rawInner,
+        rawOuterXml: node.rawOuter,
         ...(refs.length ? { refs } : {}),
       });
       return;
@@ -525,7 +641,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         blockId,
         type: 'hr',
         markdown: '---',
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
       });
       return;
     }
@@ -535,11 +651,12 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         blockId,
         type: 'image',
         imageSrc: node.attrs.src ?? '',
+        imageAlt: node.attrs.alt,
         imageWidth: node.attrs.width,
         imageHeight: node.attrs.height,
         imageCaption: node.attrs.caption,
         markdown: node.attrs.caption ?? node.attrs.alt ?? '',
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
       });
       return;
     }
@@ -556,18 +673,18 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         type: 'footnote_section',
         footnotes,
         markdown: footnotes.map((f) => `[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
-        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
       });
       return;
     }
 
-    // Fallback generic block
     warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
     blocks.push({
       blockId,
       type: 'paragraph',
       markdown: extractPlainText(node.children),
-      rawXml: node.rawOuter,
+      rawXml: node.rawInner,
+      rawOuterXml: node.rawOuter,
       ...(asks.length ? { asks } : {}),
       ...(refs.length ? { refs } : {}),
     });
@@ -576,15 +693,23 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
   return { blocks, warnings };
 }
 
+/**
+ * Lossless serialization: whenever a block still carries `rawOuterXml`
+ * (untouched since parse/creation), emit its exact original outer XML verbatim
+ * instead of lossily regenerating tags/attributes/comments.
+ */
 export function serializeDocToXml(blocks: DocBlock[]): string {
   const lines: string[] = ['<doc>'];
   for (const b of blocks) {
+    if (b.rawOuterXml) {
+      lines.push(`  ${b.rawOuterXml.trim()}`);
+      continue;
+    }
+
     const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
     if (b.type === 'heading') {
       const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
-      const inner = b.rawXml && b.rawXml.startsWith('<h')
-        ? parseXmlFragment(b.rawXml).find((n): n is XmlNode => typeof n !== 'string')?.rawInner ?? escapeXmlText(b.markdown)
-        : escapeXmlText(b.markdown);
+      const inner = b.rawXml ?? escapeXmlText(b.markdown);
       lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
     } else if (b.type === 'paragraph') {
       const inner = b.rawXml ?? escapeXmlText(b.markdown);
@@ -604,10 +729,11 @@ export function serializeDocToXml(blocks: DocBlock[]): string {
       lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
     } else if (b.type === 'details') {
       const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
+      const openAttr = b.detailsOpen !== undefined ? ` open="${b.detailsOpen}"` : '';
       const inner = b.codeLang
         ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>`
         : (b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`);
-      lines.push(`  <details${idAttr}${sumAttr}>${inner}</details>`);
+      lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
     } else if (b.type === 'steps' && b.steps) {
       lines.push(`  <steps${idAttr}>`);
       for (const st of b.steps) {
@@ -640,15 +766,16 @@ export function serializeDocToXml(blocks: DocBlock[]): string {
       lines.push(`  <hr${idAttr} />`);
     } else if (b.type === 'image') {
       const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
-      lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${cap} />`);
+      const alt = b.imageAlt ? ` alt="${escapeXmlAttr(b.imageAlt)}"` : '';
+      const w = b.imageWidth !== undefined ? ` width="${escapeXmlAttr(String(b.imageWidth))}"` : '';
+      const h = b.imageHeight !== undefined ? ` height="${escapeXmlAttr(String(b.imageHeight))}"` : '';
+      lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${alt}${w}${h}${cap} />`);
     } else if (b.type === 'footnote_section' && b.footnotes) {
       lines.push(`  <footnote-section${idAttr}>`);
       for (const f of b.footnotes) {
         lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
       }
       lines.push('  </footnote-section>');
-    } else if (b.rawXml) {
-      lines.push(`  ${b.rawXml}`);
     } else {
       lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
     }

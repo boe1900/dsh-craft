@@ -849,7 +849,7 @@ export class ArtifactStore {
       const nextBlocks = current.payload.blocks.map((b) => {
         if (b.blockId !== m.blockId) return b;
         recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
-        return { ...b, markdown: m.markdown, rawXml: undefined };
+        return { ...b, markdown: m.markdown, rawXml: undefined, rawOuterXml: undefined };
       });
       nextPayload = {
         ...current.payload,
@@ -861,6 +861,10 @@ export class ArtifactStore {
         b.blockId === m.blockId && b.asks
           ? {
               ...b,
+              ...(b.rawXml ? { rawXml: updateAskInXml(b.rawXml, m.askId, m.chosenValue) } : {}),
+              ...(b.rawOuterXml
+                ? { rawOuterXml: updateAskInXml(b.rawOuterXml, m.askId, m.chosenValue) }
+                : {}),
               asks: b.asks.map((a) =>
                 a.askId === m.askId ? { ...a, chosenValue: m.chosenValue } : a,
               ),
@@ -883,7 +887,22 @@ export class ArtifactStore {
       };
     } else if (m.kind === 'doc_xml_replace' && current.payload.kind === 'document') {
       const { blocks: parsedBlocks } = parseDocXml(m.xml);
-      recordChange('doc_block', current.id, 'xml', current.payload.xml ?? '', m.xml);
+      const prevMap = new Map(current.payload.blocks.map((b) => [b.blockId, b.rawOuterXml ?? b.markdown]));
+      const nextMap = new Map(parsedBlocks.map((b) => [b.blockId, b.rawOuterXml ?? b.markdown]));
+      const changedIds: string[] = [];
+      for (const [id, content] of nextMap) {
+        if (prevMap.get(id) !== content) changedIds.push(id);
+      }
+      for (const id of prevMap.keys()) {
+        if (!nextMap.has(id)) changedIds.push(`-${id}`);
+      }
+      recordChange(
+        'doc_block',
+        current.id,
+        'xml_summary',
+        { blocks: current.payload.blocks.length },
+        { blocks: parsedBlocks.length, changedIds: changedIds.slice(0, 20) },
+      );
       nextPayload = {
         ...current.payload,
         xml: m.xml,

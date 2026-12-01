@@ -1,3 +1,4 @@
+import { parseDocXml, sanitizeSafeImageSrc } from '../shared/doc-xml.js';
 import { parseTweaksFromHtml } from '../shared/tweaks.js';
 import type {
   Artifact,
@@ -193,8 +194,29 @@ export function runStaticDiagnostics(
       });
     }
   } else if (p.kind === 'document') {
+    if (p.xml) {
+      const { warnings: xmlWarnings } = parseDocXml(p.xml);
+      for (const w of xmlWarnings) {
+        issues.push({
+          code: 'W_DOC_XML_PARSE',
+          severity: 'warning',
+          source: 'static',
+          location: 'doc.xml',
+          message: w,
+        });
+      }
+    }
     const blockIds = new Set<string>();
     for (const block of p.blocks) {
+      if (block.type === 'image' && block.imageSrc && !sanitizeSafeImageSrc(block.imageSrc)) {
+        issues.push({
+          code: 'W_UNSAFE_IMAGE_SRC',
+          severity: 'warning',
+          source: 'static',
+          location: block.blockId,
+          message: `Blocked unsafe image URL protocol on block "${block.blockId}".`,
+        });
+      }
       if (blockIds.has(block.blockId)) {
         issues.push({
           code: 'E_DUPLICATE_ID',

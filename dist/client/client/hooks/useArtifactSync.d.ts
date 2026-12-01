@@ -255,6 +255,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 summary?: string | undefined;
                 level?: number | undefined;
                 rawXml?: string | undefined;
+                rawOuterXml?: string | undefined;
+                detailsOpen?: boolean | undefined;
                 alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
                 ordered?: boolean | undefined;
                 listStart?: number | undefined;
@@ -272,6 +274,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     ref: string;
                 }[] | undefined;
                 imageSrc?: string | undefined;
+                imageAlt?: string | undefined;
                 imageWidth?: string | number | undefined;
                 imageHeight?: string | number | undefined;
                 imageCaption?: string | undefined;
@@ -607,6 +610,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 summary?: string | undefined;
                 level?: number | undefined;
                 rawXml?: string | undefined;
+                rawOuterXml?: string | undefined;
+                detailsOpen?: boolean | undefined;
                 alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
                 ordered?: boolean | undefined;
                 listStart?: number | undefined;
@@ -624,6 +629,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     ref: string;
                 }[] | undefined;
                 imageSrc?: string | undefined;
+                imageAlt?: string | undefined;
                 imageWidth?: string | number | undefined;
                 imageHeight?: string | number | undefined;
                 imageCaption?: string | undefined;
@@ -955,6 +961,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 summary?: string | undefined;
                 level?: number | undefined;
                 rawXml?: string | undefined;
+                rawOuterXml?: string | undefined;
+                detailsOpen?: boolean | undefined;
                 alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
                 ordered?: boolean | undefined;
                 listStart?: number | undefined;
@@ -972,6 +980,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     ref: string;
                 }[] | undefined;
                 imageSrc?: string | undefined;
+                imageAlt?: string | undefined;
                 imageWidth?: string | number | undefined;
                 imageHeight?: string | number | undefined;
                 imageCaption?: string | undefined;
@@ -1303,6 +1312,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 summary?: string | undefined;
                 level?: number | undefined;
                 rawXml?: string | undefined;
+                rawOuterXml?: string | undefined;
+                detailsOpen?: boolean | undefined;
                 alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
                 ordered?: boolean | undefined;
                 listStart?: number | undefined;
@@ -1320,6 +1331,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     ref: string;
                 }[] | undefined;
                 imageSrc?: string | undefined;
+                imageAlt?: string | undefined;
                 imageWidth?: string | number | undefined;
                 imageHeight?: string | number | undefined;
                 imageCaption?: string | undefined;

@@ -25,7 +25,6 @@ export declare class ArtifactStore {
     get baseDir(): string;
     onUpdate(listener: StoreListener): () => void;
     private emitUpdate;
-    private filePath;
     private lookupSync;
     read(artifactId: string): Promise<Artifact | undefined>;
     require(artifactId: string): Promise<Artifact>;

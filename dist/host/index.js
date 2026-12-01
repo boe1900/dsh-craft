@@ -1,9 +1,9 @@
 import schemastery from "@deepseek-ai/schemastery";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { randomUUID } from "node:crypto";
+import node_path from "node:path";
 import node_fs from "node:fs";
 import promises from "node:fs/promises";
-import node_path from "node:path";
 import { z } from "zod";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 const CRAFT_RPC_CHANNEL = '/dsh-craft';
@@ -1399,6 +1399,349 @@ const CommentReplyInputSchema = z.object({
     reply: z.string(),
     resolve: z.boolean().default(true)
 });
+const ARTIFACT_KINDS = [
+    'document',
+    'whiteboard',
+    'html',
+    'slides',
+    'artboard',
+    'verify'
+];
+function assertSafeSegment(id, label = 'id') {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)) throw new Error(`Invalid ${label} "${id}"`);
+    return id;
+}
+function artifactDirPath(rootDir, kind, artifactId) {
+    assertSafeSegment(artifactId, 'artifactId');
+    return node_path.join(rootDir, kind, artifactId);
+}
+async function writeFileAtomic(targetPath, content) {
+    await promises.mkdir(node_path.dirname(targetPath), {
+        recursive: true
+    });
+    const tmp = `${targetPath}.tmp.${process.pid}.${randomUUID().slice(0, 8)}`;
+    await promises.writeFile(tmp, content, 'utf8');
+    await promises.rename(tmp, targetPath);
+}
+async function pruneStaleFiles(dir, keepNames, ext) {
+    let entries;
+    try {
+        entries = await promises.readdir(dir, {
+            withFileTypes: true
+        });
+    } catch (err) {
+        if (err?.code === 'ENOENT') return;
+        throw err;
+    }
+    for (const entry of entries)if (entry.isFile() && entry.name.endsWith(ext) && !keepNames.has(entry.name)) await promises.rm(node_path.join(dir, entry.name), {
+        force: true
+    });
+}
+function parseCommentsRaw(raw) {
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.threads)) return parsed.threads;
+    return [];
+}
+function assembleArtifact(meta, comments, payload) {
+    return ArtifactSchema.parse({
+        id: meta.id,
+        sessionId: meta.sessionId,
+        title: meta.title,
+        rev: meta.rev,
+        updatedAt: meta.updatedAt,
+        lastEditedBy: meta.lastEditedBy,
+        humanEditSeq: meta.humanEditSeq,
+        agentAckedSeq: meta.agentAckedSeq,
+        pendingHumanChanges: meta.pendingHumanChanges,
+        diagnostics: meta.diagnostics,
+        comments,
+        payload
+    });
+}
+function readPayloadFromFiles(dir, meta, readText) {
+    const pm = meta.payloadMeta ?? {};
+    const requireText = (filePath)=>{
+        const val = readText(filePath);
+        if (void 0 === val) throw new Error(`Missing artifact file: ${filePath}`);
+        return val;
+    };
+    switch(meta.kind){
+        case 'document':
+            {
+                const xml = requireText(node_path.join(dir, 'doc.xml'));
+                const { blocks } = parseDocXml(xml);
+                return {
+                    kind: 'document',
+                    xml,
+                    blocks,
+                    ...pm.embeddedWhiteboards ? {
+                        embeddedWhiteboards: pm.embeddedWhiteboards
+                    } : {}
+                };
+            }
+        case 'html':
+            {
+                const html = requireText(node_path.join(dir, 'index.html'));
+                return {
+                    kind: 'html',
+                    ...pm,
+                    html
+                };
+            }
+        case 'whiteboard':
+            {
+                const pagesMeta = JSON.parse(requireText(node_path.join(dir, 'pages.json')));
+                const pages = (pagesMeta.pages ?? []).map((p)=>{
+                    const safePid = assertSafeSegment(p.id, 'pageId');
+                    const scene = JSON.parse(requireText(node_path.join(dir, 'pages', `${safePid}.excalidraw`)));
+                    return {
+                        id: p.id,
+                        name: p.name,
+                        scene
+                    };
+                });
+                const sceneRaw = readText(node_path.join(dir, 'scene.excalidraw'));
+                const activeScene = sceneRaw ? JSON.parse(sceneRaw) : pages[0]?.scene;
+                return {
+                    kind: 'whiteboard',
+                    activePageId: pagesMeta.activePageId,
+                    pages,
+                    ...activeScene ? {
+                        scene: activeScene
+                    } : {}
+                };
+            }
+        case 'slides':
+            {
+                const deck = JSON.parse(requireText(node_path.join(dir, 'deck.json')));
+                return {
+                    kind: 'slides',
+                    ...deck
+                };
+            }
+        case 'artboard':
+            {
+                const canvas = JSON.parse(requireText(node_path.join(dir, 'canvas.json')));
+                const variants = (canvas.variants ?? []).map((v)=>{
+                    const vid = assertSafeSegment(String(v.id ?? ''), 'variantId');
+                    const html = requireText(node_path.join(dir, 'variants', `${vid}.html`));
+                    return {
+                        ...v,
+                        html
+                    };
+                });
+                return {
+                    ...canvas,
+                    kind: 'artboard',
+                    variants
+                };
+            }
+        case 'verify':
+            {
+                const verify = JSON.parse(requireText(node_path.join(dir, 'verify.json')));
+                return {
+                    kind: 'verify',
+                    ...verify
+                };
+            }
+    }
+}
+function readOptionalSync(filePath) {
+    try {
+        return node_fs.readFileSync(filePath, 'utf8');
+    } catch (err) {
+        if (err?.code === 'ENOENT') return;
+        throw err;
+    }
+}
+function readArtifactSync(rootDir, artifactId) {
+    assertSafeSegment(artifactId, 'artifactId');
+    for (const kind of ARTIFACT_KINDS){
+        const dir = artifactDirPath(rootDir, kind, artifactId);
+        const metaRaw = readOptionalSync(node_path.join(dir, 'meta.json'));
+        if (void 0 !== metaRaw) try {
+            const meta = JSON.parse(metaRaw);
+            const comments = parseCommentsRaw(readOptionalSync(node_path.join(dir, 'comments.json')));
+            const payload = readPayloadFromFiles(dir, meta, readOptionalSync);
+            return assembleArtifact(meta, comments, payload);
+        } catch  {
+            break;
+        }
+    }
+}
+async function readArtifactAsync(rootDir, artifactId) {
+    assertSafeSegment(artifactId, 'artifactId');
+    for (const kind of ARTIFACT_KINDS){
+        const dir = artifactDirPath(rootDir, kind, artifactId);
+        const metaPath = node_path.join(dir, 'meta.json');
+        let metaRaw;
+        try {
+            metaRaw = await promises.readFile(metaPath, 'utf8');
+        } catch (err) {
+            if (err?.code === 'ENOENT') continue;
+            throw err;
+        }
+        const meta = JSON.parse(metaRaw);
+        const fileMap = new Map();
+        const loadOpt = async (p)=>{
+            try {
+                fileMap.set(p, await promises.readFile(p, 'utf8'));
+            } catch (err) {
+                if (err?.code !== 'ENOENT') throw err;
+            }
+        };
+        await loadOpt(node_path.join(dir, 'comments.json'));
+        if ('document' === meta.kind) await loadOpt(node_path.join(dir, 'doc.xml'));
+        else if ('html' === meta.kind) await loadOpt(node_path.join(dir, 'index.html'));
+        else if ('slides' === meta.kind) await loadOpt(node_path.join(dir, 'deck.json'));
+        else if ('verify' === meta.kind) await loadOpt(node_path.join(dir, 'verify.json'));
+        else if ('whiteboard' === meta.kind) {
+            await loadOpt(node_path.join(dir, 'pages.json'));
+            await loadOpt(node_path.join(dir, 'scene.excalidraw'));
+            const pagesMetaRaw = fileMap.get(node_path.join(dir, 'pages.json'));
+            if (pagesMetaRaw) {
+                const pm = JSON.parse(pagesMetaRaw);
+                await Promise.all((pm.pages ?? []).map((pg)=>loadOpt(node_path.join(dir, 'pages', `${assertSafeSegment(pg.id, 'pageId')}.excalidraw`))));
+            }
+        } else if ('artboard' === meta.kind) {
+            await loadOpt(node_path.join(dir, 'canvas.json'));
+            const canvasRaw = fileMap.get(node_path.join(dir, 'canvas.json'));
+            if (canvasRaw) {
+                const cv = JSON.parse(canvasRaw);
+                await Promise.all((cv.variants ?? []).map((v)=>loadOpt(node_path.join(dir, 'variants', `${assertSafeSegment(v.id, 'variantId')}.html`))));
+            }
+        }
+        const comments = parseCommentsRaw(fileMap.get(node_path.join(dir, 'comments.json')));
+        const payload = readPayloadFromFiles(dir, meta, (p)=>fileMap.get(p));
+        return assembleArtifact(meta, comments, payload);
+    }
+}
+async function listArtifactsOnDisk(rootDir, sessionId) {
+    const items = [];
+    for (const kind of ARTIFACT_KINDS){
+        const kindDir = node_path.join(rootDir, kind);
+        let entries;
+        try {
+            entries = await promises.readdir(kindDir, {
+                withFileTypes: true
+            });
+        } catch (err) {
+            if (err?.code === 'ENOENT') continue;
+            throw err;
+        }
+        for (const entry of entries)if (entry.isDirectory()) try {
+            const art = await readArtifactAsync(rootDir, entry.name);
+            if (art && (!sessionId || art.sessionId === sessionId)) items.push(art);
+        } catch  {}
+    }
+    items.sort((a, b)=>b.updatedAt.localeCompare(a.updatedAt));
+    return items;
+}
+async function writeArtifactSplitAtomic(rootDir, artifact) {
+    const normalized = ArtifactSchema.parse(artifact);
+    const dir = artifactDirPath(rootDir, normalized.payload.kind, normalized.id);
+    await promises.mkdir(dir, {
+        recursive: true
+    });
+    let payloadMeta;
+    switch(normalized.payload.kind){
+        case 'document':
+            await writeFileAtomic(node_path.join(dir, 'doc.xml'), normalized.payload.xml);
+            if (normalized.payload.embeddedWhiteboards) payloadMeta = {
+                embeddedWhiteboards: normalized.payload.embeddedWhiteboards
+            };
+            break;
+        case 'html':
+            {
+                const { kind: _k, html, ...rest } = normalized.payload;
+                await writeFileAtomic(node_path.join(dir, 'index.html'), html);
+                payloadMeta = rest;
+                break;
+            }
+        case 'whiteboard':
+            {
+                const wb = normalized.payload;
+                const pagesDir = node_path.join(dir, 'pages');
+                const keepPages = new Set();
+                for (const pg of wb.pages){
+                    const safePid = assertSafeSegment(pg.id, 'pageId');
+                    const fileName = `${safePid}.excalidraw`;
+                    keepPages.add(fileName);
+                    await writeFileAtomic(node_path.join(pagesDir, fileName), `${JSON.stringify(pg.scene, null, 2)}\n`);
+                }
+                await pruneStaleFiles(pagesDir, keepPages, '.excalidraw');
+                const activePage = wb.pages.find((p)=>p.id === wb.activePageId) ?? wb.pages[0];
+                const mainScene = activePage?.scene ?? wb.scene;
+                if (mainScene) await writeFileAtomic(node_path.join(dir, 'scene.excalidraw'), `${JSON.stringify(mainScene, null, 2)}\n`);
+                await writeFileAtomic(node_path.join(dir, 'pages.json'), `${JSON.stringify({
+                    activePageId: wb.activePageId,
+                    pages: wb.pages.map((p)=>({
+                            id: p.id,
+                            name: p.name
+                        }))
+                }, null, 2)}\n`);
+                break;
+            }
+        case 'slides':
+            {
+                const { kind: _k, ...deckData } = normalized.payload;
+                await writeFileAtomic(node_path.join(dir, 'deck.json'), `${JSON.stringify(deckData, null, 2)}\n`);
+                break;
+            }
+        case 'artboard':
+            {
+                const { kind: _k, variants, ...canvasMeta } = normalized.payload;
+                const variantsDir = node_path.join(dir, 'variants');
+                const keepVariants = new Set();
+                const compactVariants = [];
+                for (const v of variants){
+                    const safeVid = assertSafeSegment(v.id, 'variantId');
+                    const fileName = `${safeVid}.html`;
+                    keepVariants.add(fileName);
+                    await writeFileAtomic(node_path.join(variantsDir, fileName), v.html);
+                    const { html: _h, ...rest } = v;
+                    compactVariants.push(rest);
+                }
+                await pruneStaleFiles(variantsDir, keepVariants, '.html');
+                await writeFileAtomic(node_path.join(dir, 'canvas.json'), `${JSON.stringify({
+                    ...canvasMeta,
+                    variants: compactVariants
+                }, null, 2)}\n`);
+                break;
+            }
+        case 'verify':
+            {
+                const { kind: _k, ...verifyData } = normalized.payload;
+                await writeFileAtomic(node_path.join(dir, 'verify.json'), `${JSON.stringify(verifyData, null, 2)}\n`);
+                break;
+            }
+    }
+    await writeFileAtomic(node_path.join(dir, 'comments.json'), `${JSON.stringify({
+        version: 1,
+        threads: normalized.comments
+    }, null, 2)}\n`);
+    const meta = {
+        version: 1,
+        id: normalized.id,
+        sessionId: normalized.sessionId,
+        kind: normalized.payload.kind,
+        title: normalized.title,
+        rev: normalized.rev,
+        updatedAt: normalized.updatedAt,
+        lastEditedBy: normalized.lastEditedBy,
+        humanEditSeq: normalized.humanEditSeq,
+        agentAckedSeq: normalized.agentAckedSeq,
+        pendingHumanChanges: normalized.pendingHumanChanges,
+        diagnostics: normalized.diagnostics,
+        ...payloadMeta ? {
+            payloadMeta
+        } : {}
+    };
+    await writeFileAtomic(node_path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
+    return normalized;
+}
 const TweakManifestSchema = z.object({
     version: z.literal(1).default(1),
     controls: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/), TweakControlDefSchema)
@@ -1792,31 +2135,16 @@ class ArtifactStore {
             listener(artifact);
         } catch  {}
     }
-    filePath(artifactId) {
-        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(artifactId)) throw new Error(`Invalid artifactId "${artifactId}"`);
-        return node_path.join(this.rootDir, artifactId, 'artifact.json');
-    }
     lookupSync = (artifactId)=>{
         if (this.cache.has(artifactId)) return this.cache.get(artifactId);
-        try {
-            const raw = node_fs.readFileSync(this.filePath(artifactId), 'utf8');
-            const parsed = ArtifactSchema.parse(JSON.parse(raw));
-            this.cache.set(artifactId, parsed);
-            return parsed;
-        } catch  {
-            return;
-        }
+        const parsed = readArtifactSync(this.rootDir, artifactId);
+        if (parsed) this.cache.set(artifactId, parsed);
+        return parsed;
     };
     async read(artifactId) {
-        try {
-            const raw = await promises.readFile(this.filePath(artifactId), 'utf8');
-            const parsed = ArtifactSchema.parse(JSON.parse(raw));
-            this.cache.set(artifactId, parsed);
-            return parsed;
-        } catch (err) {
-            if (err?.code === 'ENOENT') return;
-            throw err;
-        }
+        const parsed = await readArtifactAsync(this.rootDir, artifactId);
+        if (parsed) this.cache.set(artifactId, parsed);
+        return parsed;
     }
     async require(artifactId) {
         const artifact = await this.read(artifactId);
@@ -1824,34 +2152,10 @@ class ArtifactStore {
         return artifact;
     }
     async listBySession(sessionId) {
-        let entries;
-        try {
-            entries = await promises.readdir(this.rootDir, {
-                withFileTypes: true
-            });
-        } catch (err) {
-            if (err?.code === 'ENOENT') return [];
-            throw err;
-        }
-        const items = [];
-        for (const entry of entries){
-            if (!entry.isDirectory()) continue;
-            const art = await this.read(entry.name);
-            if (art && (!sessionId || art.sessionId === sessionId)) items.push(art);
-        }
-        items.sort((a, b)=>b.updatedAt.localeCompare(a.updatedAt));
-        return items;
+        return listArtifactsOnDisk(this.rootDir, sessionId);
     }
     async writeAtomic(artifact) {
-        const target = this.filePath(artifact.id);
-        const dir = node_path.dirname(target);
-        await promises.mkdir(dir, {
-            recursive: true
-        });
-        const tmp = `${target}.tmp.${process.pid}.${randomUUID().slice(0, 8)}`;
-        const normalized = ArtifactSchema.parse(artifact);
-        await promises.writeFile(tmp, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
-        await promises.rename(tmp, target);
+        const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact);
         this.cache.set(normalized.id, normalized);
         this.emitUpdate(normalized);
         return normalized;

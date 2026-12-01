@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {
+  listArtifactsOnDisk,
+  readArtifactAsync,
+  readArtifactSync,
+  writeArtifactSplitAtomic,
+} from './artifact-fs.js';
 import { parseDocXml, serializeDocToXml, updateAskInXml } from '../shared/doc-xml.js';
 import { parseTweaksFromHtml, resolveTweakValues } from '../shared/tweaks.js';
 import {
@@ -91,35 +95,17 @@ export class ArtifactStore {
     }
   }
 
-  private filePath(artifactId: string): string {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(artifactId)) {
-      throw new Error(`Invalid artifactId "${artifactId}"`);
-    }
-    return path.join(this.rootDir, artifactId, 'artifact.json');
-  }
-
   private lookupSync = (artifactId: string): Artifact | undefined => {
     if (this.cache.has(artifactId)) return this.cache.get(artifactId);
-    try {
-      const raw = fs.readFileSync(this.filePath(artifactId), 'utf8');
-      const parsed = ArtifactSchema.parse(JSON.parse(raw));
-      this.cache.set(artifactId, parsed);
-      return parsed;
-    } catch {
-      return undefined;
-    }
+    const parsed = readArtifactSync(this.rootDir, artifactId);
+    if (parsed) this.cache.set(artifactId, parsed);
+    return parsed;
   };
 
   async read(artifactId: string): Promise<Artifact | undefined> {
-    try {
-      const raw = await fsp.readFile(this.filePath(artifactId), 'utf8');
-      const parsed = ArtifactSchema.parse(JSON.parse(raw));
-      this.cache.set(artifactId, parsed);
-      return parsed;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined;
-      throw err;
-    }
+    const parsed = await readArtifactAsync(this.rootDir, artifactId);
+    if (parsed) this.cache.set(artifactId, parsed);
+    return parsed;
   }
 
   async require(artifactId: string): Promise<Artifact> {
@@ -129,34 +115,11 @@ export class ArtifactStore {
   }
 
   async listBySession(sessionId?: string): Promise<Artifact[]> {
-    let entries: fs.Dirent[];
-    try {
-      entries = await fsp.readdir(this.rootDir, { withFileTypes: true });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
-      throw err;
-    }
-
-    const items: Artifact[] = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const art = await this.read(entry.name);
-      if (art && (!sessionId || art.sessionId === sessionId)) {
-        items.push(art);
-      }
-    }
-    items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return items;
+    return listArtifactsOnDisk(this.rootDir, sessionId);
   }
 
   private async writeAtomic(artifact: Artifact): Promise<Artifact> {
-    const target = this.filePath(artifact.id);
-    const dir = path.dirname(target);
-    await fsp.mkdir(dir, { recursive: true });
-    const tmp = `${target}.tmp.${process.pid}.${randomUUID().slice(0, 8)}`;
-    const normalized = ArtifactSchema.parse(artifact);
-    await fsp.writeFile(tmp, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
-    await fsp.rename(tmp, target);
+    const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact);
     this.cache.set(normalized.id, normalized);
     this.emitUpdate(normalized);
     return normalized;

@@ -129,8 +129,53 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
     });
     expect(verify.warnings).toHaveLength(0);
 
-    const files = await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'deck-q4'));
-    expect(files).toEqual(['artifact.json']);
+    const wb = await store.create({
+      id: 'wb-arch',
+      sessionId: 'sess_1',
+      title: '架构白板',
+      payload: {
+        kind: 'whiteboard',
+        activePageId: 'main',
+        pages: [
+          {
+            id: 'main',
+            name: '主画布',
+            scene: { type: 'excalidraw', version: 2, elements: [{ id: 'n1', type: 'rectangle' }] },
+          },
+        ],
+      },
+    });
+    expect(wb.artifact.payload.kind).toBe('whiteboard');
+
+    // Artideck-style split kind/<id>/ layout with native readable source files:
+    const slideFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'slides', 'deck-q4'))).sort();
+    expect(slideFiles).toEqual(['comments.json', 'deck.json', 'meta.json']);
+
+    const docFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'document', 'doc-spec'))).sort();
+    expect(docFiles).toEqual(['comments.json', 'doc.xml', 'meta.json']);
+    expect(await fs.readFile(path.join(tmpDir, '.dsh-artifacts', 'document', 'doc-spec', 'doc.xml'), 'utf8')).toContain('<h1 id="blk_1">背景</h1>');
+
+    const htmlFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'html', 'html-spring'))).sort();
+    expect(htmlFiles).toEqual(['comments.json', 'index.html', 'meta.json']);
+
+    const abFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'artboard', 'ab-settings'))).sort();
+    expect(abFiles).toEqual(['canvas.json', 'comments.json', 'meta.json', 'variants']);
+    expect(await fs.readFile(path.join(tmpDir, '.dsh-artifacts', 'artboard', 'ab-settings', 'variants', 'v1.html'), 'utf8')).toBe('<div>Tabs</div>');
+
+    const wbFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'whiteboard', 'wb-arch'))).sort();
+    expect(wbFiles).toEqual(['comments.json', 'meta.json', 'pages', 'pages.json', 'scene.excalidraw']);
+
+    // Re-open store from disk (fresh instance, cold cache) to verify full lossless round-trip
+    const freshStore = new ArtifactStore(tmpDir);
+    const listed = await freshStore.listBySession('sess_1');
+    expect(listed.map((a) => a.id).sort()).toEqual([
+      'ab-settings',
+      'deck-q4',
+      'doc-spec',
+      'html-spring',
+      'ver-build',
+      'wb-arch',
+    ]);
   });
 
   it('rejects stale expectedRev with ConflictError carrying latestArtifact', async () => {

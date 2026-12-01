@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { serializeSlidesToXml } from '../../shared/deck-xml.js';
 import type { UserEditOperation } from '../../shared/protocol.js';
 import type {
   Artifact,
@@ -21,12 +22,14 @@ import {
   IconPlay,
   IconSlides,
 } from './CraftIcons.js';
+import { ExcalidrawRenderer } from './doc/ExcalidrawRenderer.js';
 import { PresenterView, SlideStaticStage } from './PresenterView.js';
 
 interface SlidesViewProps {
   artifact: Artifact;
   payload: SlidesPayload;
   pinMode: boolean;
+  autoWhiteboards?: Record<string, unknown>;
   selectedSlideId: string | null;
   selectedBlockId: string | null;
   onSelectSlide: (slideId: string) => void;
@@ -34,12 +37,14 @@ interface SlidesViewProps {
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
   onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
+  onOpenReferencedArtifact?: (artifactId: string) => void;
 }
 
 export const SlidesView: React.FC<SlidesViewProps> = ({
   artifact,
   payload,
   pinMode,
+  autoWhiteboards,
   selectedSlideId,
   selectedBlockId,
   onSelectSlide,
@@ -47,8 +52,16 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   onCommitEdit,
   onRequestComment,
   onReportDiagnostics,
+  onOpenReferencedArtifact,
 }) => {
-  const [viewMode, setViewMode] = useState<'editor' | 'grid'>('editor');
+  const [viewMode, setViewMode] = useState<'editor' | 'grid' | 'xml'>('editor');
+  const currentXml = useMemo(
+    () => payload.xml ?? serializeSlidesToXml(payload, artifact.title),
+    [payload, artifact.title],
+  );
+  const [xmlDraft, setXmlDraft] = useState(currentXml);
+  useEffect(() => setXmlDraft(currentXml), [currentXml]);
+  const xmlInputRef = useRef<HTMLInputElement | null>(null);
   const [presenterMode, setPresenterMode] = useState<'off' | 'presenter' | 'audience'>('off');
   const [showNotes, setShowNotes] = useState(false);
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
@@ -293,7 +306,46 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         </pre>
       );
     }
-    if (block.type === 'metric' || block.type === 'callout') {
+    if (block.type === 'artifact_embed' && block.embedTarget) {
+      const wbScene = autoWhiteboards?.[block.embedTarget.artifactId] as
+        | Record<string, unknown>
+        | undefined;
+      if (wbScene) {
+        return (
+          <ExcalidrawRenderer
+            scene={wbScene}
+            frameId={block.embedTarget.frame}
+            title={`Whiteboard · ${block.embedTarget.artifactId}`}
+            onOpenFull={
+              onOpenReferencedArtifact
+                ? () => onOpenReferencedArtifact(block.embedTarget!.artifactId)
+                : undefined
+            }
+          />
+        );
+      }
+    }
+    if (block.type === 'metric') {
+      const [val = '', ...rest] = block.content.split('\n');
+      return (
+        <div
+          style={{
+            padding: '16px 20px',
+            borderRadius: 10,
+            borderLeft: `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
+            background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)',
+          }}
+        >
+          <div style={{ fontSize: 34, fontWeight: 700, color: payload.accentColor || 'var(--adk-accent)' }}>
+            {val}
+          </div>
+          {rest.length > 0 && (
+            <div style={{ fontSize: 16, opacity: 0.78, marginTop: 4 }}>{rest.join(' ')}</div>
+          )}
+        </div>
+      );
+    }
+    if (block.type === 'callout') {
       return (
         <div
           style={{
@@ -311,7 +363,20 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     }
     return (
       <div style={{ fontSize: block.style?.size ?? 21, lineHeight: 1.58, whiteSpace: 'pre-wrap' }}>
-        {block.content}
+        <span>{block.content}</span>
+        {block.embedTarget && (
+          <button
+            type="button"
+            className="adk-ref-chip"
+            style={{ marginLeft: 8 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenReferencedArtifact?.(block.embedTarget!.artifactId);
+            }}
+          >
+            {block.embedTarget.artifactId}
+          </button>
+        )}
       </div>
     );
   };
@@ -338,6 +403,14 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             >
               <IconGrid size={13} />
               Grid
+            </button>
+            <button
+              type="button"
+              className="adk-seg-btn"
+              data-active={viewMode === 'xml'}
+              onClick={() => setViewMode('xml')}
+            >
+              XML
             </button>
           </div>
 
@@ -383,6 +456,44 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            ref={xmlInputRef}
+            type="file"
+            accept=".xml,text/xml"
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              const xml = await file.text();
+              await onCommitEdit({ kind: 'slides_xml_replace', xml });
+            }}
+          />
+          <button
+            type="button"
+            className="adk-btn adk-btn-sm"
+            onClick={() => xmlInputRef.current?.click()}
+            title="导入 Artideck deck.xml"
+          >
+            导入 XML
+          </button>
+          <button
+            type="button"
+            className="adk-btn adk-btn-sm"
+            onClick={() => {
+              const blob = new Blob([currentXml], { type: 'application/xml' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${artifact.title || 'deck'}.xml`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 500);
+            }}
+            title="导出 Artideck deck.xml"
+          >
+            <IconDownload size={12} />
+            XML
+          </button>
           <button
             type="button"
             className={`adk-btn adk-btn-sm ${showNotes || activeSlide.notes ? 'adk-btn-accent' : ''}`}
@@ -443,7 +554,38 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         </div>
       </div>
 
-      {viewMode === 'grid' ? (
+      {viewMode === 'xml' ? (
+        <div className="adk-scroll-area">
+          <div style={{ maxWidth: 880, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--adk-muted)' }}>
+                Artideck deck.xml（可直接导入/编辑，保存后同步更新幻灯片与讲稿备注）
+              </span>
+              <button
+                type="button"
+                className="adk-btn adk-btn-primary adk-btn-sm"
+                onClick={async () => {
+                  await onCommitEdit({ kind: 'slides_xml_replace', xml: xmlDraft });
+                  setViewMode('editor');
+                }}
+              >
+                应用 deck.xml
+              </button>
+            </div>
+            <textarea
+              className="adk-notes-textarea"
+              value={xmlDraft}
+              onChange={(e) => setXmlDraft(e.target.value)}
+              style={{
+                minHeight: 480,
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                fontSize: 12.5,
+                lineHeight: 1.55,
+              }}
+            />
+          </div>
+        </div>
+      ) : viewMode === 'grid' ? (
         <div className="adk-scroll-area">
           <div className="adk-slide-grid">
             {payload.slides.map((s, idx) => (
@@ -469,7 +611,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                   }}
                 >
                   <div style={{ transform: 'scale(0.165)', transformOrigin: 'center center' }}>
-                    <SlideStaticStage slide={s} payload={payload} stepIndex={99} />
+                    <SlideStaticStage slide={s} payload={payload} stepIndex={99} autoWhiteboards={autoWhiteboards} />
                   </div>
                 </div>
                 <div
@@ -712,7 +854,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                         pointerEvents: 'none',
                       }}
                     >
-                      <SlideStaticStage slide={s} payload={payload} stepIndex={99} />
+                      <SlideStaticStage slide={s} payload={payload} stepIndex={99} autoWhiteboards={autoWhiteboards} />
                     </div>
                   </div>
                   <div className="adk-film-label adk-tabular">
@@ -744,6 +886,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
           artifactId={artifact.id}
           title={artifact.title}
           payload={payload}
+          autoWhiteboards={autoWhiteboards}
           role={presenterMode}
           initialSlideIndex={Math.max(
             0,

@@ -144,6 +144,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             artifact={art}
             payload={art.payload}
             pinMode={pinMode}
+            autoWhiteboards={autoWhiteboards}
             selectedSlideId={selectedSlideId ?? art.payload.slides[0]?.slideId ?? null}
             selectedBlockId={selectedBlockId}
             onSelectSlide={(id) => {
@@ -154,6 +155,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
             onReportDiagnostics={reportDiagnostics}
+            onOpenReferencedArtifact={navigateToArtifact}
           />
         );
       case 'artboard':
@@ -206,6 +208,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             payload={art.payload}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
+            onOpenReferencedArtifact={navigateToArtifact}
           />
         );
     }

@@ -32,6 +32,7 @@ export interface UserEditOperation {
     | { kind: 'slides_edit'; slideId: string; patch: Record<string, unknown> }
     | { kind: 'slides_block_edit'; slideId: string; blockId: string; patch: Record<string, unknown> }
     | { kind: 'slides_reorder'; slideIds: string[] }
+    | { kind: 'slides_xml_replace'; xml: string }
     | { kind: 'doc_block_edit'; blockId: string; markdown: string }
     | { kind: 'doc_ask_select'; blockId: string; askId: string; chosenValue: string }
     | { kind: 'doc_xml_replace'; xml: string }
@@ -46,12 +47,14 @@ export interface UserEditOperation {
     | { kind: 'html_control_state'; controlState: Record<string, string | number | boolean> }
     | { kind: 'html_tweak_values'; tweakValues: Record<string, string | number | boolean> }
     | { kind: 'artboard_select'; variantId: string; groupId?: string }
+    | { kind: 'artboard_select_page'; pageId: string }
     | { kind: 'artboard_withdraw' }
     | { kind: 'artboard_inspector_tweak'; tweak: InspectorTweak }
     | { kind: 'artboard_remove_element'; variantId: string; selector: string; text?: string }
     | { kind: 'verify_claim_verdict'; claimId: string; verdict: 'pending' | 'pass' | 'reject' | 'waive' }
     | { kind: 'verify_gap_waive'; gapId: string; waived: boolean }
-    | { kind: 'verify_overall_verdict'; verdict: 'pending' | 'pass' | 'reject' };
+    | { kind: 'verify_overall_verdict'; verdict: 'pending' | 'pass' | 'reject' }
+    | { kind: 'verify_xml_replace'; xml: string };
 }
 
 export interface SubmitFeedbackRequest {

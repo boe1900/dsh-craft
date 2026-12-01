@@ -499,7 +499,1123 @@ const external_react_dom_namespaceObject = require("react-dom");
     return node;
 }
 
+;// CONCATENATED MODULE: ./src/shared/doc-xml.ts
+const VOID_TAGS = new Set([
+    'hr',
+    'br',
+    'img',
+    'ref',
+    'footnote'
+]);
+const RAW_TEXT_TAGS = new Set([
+    'mermaid',
+    'codeblock',
+    'math'
+]);
+// ============================================================================
+// URL / SVG Sanitization (XSS & Protocol Allowlist)
+// ============================================================================
+function sanitizeSafeHref(raw) {
+    if (!raw) return '#';
+    const trimmed = raw.trim();
+    if (!trimmed) return '#';
+    if (trimmed.startsWith('#') || trimmed.startsWith('/')) {
+        return trimmed.startsWith('//') ? '#' : trimmed;
+    }
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx === -1) return trimmed;
+    const scheme = trimmed.slice(0, colonIdx + 1).toLowerCase();
+    if (scheme === 'http:' || scheme === 'https:' || scheme === 'mailto:') {
+        return trimmed;
+    }
+    return '#';
+}
+function sanitizeSafeImageSrc(raw) {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('assets/') || trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+        return trimmed;
+    }
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith('https://') || lower.startsWith('http://')) {
+        return trimmed;
+    }
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+        return trimmed;
+    }
+    return null;
+}
+function sanitizeSvgMarkup(rawSvg) {
+    return rawSvg.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '').replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'href="#"');
+}
+// ============================================================================
+// LiteXML Entity Helpers & Dirty-Input Tolerant Tokenizer
+// ============================================================================
+function doc_xml_decodeXmlEntities(input) {
+    return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
+}
+function escapeXmlAttr(value) {
+    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function escapeXmlText(value) {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function parseAttributes(raw) {
+    const attrs = {};
+    const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let m;
+    while((m = attrRe.exec(raw)) !== null){
+        attrs[m[1]] = doc_xml_decodeXmlEntities(m[2] ?? m[3] ?? '');
+    }
+    return attrs;
+}
+function findTagClose(xml, openLt) {
+    let gt = openLt + 1;
+    let inQuote = null;
+    while(gt < xml.length){
+        const ch = xml[gt];
+        if (inQuote) {
+            if (ch === inQuote) inQuote = null;
+        } else if (ch === '"' || ch === "'") {
+            inQuote = ch;
+        } else if (ch === '>') {
+            return gt;
+        } else if (ch === '<' && !inQuote) {
+            // Unescaped '<' encountered before '>', meaning openLt was likely a literal comparison operator.
+            return -1;
+        }
+        gt++;
+    }
+    return -1;
+}
+function isPlausibleOpenTag(inner) {
+    return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
+}
+/**
+ * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
+ * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
+ */ function doc_xml_parseXmlFragment(xml) {
+    const root = [];
+    const stack = [];
+    const pushNode = (node)=>{
+        const parent = stack[stack.length - 1];
+        if (parent) parent.children.push(node);
+        else root.push(node);
+    };
+    let i = 0;
+    const len = xml.length;
+    while(i < len){
+        if (xml.startsWith('<!--', i)) {
+            const end = xml.indexOf('-->', i + 4);
+            i = end === -1 ? len : end + 3;
+            continue;
+        }
+        if (xml.startsWith('<![CDATA[', i)) {
+            const end = xml.indexOf(']]>', i + 9);
+            const cdata = end === -1 ? xml.slice(i + 9) : xml.slice(i + 9, end);
+            pushNode(cdata);
+            i = end === -1 ? len : end + 3;
+            continue;
+        }
+        const lt = xml.indexOf('<', i);
+        if (lt === -1) {
+            const txt = doc_xml_decodeXmlEntities(xml.slice(i));
+            if (txt) pushNode(txt);
+            break;
+        }
+        if (lt > i) {
+            const txt = doc_xml_decodeXmlEntities(xml.slice(i, lt));
+            if (txt) pushNode(txt);
+        }
+        // Closing tag `</tag>`
+        if (xml.startsWith('</', lt)) {
+            const closeMatch = xml.slice(lt).match(/^<\/([A-Za-z_][A-Za-z0-9_:-]*)\s*>/);
+            if (closeMatch) {
+                const closeTag = closeMatch[1].toLowerCase();
+                const closeEnd = lt + closeMatch[0].length;
+                let matchIdx = -1;
+                for(let s = stack.length - 1; s >= 0; s--){
+                    if (stack[s].tag === closeTag) {
+                        matchIdx = s;
+                        break;
+                    }
+                }
+                if (matchIdx !== -1) {
+                    while(stack.length > matchIdx){
+                        const popped = stack.pop();
+                        pushNode({
+                            tag: popped.tag,
+                            attrs: popped.attrs,
+                            children: popped.children,
+                            rawInner: xml.slice(popped.innerStartIdx, lt),
+                            rawOuter: xml.slice(popped.startIdx, closeEnd)
+                        });
+                    }
+                }
+                i = closeEnd;
+                continue;
+            }
+            // Malformed closing sequence: emit literal '<'
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        // Must start with `[A-Za-z_]` to be an XML opening tag; otherwise treat `<` as literal (e.g. `x < 10`)
+        const nextCh = xml[lt + 1] ?? '';
+        if (!/[A-Za-z_]/.test(nextCh)) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        const gt = findTagClose(xml, lt);
+        if (gt === -1) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        const rawTagContent = xml.slice(lt + 1, gt).trim();
+        const selfClosingExplicit = rawTagContent.endsWith('/');
+        const cleanContent = selfClosingExplicit ? rawTagContent.slice(0, -1).trim() : rawTagContent;
+        if (!isPlausibleOpenTag(cleanContent)) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        const spaceIdx = cleanContent.search(/\s/);
+        const tagName = (spaceIdx === -1 ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
+        const attrStr = spaceIdx === -1 ? '' : cleanContent.slice(spaceIdx + 1);
+        const attrs = parseAttributes(attrStr);
+        const isVoid = selfClosingExplicit || VOID_TAGS.has(tagName);
+        if (isVoid) {
+            pushNode({
+                tag: tagName,
+                attrs,
+                children: [],
+                rawInner: '',
+                rawOuter: xml.slice(lt, gt + 1)
+            });
+            i = gt + 1;
+            continue;
+        }
+        // For raw-text tags (<math>, <mermaid>, <codeblock>), scan directly for their matching `</tag>`
+        // so expressions like `<math>a < b && c > d</math>` don't parse `< b` as markup.
+        if (RAW_TEXT_TAGS.has(tagName)) {
+            const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
+            const rest = xml.slice(gt + 1);
+            const closeHit = closeRe.exec(rest);
+            if (closeHit) {
+                const rawInner = rest.slice(0, closeHit.index);
+                const endPos = gt + 1 + closeHit.index + closeHit[0].length;
+                pushNode({
+                    tag: tagName,
+                    attrs,
+                    children: [
+                        doc_xml_decodeXmlEntities(rawInner)
+                    ],
+                    rawInner,
+                    rawOuter: xml.slice(lt, endPos)
+                });
+                i = endPos;
+                continue;
+            }
+        }
+        stack.push({
+            tag: tagName,
+            attrs,
+            children: [],
+            startIdx: lt,
+            innerStartIdx: gt + 1
+        });
+        i = gt + 1;
+    }
+    while(stack.length > 0){
+        const popped = stack.pop();
+        pushNode({
+            tag: popped.tag,
+            attrs: popped.attrs,
+            children: popped.children,
+            rawInner: xml.slice(popped.innerStartIdx),
+            rawOuter: xml.slice(popped.startIdx)
+        });
+    }
+    return root;
+}
+function doc_xml_extractPlainText(nodes) {
+    const parts = [];
+    for (const n of nodes){
+        if (typeof n === 'string') {
+            parts.push(n);
+        } else if (n.tag === 'ref') {
+            const inner = doc_xml_extractPlainText(n.children).trim();
+            const target = n.attrs.whiteboard ?? n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
+            parts.push(inner || target);
+        } else if (n.tag === 'ask') {
+            const opts = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((c)=>doc_xml_extractPlainText(c.children).trim());
+            parts.push(`[${opts.join(' / ')}]`);
+        } else {
+            parts.push(doc_xml_extractPlainText(n.children));
+        }
+    }
+    return parts.join('').replace(/\s+/g, ' ').trim();
+}
+const REF_KIND_KEYS = [
+    'whiteboard',
+    'artboard',
+    'html',
+    'document',
+    'slides',
+    'verify',
+    'report',
+    'storyboard'
+];
+function doc_xml_parseRefAttrs(node) {
+    for (const kindKey of REF_KIND_KEYS){
+        const artifactId = node.attrs[kindKey];
+        if (artifactId) {
+            const label = doc_xml_extractPlainText(node.children).trim() || undefined;
+            return {
+                targetKind: kindKey,
+                artifactId,
+                subId: node.attrs.block ?? node.attrs.group ?? node.attrs.frame ?? node.attrs.shot ?? undefined,
+                label,
+                group: node.attrs.group,
+                block: node.attrs.block,
+                frame: node.attrs.frame,
+                to: node.attrs.to,
+                shot: node.attrs.shot,
+                embed: node.attrs.embed === 'true'
+            };
+        }
+    }
+    return null;
+}
+function collectAsksAndRefs(nodes, asks, refs) {
+    for (const n of nodes){
+        if (typeof n === 'string') continue;
+        if (n.tag === 'ask' && n.attrs.id) {
+            const options = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
+                    value: opt.attrs.value ?? doc_xml_extractPlainText(opt.children).trim(),
+                    label: doc_xml_extractPlainText(opt.children).trim() || opt.attrs.value || ''
+                }));
+            asks.push({
+                askId: n.attrs.id,
+                prompt: n.attrs.prompt ?? n.attrs.id,
+                options: options.length > 0 ? options : undefined,
+                recommend: n.attrs.recommend,
+                chosenValue: n.attrs.chosen,
+                submitted: n.attrs.submitted === 'true'
+            });
+        } else if (n.tag === 'ref') {
+            const ref = doc_xml_parseRefAttrs(n);
+            if (ref) refs.push(ref);
+        }
+        if (n.children.length > 0) {
+            collectAsksAndRefs(n.children, asks, refs);
+        }
+    }
+}
+function makeStableBlockId(rawId, idx, prefix) {
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
+}
+function parseDocXml(xml) {
+    const warnings = [];
+    const topNodes = doc_xml_parseXmlFragment(xml);
+    const docNode = topNodes.find((n)=>typeof n !== 'string' && n.tag === 'doc');
+    // Detect unclosed or dangling root structure if non-trivial text ended up outside tags
+    if (docNode) {
+        const danglingText = docNode.children.filter((n)=>typeof n === 'string' && n.trim().length > 0);
+        if (danglingText.length > 0) {
+            warnings.push(`Document contains unwrapped text outside block tags: "${danglingText[0].trim().slice(0, 60)}"`);
+        }
+    }
+    const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : topNodes.filter((n)=>typeof n !== 'string');
+    const blocks = [];
+    elements.forEach((node, idx)=>{
+        const tag = node.tag;
+        const blockId = makeStableBlockId(node.attrs.id, idx, tag || 'blk');
+        const asks = [];
+        const refs = [];
+        collectAsksAndRefs(node.children, asks, refs);
+        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+            const level = Number(tag.slice(1));
+            blocks.push({
+                blockId,
+                type: 'heading',
+                level,
+                markdown: doc_xml_extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'p') {
+            blocks.push({
+                blockId,
+                type: 'paragraph',
+                markdown: doc_xml_extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'alert') {
+            const t = node.attrs.type;
+            const alertType = t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
+            blocks.push({
+                blockId,
+                type: 'callout',
+                alertType,
+                markdown: doc_xml_extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'mermaid') {
+            blocks.push({
+                blockId,
+                type: 'mermaid',
+                markdown: doc_xml_decodeXmlEntities(node.rawInner).trim(),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'math') {
+            blocks.push({
+                blockId,
+                type: 'math',
+                markdown: doc_xml_decodeXmlEntities(node.rawInner).trim(),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'codeblock' || tag === 'pre') {
+            const codeChild = node.children.find((c)=>typeof c !== 'string' && c.tag === 'code');
+            const codeText = codeChild ? doc_xml_decodeXmlEntities(codeChild.rawInner) : doc_xml_decodeXmlEntities(node.rawInner);
+            blocks.push({
+                blockId,
+                type: 'code',
+                codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
+                markdown: codeText.replace(/^\n+|\n+$/g, ''),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'chart') {
+            const rawJson = node.children.map((c)=>typeof c === 'string' ? c : c.rawOuter).join('').trim();
+            let chartSpec;
+            try {
+                chartSpec = JSON.parse(rawJson);
+            } catch (err) {
+                warnings.push(`Chart block "${blockId}" JSON parse failed: ${String(err)}`);
+            }
+            blocks.push({
+                blockId,
+                type: 'chart',
+                markdown: typeof chartSpec?.title === 'string' ? chartSpec.title : 'Chart',
+                chartSpec,
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'steps') {
+            const steps = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'step').map((st, sIdx)=>({
+                    id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
+                    title: st.attrs.title ?? `Step ${sIdx + 1}`,
+                    bodyXml: st.rawInner
+                }));
+            blocks.push({
+                blockId,
+                type: 'steps',
+                steps,
+                markdown: steps.map((s)=>`${s.title}: ${doc_xml_extractPlainText(doc_xml_parseXmlFragment(s.bodyXml))}`).join('\n'),
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'table') {
+            const tableRows = [];
+            const rowNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr');
+            for (const tr of rowNodes){
+                const row = tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td')).map((cell)=>({
+                        isHeader: cell.tag === 'th',
+                        contentXml: cell.rawInner.trim()
+                    }));
+                if (row.length > 0) tableRows.push(row);
+            }
+            blocks.push({
+                blockId,
+                type: 'table',
+                tableRows,
+                markdown: tableRows.map((r)=>`| ${r.map((c)=>doc_xml_extractPlainText(doc_xml_parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
+                rawOuterXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'details') {
+            const innerCode = node.children.find((c)=>typeof c !== 'string' && c.tag === 'codeblock');
+            const codeLang = innerCode?.attrs.lang;
+            const markdown = innerCode ? doc_xml_decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : doc_xml_extractPlainText(node.children);
+            blocks.push({
+                blockId,
+                type: 'details',
+                summary: node.attrs.summary ?? '详情',
+                detailsOpen: node.attrs.open === 'true',
+                codeLang,
+                markdown,
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'ul' || tag === 'ol') {
+            const liNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'li');
+            const hasCheckbox = liNodes.some((li)=>li.attrs.checked !== undefined);
+            const listItems = liNodes.map((li)=>({
+                    checked: li.attrs.checked === 'true' ? true : li.attrs.checked === 'false' ? false : undefined,
+                    contentXml: li.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: hasCheckbox ? 'checklist' : 'list',
+                ordered: tag === 'ol',
+                listStart: node.attrs.start ? Number(node.attrs.start) : undefined,
+                listItems,
+                markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${doc_xml_extractPlainText(doc_xml_parseXmlFragment(li.contentXml))}` : tag === 'ol' ? `${(Number(node.attrs.start) || 1) + lIdx}. ${doc_xml_extractPlainText(doc_xml_parseXmlFragment(li.contentXml))}` : `- ${doc_xml_extractPlainText(doc_xml_parseXmlFragment(li.contentXml))}`).join('\n'),
+                rawOuterXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'blockquote') {
+            blocks.push({
+                blockId,
+                type: 'quote',
+                markdown: doc_xml_extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'hr') {
+            blocks.push({
+                blockId,
+                type: 'hr',
+                markdown: '---',
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'img') {
+            blocks.push({
+                blockId,
+                type: 'image',
+                imageSrc: node.attrs.src ?? '',
+                imageAlt: node.attrs.alt,
+                imageWidth: node.attrs.width,
+                imageHeight: node.attrs.height,
+                imageCaption: node.attrs.caption,
+                markdown: node.attrs.caption ?? node.attrs.alt ?? '',
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'footnote-section') {
+            const footnotes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'def').map((def, fIdx)=>({
+                    ref: def.attrs.ref ?? String(fIdx + 1),
+                    contentXml: def.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: 'footnote_section',
+                footnotes,
+                markdown: footnotes.map((f)=>`[${f.ref}] ${doc_xml_extractPlainText(doc_xml_parseXmlFragment(f.contentXml))}`).join('\n'),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
+        blocks.push({
+            blockId,
+            type: 'paragraph',
+            markdown: doc_xml_extractPlainText(node.children),
+            rawXml: node.rawInner,
+            rawOuterXml: node.rawOuter,
+            ...asks.length ? {
+                asks
+            } : {},
+            ...refs.length ? {
+                refs
+            } : {}
+        });
+    });
+    return {
+        blocks,
+        warnings
+    };
+}
+/**
+ * Lossless serialization: whenever a block still carries `rawOuterXml`
+ * (untouched since parse/creation), emit its exact original outer XML verbatim
+ * instead of lossily regenerating tags/attributes/comments.
+ */ function serializeDocToXml(blocks) {
+    const lines = [
+        '<doc>'
+    ];
+    for (const b of blocks){
+        if (b.rawOuterXml) {
+            lines.push(`  ${b.rawOuterXml.trim()}`);
+            continue;
+        }
+        const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
+        if (b.type === 'heading') {
+            const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
+            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
+        } else if (b.type === 'paragraph') {
+            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            lines.push(`  <p${idAttr}>${inner}</p>`);
+        } else if (b.type === 'callout') {
+            const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
+            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
+        } else if (b.type === 'mermaid') {
+            lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
+        } else if (b.type === 'chart' && b.chartSpec) {
+            lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
+        } else if (b.type === 'code') {
+            const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
+            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
+        } else if (b.type === 'math') {
+            lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
+        } else if (b.type === 'details') {
+            const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
+            const openAttr = b.detailsOpen !== undefined ? ` open="${b.detailsOpen}"` : '';
+            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
+        } else if (b.type === 'steps' && b.steps) {
+            lines.push(`  <steps${idAttr}>`);
+            for (const st of b.steps){
+                lines.push(`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`);
+            }
+            lines.push('  </steps>');
+        } else if (b.type === 'table' && b.tableRows) {
+            lines.push(`  <table${idAttr}>`);
+            for (const row of b.tableRows){
+                lines.push('    <tr>');
+                for (const cell of row){
+                    const ct = cell.isHeader ? 'th' : 'td';
+                    lines.push(`      <${ct}>${cell.contentXml}</${ct}>`);
+                }
+                lines.push('    </tr>');
+            }
+            lines.push('  </table>');
+        } else if ((b.type === 'list' || b.type === 'checklist') && b.listItems) {
+            const tag = b.ordered ? 'ol' : 'ul';
+            const startAttr = b.ordered && b.listStart ? ` start="${b.listStart}"` : '';
+            lines.push(`  <${tag}${idAttr}${startAttr}>`);
+            for (const item of b.listItems){
+                const chk = item.checked !== undefined ? ` checked="${item.checked}"` : '';
+                lines.push(`    <li${chk}>${item.contentXml}</li>`);
+            }
+            lines.push(`  </${tag}>`);
+        } else if (b.type === 'quote') {
+            lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
+        } else if (b.type === 'hr') {
+            lines.push(`  <hr${idAttr} />`);
+        } else if (b.type === 'image') {
+            const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
+            const alt = b.imageAlt ? ` alt="${escapeXmlAttr(b.imageAlt)}"` : '';
+            const w = b.imageWidth !== undefined ? ` width="${escapeXmlAttr(String(b.imageWidth))}"` : '';
+            const h = b.imageHeight !== undefined ? ` height="${escapeXmlAttr(String(b.imageHeight))}"` : '';
+            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${alt}${w}${h}${cap} />`);
+        } else if (b.type === 'footnote_section' && b.footnotes) {
+            lines.push(`  <footnote-section${idAttr}>`);
+            for (const f of b.footnotes){
+                lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
+            }
+            lines.push('  </footnote-section>');
+        } else {
+            lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
+        }
+    }
+    lines.push('</doc>');
+    return lines.join('\n');
+}
+function updateAskInXml(xml, askId, chosenValue) {
+    const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
+    return xml.replace(re, (_m, prefix, suffix)=>{
+        const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
+        return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
+    });
+}
+function extractMarkdownFromBlocks(blocks) {
+    return blocks.map((b)=>{
+        if (b.type === 'heading') {
+            return `${'#'.repeat(b.level ?? 1)} ${b.markdown}`;
+        }
+        if (b.type === 'code') {
+            return `\`\`\`${b.codeLang ?? ''}\n${b.markdown}\n\`\`\``;
+        }
+        if (b.type === 'mermaid') {
+            return `\`\`\`mermaid\n${b.markdown}\n\`\`\``;
+        }
+        if (b.type === 'callout') {
+            return `> [!${(b.alertType ?? 'note').toUpperCase()}]\n> ${b.markdown}`;
+        }
+        return b.markdown;
+    }).filter(Boolean).join('\n\n');
+}
+
+;// CONCATENATED MODULE: ./src/client/components/ExcalidrawSvg.tsx
+
+
+
+function extractExcalidrawElements(scene, frameId) {
+    const raw = (Array.isArray(scene?.elements) ? scene.elements : []).filter((e)=>!e.isDeleted);
+    if (!frameId) return raw;
+    const targetFrame = raw.find((e)=>e.id === frameId && e.type === 'frame');
+    if (!targetFrame) return raw;
+    return raw.filter((e)=>e.id === targetFrame.id || e.frameId === targetFrame.id);
+}
+function computeExcalidrawBounds(elements) {
+    if (elements.length === 0) {
+        return {
+            vbX: 0,
+            vbY: 0,
+            vbW: 800,
+            vbH: 480
+        };
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of elements){
+        const w = el.width ?? 0;
+        const h = el.height ?? 0;
+        minX = Math.min(minX, el.x);
+        minY = Math.min(minY, el.y);
+        maxX = Math.max(maxX, el.x + Math.max(w, 0));
+        maxY = Math.max(maxY, el.y + Math.max(h, 0));
+        if (el.points) {
+            for (const [px, py] of el.points){
+                minX = Math.min(minX, el.x + px);
+                minY = Math.min(minY, el.y + py);
+                maxX = Math.max(maxX, el.x + px);
+                maxY = Math.max(maxY, el.y + py);
+            }
+        }
+    }
+    const pad = 28;
+    const vbX = (Number.isFinite(minX) ? minX : 0) - pad;
+    const vbY = (Number.isFinite(minY) ? minY : 0) - pad;
+    const vbW = Math.max(240, (Number.isFinite(maxX) ? maxX - minX : 600) + pad * 2);
+    const vbH = Math.max(160, (Number.isFinite(maxY) ? maxY - minY : 320) + pad * 2);
+    return {
+        vbX,
+        vbY,
+        vbW,
+        vbH
+    };
+}
+function renderLexicalRunsHtml(runs = []) {
+    return runs.map((r, i)=>{
+        const txt = r.text ?? '';
+        const fmt = r.format ?? 0;
+        let node = txt;
+        if (fmt & 16) {
+            node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                style: {
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                    fontSize: '0.88em',
+                    padding: '1px 4px',
+                    borderRadius: 4,
+                    background: 'rgba(15, 23, 42, 0.06)'
+                },
+                children: node
+            });
+        }
+        if (fmt & 1) node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+            children: node
+        });
+        if (fmt & 2) node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("em", {
+            children: node
+        });
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
+            children: node
+        }, i);
+    });
+}
+const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', onElementMouseDown, onElementDoubleClick })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                    id: markerId,
+                    viewBox: "0 0 10 10",
+                    refX: "8",
+                    refY: "5",
+                    markerWidth: "6",
+                    markerHeight: "6",
+                    orient: "auto-start-reverse",
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                        d: "M 0 1.5 L 8.5 5 L 0 8.5 z",
+                        fill: "#334155"
+                    })
+                })
+            }),
+            elements.map((el)=>{
+                const w = el.width ?? 0;
+                const h = el.height ?? 0;
+                const stroke = el.strokeColor && el.strokeColor !== 'transparent' ? el.strokeColor : '#1e1e1e';
+                const fill = el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
+                const sw = el.strokeWidth ?? 1.8;
+                const dash = el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
+                const isSelected = selectedId === el.id;
+                const wrapHandlers = (node)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                        opacity: el.opacity !== undefined ? el.opacity / 100 : 1,
+                        style: onElementMouseDown ? {
+                            cursor: 'grab'
+                        } : undefined,
+                        onMouseDown: onElementMouseDown ? (e)=>onElementMouseDown(e, el) : undefined,
+                        onDoubleClick: onElementDoubleClick ? (e)=>onElementDoubleClick(e, el) : undefined,
+                        children: [
+                            node,
+                            isSelected && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x - 4,
+                                y: el.y - 4,
+                                width: Math.max(w, 16) + 8,
+                                height: Math.max(h, 16) + 8,
+                                rx: 6,
+                                fill: "none",
+                                stroke: "var(--adk-accent)",
+                                strokeWidth: 1.6,
+                                strokeDasharray: "4 3",
+                                pointerEvents: "none"
+                            })
+                        ]
+                    }, el.id);
+                if (el.type === 'frame') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                rx: 10,
+                                fill: "none",
+                                stroke: "var(--adk-border-strong)",
+                                strokeWidth: 1.5
+                            }),
+                            el.name && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                x: el.x + 8,
+                                y: el.y - 8,
+                                fontSize: 14,
+                                fontWeight: 600,
+                                fill: "var(--adk-ink-2)",
+                                children: el.name
+                            })
+                        ]
+                    }));
+                }
+                if (el.type === 'rectangle') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                        x: el.x,
+                        y: el.y,
+                        width: w,
+                        height: h,
+                        rx: 10,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw,
+                        strokeDasharray: dash
+                    }));
+                }
+                if (el.type === 'diamond') {
+                    const cx = el.x + w / 2;
+                    const cy = el.y + h / 2;
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polygon", {
+                        points: `${cx},${el.y} ${el.x + w},${cy} ${cx},${el.y + h} ${el.x},${cy}`,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw
+                    }));
+                }
+                if (el.type === 'ellipse') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ellipse", {
+                        cx: el.x + w / 2,
+                        cy: el.y + h / 2,
+                        rx: w / 2,
+                        ry: h / 2,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw
+                    }));
+                }
+                if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
+                    const pts = el.points.map(([px, py])=>`${el.x + px},${el.y + py}`).join(' ');
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
+                        points: pts,
+                        fill: "none",
+                        stroke: stroke,
+                        strokeWidth: sw,
+                        strokeDasharray: dash,
+                        markerEnd: el.type === 'arrow' && el.endArrowhead !== null ? `url(#${markerId})` : undefined
+                    }));
+                }
+                if (el.type === 'text' && el.text) {
+                    const lines = el.text.split('\n');
+                    const fs = el.fontSize ?? 16;
+                    const lh = fs * 1.25;
+                    const totalH = lines.length * lh;
+                    const startY = el.y + (h > totalH ? (h - totalH) / 2 : 0) + fs;
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                        x: el.x + w / 2,
+                        textAnchor: "middle",
+                        fontSize: fs,
+                        fontWeight: el.containerId ? 600 : 500,
+                        fill: stroke,
+                        children: lines.map((line, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tspan", {
+                                x: el.x + w / 2,
+                                y: startY + i * lh,
+                                children: line
+                            }, i))
+                    }));
+                }
+                if (el.type === 'richtext' && el.richText) {
+                    const blocks = el.richText.root?.children ?? [];
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                rx: 10,
+                                fill: el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : '#ffffff',
+                                stroke: "rgba(15, 23, 42, 0.14)",
+                                strokeWidth: 1.3
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    style: {
+                                        width: '100%',
+                                        height: '100%',
+                                        padding: '10px 14px',
+                                        boxSizing: 'border-box',
+                                        fontSize: 13,
+                                        lineHeight: 1.55,
+                                        color: '#18181b',
+                                        overflow: 'hidden',
+                                        fontFamily: 'inherit'
+                                    },
+                                    children: blocks.map((blk, bIdx)=>{
+                                        if (blk.type === 'list' && blk.children) {
+                                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
+                                                style: {
+                                                    margin: '4px 0 0',
+                                                    paddingLeft: 16
+                                                },
+                                                children: blk.children.map((li, lIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
+                                                        style: {
+                                                            marginBottom: 2
+                                                        },
+                                                        children: renderLexicalRunsHtml(li.children ?? [])
+                                                    }, lIdx))
+                                            }, bIdx);
+                                        }
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            style: {
+                                                fontWeight: bIdx === 0 ? 600 : 400
+                                            },
+                                            children: renderLexicalRunsHtml(blk.children ?? [])
+                                        }, bIdx);
+                                    })
+                                })
+                            })
+                        ]
+                    }));
+                }
+                if (el.type === 'svg' && el.svg) {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
+                        x: el.x,
+                        y: el.y,
+                        width: w,
+                        height: h,
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            dangerouslySetInnerHTML: {
+                                __html: sanitizeSvgMarkup(el.svg)
+                            }
+                        })
+                    }));
+                }
+                return null;
+            })
+        ]
+    });
+
+;// CONCATENATED MODULE: ./src/client/components/doc/ExcalidrawRenderer.tsx
+
+
+
+
+const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull })=>{
+    const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
+    const visible = (0,external_react_namespaceObject.useMemo)(()=>extractExcalidrawElements(scene, frameId), [
+        scene,
+        frameId
+    ]);
+    const { vbX, vbY, vbW, vbH } = (0,external_react_namespaceObject.useMemo)(()=>computeExcalidrawBounds(visible), [
+        visible
+    ]);
+    if (visible.length === 0) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-doc-card",
+            style: {
+                padding: 14,
+                color: 'var(--adk-muted)',
+                fontSize: 12
+            },
+            children: "白板内容为空"
+        });
+    }
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-card",
+        style: {
+            padding: '12px 14px'
+        },
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 8
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                        style: {
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: 'var(--adk-ink-2)'
+                        },
+                        children: [
+                            title ?? 'Whiteboard',
+                            frameId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge",
+                                style: {
+                                    marginLeft: 8
+                                },
+                                children: frameId
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            gap: 4
+                        },
+                        children: [
+                            onOpenFull && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                onClick: onOpenFull,
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
+                                        size: 12
+                                    }),
+                                    "打开白板"
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                onClick: ()=>setExpanded((v)=>!v),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
+                                        size: 12
+                                    }),
+                                    expanded ? '收起高度' : '放大查看'
+                                ]
+                            })
+                        ]
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    borderRadius: 8,
+                    background: '#fafaf9',
+                    border: '1px solid var(--adk-border)',
+                    padding: 8,
+                    overflowX: 'auto'
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
+                    viewBox: `${vbX} ${vbY} ${vbW} ${vbH}`,
+                    style: {
+                        width: '100%',
+                        maxHeight: expanded ? 640 : 320,
+                        height: 'auto',
+                        display: 'block'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawSvgLayers, {
+                        elements: visible,
+                        markerId: `adk-ex-doc-${frameId ?? 'all'}`
+                    })
+                })
+            })
+        ]
+    });
+};
+
 ;// CONCATENATED MODULE: ./src/client/components/PresenterView.tsx
+
 
 
 
@@ -518,7 +1634,7 @@ function getSlideMaxSteps(slide) {
     }
     return max;
 }
-const SlideStaticStage = ({ slide, payload, stepIndex, laser, inkStrokes })=>{
+const SlideStaticStage = ({ slide, payload, stepIndex, autoWhiteboards, laser, inkStrokes })=>{
     const isDark = payload.theme === 'dark' || payload.theme === 'auto' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-slide-canvas",
@@ -601,6 +1717,53 @@ const SlideStaticStage = ({ slide, payload, stepIndex, laser, inkStrokes })=>{
                         })
                     }, block.blockId);
                 }
+                if (block.type === 'artifact_embed' && block.embedTarget) {
+                    const wbScene = autoWhiteboards?.[block.embedTarget.artifactId];
+                    if (wbScene) {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            style: {
+                                borderRadius: 12,
+                                overflow: 'hidden',
+                                ...baseStyle
+                            },
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                                scene: wbScene,
+                                frameId: block.embedTarget.frame,
+                                title: block.content
+                            })
+                        }, block.blockId);
+                    }
+                }
+                if (block.type === 'metric') {
+                    const [val = '', ...rest] = block.content.split('\n');
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            padding: '16px 20px',
+                            borderRadius: 12,
+                            borderLeft: `4px solid ${payload.accentColor || '#0f766e'}`,
+                            background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,118,110,0.06)',
+                            ...baseStyle
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    fontSize: 38,
+                                    fontWeight: 700,
+                                    color: payload.accentColor || '#0f766e'
+                                },
+                                children: val
+                            }),
+                            rest.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    fontSize: 18,
+                                    opacity: 0.78,
+                                    marginTop: 4
+                                },
+                                children: rest.join(' ')
+                            })
+                        ]
+                    }, block.blockId);
+                }
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                     style: {
                         fontSize: 22,
@@ -645,7 +1808,7 @@ const SlideStaticStage = ({ slide, payload, stepIndex, laser, inkStrokes })=>{
         ]
     });
 };
-const PresenterView = ({ artifactId, title, payload, role, initialSlideIndex = 0, onClose })=>{
+const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, initialSlideIndex = 0, onClose })=>{
     const visibleSlides = (0,external_react_namespaceObject.useMemo)(()=>payload.slides.filter((s)=>!s.hidden), [
         payload.slides
     ]);
@@ -758,6 +1921,7 @@ const PresenterView = ({ artifactId, title, payload, role, initialSlideIndex = 0
                     slide: currentSlide,
                     payload: payload,
                     stepIndex: stepIndex,
+                    autoWhiteboards: autoWhiteboards,
                     laser: laser,
                     inkStrokes: inks[currentSlide.slideId]
                 })
@@ -972,6 +2136,7 @@ const PresenterView = ({ artifactId, title, payload, role, initialSlideIndex = 0
                                 slide: currentSlide,
                                 payload: payload,
                                 stepIndex: stepIndex,
+                                autoWhiteboards: autoWhiteboards,
                                 laser: laser,
                                 inkStrokes: inks[currentSlide.slideId]
                             })
@@ -1015,7 +2180,8 @@ const PresenterView = ({ artifactId, title, payload, role, initialSlideIndex = 0
                                             children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
                                                 slide: nextSlide,
                                                 payload: payload,
-                                                stepIndex: 1
+                                                stepIndex: 1,
+                                                autoWhiteboards: autoWhiteboards
                                             })
                                         })
                                     }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
@@ -5469,7 +6635,9 @@ const SlideBlockSchema = objectType({
     codeDiff: booleanType().optional(),
     magicSteps: arrayType(stringType()).min(2).optional(),
     embedTarget: objectType({
+        kind: stringType().optional(),
         artifactId: stringType(),
+        frame: stringType().optional(),
         subId: stringType().optional()
     }).optional(),
     step: unionType([
@@ -5525,6 +6693,7 @@ const SlideGroupSchema = objectType({
 });
 const SlidesPayloadSchema = objectType({
     kind: literalType('slides'),
+    xml: stringType().optional(),
     aspectRatio: enumType([
         '16:9',
         '4:3'
@@ -5541,7 +6710,7 @@ const SlidesPayloadSchema = objectType({
     accentColor: stringType().default('#3186ff'),
     defaultTransition: SlideTransitionSchema.default('view'),
     groups: arrayType(SlideGroupSchema).default([]),
-    slides: arrayType(SlideSchema).min(1)
+    slides: arrayType(SlideSchema).default([])
 });
 // ============================================================================
 // 2. Artboard Payload
@@ -5550,6 +6719,7 @@ const ArtboardVariantSchema = objectType({
     id: StableIdSchema,
     title: stringType(),
     summary: stringType().optional(),
+    page: stringType().optional(),
     recommended: booleanType().default(false),
     deviceFrame: enumType([
         'desktop',
@@ -5602,14 +6772,36 @@ const InspectorTweakSchema = objectType({
     fromValue: stringType(),
     toValue: stringType()
 });
+const ArtboardPageSchema = objectType({
+    id: StableIdSchema,
+    name: stringType()
+});
+const ArtboardNoteSchema = objectType({
+    id: StableIdSchema,
+    kind: enumType([
+        'title',
+        'sticky',
+        'condition'
+    ]).default('sticky'),
+    page: stringType().optional(),
+    x: numberType().optional(),
+    y: numberType().optional(),
+    text: stringType(),
+    description: stringType().optional(),
+    color: stringType().optional(),
+    beside: stringType().optional()
+});
 const ArtboardPayloadSchema = objectType({
     kind: literalType('artboard'),
-    prompt: stringType(),
+    prompt: stringType().default(''),
     roundStatus: enumType([
         'draft',
         'submitted'
     ]).default('draft'),
     sharedTokensCss: stringType().optional(),
+    activePage: stringType().optional(),
+    pages: arrayType(ArtboardPageSchema).optional(),
+    notes: arrayType(ArtboardNoteSchema).optional(),
     selectedVariantId: stringType().optional(),
     variants: arrayType(ArtboardVariantSchema).min(1).max(12),
     groups: arrayType(ArtboardGroupSchema).default([]),
@@ -5830,6 +7022,9 @@ const VerifyClaimSchema = objectType({
         'unverified'
     ]),
     rawOutput: stringType().optional(),
+    outputSrc: stringType().optional(),
+    detailXml: stringType().optional(),
+    askText: stringType().optional(),
     userVerdict: enumType([
         'pending',
         'pass',
@@ -5847,10 +7042,13 @@ const VerifyGapSchema = objectType({
 });
 const VerifyPayloadSchema = objectType({
     kind: literalType('verify'),
+    xml: stringType().optional(),
+    summaryXml: stringType().optional(),
+    refs: arrayType(DocRefSchema).optional(),
     approvedVariantHtml: stringType().optional(),
     builtUrlOrHtml: stringType().optional(),
     linkedArtifactIds: arrayType(stringType()).default([]),
-    claims: arrayType(VerifyClaimSchema),
+    claims: arrayType(VerifyClaimSchema).default([]),
     gaps: arrayType(VerifyGapSchema).default([]),
     overallVerdict: enumType([
         'pending',
@@ -6581,7 +7779,10 @@ const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComme
             }
         });
     };
-    const visibleVariants = expandedVariantId ? payload.variants.filter((v)=>v.id === expandedVariantId) : payload.variants;
+    const activePage = payload.activePage ?? payload.pages?.[0]?.id;
+    const pageVariants = activePage ? payload.variants.filter((v)=>!v.page || v.page === activePage) : payload.variants;
+    const visibleVariants = expandedVariantId ? pageVariants.filter((v)=>v.id === expandedVariantId) : pageVariants;
+    const pageNotes = (payload.notes ?? []).filter((n)=>!activePage || !n.page || n.page === activePage);
     const chosenCount = payload.selectedVariantId ? 1 : 0;
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-scroll-area adk-dot-canvas",
@@ -6631,9 +7832,53 @@ const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComme
                         style: {
                             display: 'flex',
                             gap: 8,
-                            alignItems: 'center'
+                            alignItems: 'center',
+                            flexWrap: 'wrap'
                         },
                         children: [
+                            payload.pages && payload.pages.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-seg",
+                                children: payload.pages.map((pg)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        "data-active": activePage === pg.id,
+                                        onClick: ()=>void onCommitEdit({
+                                                kind: 'artboard_select_page',
+                                                pageId: pg.id
+                                            }),
+                                        children: pg.name
+                                    }, pg.id))
+                            }),
+                            payload.sharedTokensCss && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge",
+                                title: "已挂载 tokens.css 共享变量",
+                                children: "tokens.css"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>{
+                                    const { kind: _k, ...canvas } = payload;
+                                    const blob = new Blob([
+                                        JSON.stringify(canvas, null, 2)
+                                    ], {
+                                        type: 'application/json'
+                                    });
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement('a');
+                                    a.href = url;
+                                    a.download = `${artifact.title || 'canvas'}.json`;
+                                    a.click();
+                                    setTimeout(()=>URL.revokeObjectURL(url), 500);
+                                },
+                                title: "导出 Artideck canvas.json",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
+                                        size: 12
+                                    }),
+                                    "canvas.json"
+                                ]
+                            }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                 className: `adk-badge ${payload.roundStatus === 'submitted' ? 'adk-badge-ok' : ''}`,
                                 children: payload.roundStatus === 'submitted' ? '已提交轮次' : '方案选型中'
@@ -6649,6 +7894,40 @@ const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComme
                         ]
                     })
                 ]
+            }),
+            pageNotes.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    display: 'flex',
+                    gap: 10,
+                    flexWrap: 'wrap'
+                },
+                children: pageNotes.map((n)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            flex: n.kind === 'title' ? '1 1 100%' : '0 1 360px',
+                            padding: '9px 12px',
+                            borderRadius: 9,
+                            border: '1px solid var(--adk-border)',
+                            background: n.color || 'var(--adk-surface)',
+                            color: n.color ? '#1f2937' : 'var(--adk-ink)',
+                            fontSize: 12.5
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    fontWeight: n.kind === 'title' ? 650 : 500
+                                },
+                                children: n.text
+                            }),
+                            n.description && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    fontSize: 11.5,
+                                    opacity: 0.78,
+                                    marginTop: 3
+                                },
+                                children: n.description
+                            })
+                        ]
+                    }, n.id))
             }),
             payload.edges.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 className: "adk-note-callout",
@@ -6927,6 +8206,22 @@ const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComme
                                 chosenCount,
                                 " / 1 chosen"
                             ]
+                        }),
+                        payload.variants.some((v)=>v.recommended) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            type: "button",
+                            className: "adk-btn adk-btn-sm",
+                            style: {
+                                borderRadius: 999,
+                                padding: '2px 10px'
+                            },
+                            onClick: ()=>{
+                                const rec = payload.variants.find((v)=>v.recommended);
+                                if (rec) void onCommitEdit({
+                                    kind: 'artboard_select',
+                                    variantId: rec.id
+                                });
+                            },
+                            children: "按推荐"
                         })
                     ]
                 })
@@ -28080,715 +29375,6 @@ function ReactNodeViewRenderer(component, options) {
 
 //# sourceMappingURL=index.js.map
 
-;// CONCATENATED MODULE: ./src/shared/doc-xml.ts
-const VOID_TAGS = new Set([
-    'hr',
-    'br',
-    'img',
-    'ref',
-    'footnote'
-]);
-const RAW_TEXT_TAGS = new Set([
-    'mermaid',
-    'codeblock',
-    'math'
-]);
-// ============================================================================
-// URL / SVG Sanitization (XSS & Protocol Allowlist)
-// ============================================================================
-function sanitizeSafeHref(raw) {
-    if (!raw) return '#';
-    const trimmed = raw.trim();
-    if (!trimmed) return '#';
-    if (trimmed.startsWith('#') || trimmed.startsWith('/')) {
-        return trimmed.startsWith('//') ? '#' : trimmed;
-    }
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) return trimmed;
-    const scheme = trimmed.slice(0, colonIdx + 1).toLowerCase();
-    if (scheme === 'http:' || scheme === 'https:' || scheme === 'mailto:') {
-        return trimmed;
-    }
-    return '#';
-}
-function sanitizeSafeImageSrc(raw) {
-    if (!raw) return null;
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    if (trimmed.startsWith('assets/') || trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-        return trimmed;
-    }
-    const lower = trimmed.toLowerCase();
-    if (lower.startsWith('https://') || lower.startsWith('http://')) {
-        return trimmed;
-    }
-    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
-        return trimmed;
-    }
-    return null;
-}
-function sanitizeSvgMarkup(rawSvg) {
-    return rawSvg.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '').replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'href="#"');
-}
-// ============================================================================
-// LiteXML Entity Helpers & Dirty-Input Tolerant Tokenizer
-// ============================================================================
-function decodeXmlEntities(input) {
-    return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
-}
-function escapeXmlAttr(value) {
-    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-function escapeXmlText(value) {
-    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-function parseAttributes(raw) {
-    const attrs = {};
-    const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-    let m;
-    while((m = attrRe.exec(raw)) !== null){
-        attrs[m[1]] = decodeXmlEntities(m[2] ?? m[3] ?? '');
-    }
-    return attrs;
-}
-function findTagClose(xml, openLt) {
-    let gt = openLt + 1;
-    let inQuote = null;
-    while(gt < xml.length){
-        const ch = xml[gt];
-        if (inQuote) {
-            if (ch === inQuote) inQuote = null;
-        } else if (ch === '"' || ch === "'") {
-            inQuote = ch;
-        } else if (ch === '>') {
-            return gt;
-        } else if (ch === '<' && !inQuote) {
-            // Unescaped '<' encountered before '>', meaning openLt was likely a literal comparison operator.
-            return -1;
-        }
-        gt++;
-    }
-    return -1;
-}
-function isPlausibleOpenTag(inner) {
-    return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
-}
-/**
- * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
- * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
- */ function parseXmlFragment(xml) {
-    const root = [];
-    const stack = [];
-    const pushNode = (node)=>{
-        const parent = stack[stack.length - 1];
-        if (parent) parent.children.push(node);
-        else root.push(node);
-    };
-    let i = 0;
-    const len = xml.length;
-    while(i < len){
-        if (xml.startsWith('<!--', i)) {
-            const end = xml.indexOf('-->', i + 4);
-            i = end === -1 ? len : end + 3;
-            continue;
-        }
-        if (xml.startsWith('<![CDATA[', i)) {
-            const end = xml.indexOf(']]>', i + 9);
-            const cdata = end === -1 ? xml.slice(i + 9) : xml.slice(i + 9, end);
-            pushNode(cdata);
-            i = end === -1 ? len : end + 3;
-            continue;
-        }
-        const lt = xml.indexOf('<', i);
-        if (lt === -1) {
-            const txt = decodeXmlEntities(xml.slice(i));
-            if (txt) pushNode(txt);
-            break;
-        }
-        if (lt > i) {
-            const txt = decodeXmlEntities(xml.slice(i, lt));
-            if (txt) pushNode(txt);
-        }
-        // Closing tag `</tag>`
-        if (xml.startsWith('</', lt)) {
-            const closeMatch = xml.slice(lt).match(/^<\/([A-Za-z_][A-Za-z0-9_:-]*)\s*>/);
-            if (closeMatch) {
-                const closeTag = closeMatch[1].toLowerCase();
-                const closeEnd = lt + closeMatch[0].length;
-                let matchIdx = -1;
-                for(let s = stack.length - 1; s >= 0; s--){
-                    if (stack[s].tag === closeTag) {
-                        matchIdx = s;
-                        break;
-                    }
-                }
-                if (matchIdx !== -1) {
-                    while(stack.length > matchIdx){
-                        const popped = stack.pop();
-                        pushNode({
-                            tag: popped.tag,
-                            attrs: popped.attrs,
-                            children: popped.children,
-                            rawInner: xml.slice(popped.innerStartIdx, lt),
-                            rawOuter: xml.slice(popped.startIdx, closeEnd)
-                        });
-                    }
-                }
-                i = closeEnd;
-                continue;
-            }
-            // Malformed closing sequence: emit literal '<'
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        // Must start with `[A-Za-z_]` to be an XML opening tag; otherwise treat `<` as literal (e.g. `x < 10`)
-        const nextCh = xml[lt + 1] ?? '';
-        if (!/[A-Za-z_]/.test(nextCh)) {
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        const gt = findTagClose(xml, lt);
-        if (gt === -1) {
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        const rawTagContent = xml.slice(lt + 1, gt).trim();
-        const selfClosingExplicit = rawTagContent.endsWith('/');
-        const cleanContent = selfClosingExplicit ? rawTagContent.slice(0, -1).trim() : rawTagContent;
-        if (!isPlausibleOpenTag(cleanContent)) {
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        const spaceIdx = cleanContent.search(/\s/);
-        const tagName = (spaceIdx === -1 ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
-        const attrStr = spaceIdx === -1 ? '' : cleanContent.slice(spaceIdx + 1);
-        const attrs = parseAttributes(attrStr);
-        const isVoid = selfClosingExplicit || VOID_TAGS.has(tagName);
-        if (isVoid) {
-            pushNode({
-                tag: tagName,
-                attrs,
-                children: [],
-                rawInner: '',
-                rawOuter: xml.slice(lt, gt + 1)
-            });
-            i = gt + 1;
-            continue;
-        }
-        // For raw-text tags (<math>, <mermaid>, <codeblock>), scan directly for their matching `</tag>`
-        // so expressions like `<math>a < b && c > d</math>` don't parse `< b` as markup.
-        if (RAW_TEXT_TAGS.has(tagName)) {
-            const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
-            const rest = xml.slice(gt + 1);
-            const closeHit = closeRe.exec(rest);
-            if (closeHit) {
-                const rawInner = rest.slice(0, closeHit.index);
-                const endPos = gt + 1 + closeHit.index + closeHit[0].length;
-                pushNode({
-                    tag: tagName,
-                    attrs,
-                    children: [
-                        decodeXmlEntities(rawInner)
-                    ],
-                    rawInner,
-                    rawOuter: xml.slice(lt, endPos)
-                });
-                i = endPos;
-                continue;
-            }
-        }
-        stack.push({
-            tag: tagName,
-            attrs,
-            children: [],
-            startIdx: lt,
-            innerStartIdx: gt + 1
-        });
-        i = gt + 1;
-    }
-    while(stack.length > 0){
-        const popped = stack.pop();
-        pushNode({
-            tag: popped.tag,
-            attrs: popped.attrs,
-            children: popped.children,
-            rawInner: xml.slice(popped.innerStartIdx),
-            rawOuter: xml.slice(popped.startIdx)
-        });
-    }
-    return root;
-}
-function extractPlainText(nodes) {
-    const parts = [];
-    for (const n of nodes){
-        if (typeof n === 'string') {
-            parts.push(n);
-        } else if (n.tag === 'ref') {
-            const inner = extractPlainText(n.children).trim();
-            const target = n.attrs.whiteboard ?? n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
-            parts.push(inner || target);
-        } else if (n.tag === 'ask') {
-            const opts = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((c)=>extractPlainText(c.children).trim());
-            parts.push(`[${opts.join(' / ')}]`);
-        } else {
-            parts.push(extractPlainText(n.children));
-        }
-    }
-    return parts.join('').replace(/\s+/g, ' ').trim();
-}
-const REF_KIND_KEYS = [
-    'whiteboard',
-    'artboard',
-    'html',
-    'document',
-    'slides',
-    'verify',
-    'report',
-    'storyboard'
-];
-function parseRefAttrs(node) {
-    for (const kindKey of REF_KIND_KEYS){
-        const artifactId = node.attrs[kindKey];
-        if (artifactId) {
-            const label = extractPlainText(node.children).trim() || undefined;
-            return {
-                targetKind: kindKey,
-                artifactId,
-                subId: node.attrs.block ?? node.attrs.group ?? node.attrs.frame ?? node.attrs.shot ?? undefined,
-                label,
-                group: node.attrs.group,
-                block: node.attrs.block,
-                frame: node.attrs.frame,
-                to: node.attrs.to,
-                shot: node.attrs.shot,
-                embed: node.attrs.embed === 'true'
-            };
-        }
-    }
-    return null;
-}
-function collectAsksAndRefs(nodes, asks, refs) {
-    for (const n of nodes){
-        if (typeof n === 'string') continue;
-        if (n.tag === 'ask' && n.attrs.id) {
-            const options = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
-                    value: opt.attrs.value ?? extractPlainText(opt.children).trim(),
-                    label: extractPlainText(opt.children).trim() || opt.attrs.value || ''
-                }));
-            asks.push({
-                askId: n.attrs.id,
-                prompt: n.attrs.prompt ?? n.attrs.id,
-                options: options.length > 0 ? options : undefined,
-                recommend: n.attrs.recommend,
-                chosenValue: n.attrs.chosen,
-                submitted: n.attrs.submitted === 'true'
-            });
-        } else if (n.tag === 'ref') {
-            const ref = parseRefAttrs(n);
-            if (ref) refs.push(ref);
-        }
-        if (n.children.length > 0) {
-            collectAsksAndRefs(n.children, asks, refs);
-        }
-    }
-}
-function makeStableBlockId(rawId, idx, prefix) {
-    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
-}
-function parseDocXml(xml) {
-    const warnings = [];
-    const topNodes = parseXmlFragment(xml);
-    const docNode = topNodes.find((n)=>typeof n !== 'string' && n.tag === 'doc');
-    // Detect unclosed or dangling root structure if non-trivial text ended up outside tags
-    if (docNode) {
-        const danglingText = docNode.children.filter((n)=>typeof n === 'string' && n.trim().length > 0);
-        if (danglingText.length > 0) {
-            warnings.push(`Document contains unwrapped text outside block tags: "${danglingText[0].trim().slice(0, 60)}"`);
-        }
-    }
-    const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : topNodes.filter((n)=>typeof n !== 'string');
-    const blocks = [];
-    elements.forEach((node, idx)=>{
-        const tag = node.tag;
-        const blockId = makeStableBlockId(node.attrs.id, idx, tag || 'blk');
-        const asks = [];
-        const refs = [];
-        collectAsksAndRefs(node.children, asks, refs);
-        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
-            const level = Number(tag.slice(1));
-            blocks.push({
-                blockId,
-                type: 'heading',
-                level,
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'p') {
-            blocks.push({
-                blockId,
-                type: 'paragraph',
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'alert') {
-            const t = node.attrs.type;
-            const alertType = t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
-            blocks.push({
-                blockId,
-                type: 'callout',
-                alertType,
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'mermaid') {
-            blocks.push({
-                blockId,
-                type: 'mermaid',
-                markdown: decodeXmlEntities(node.rawInner).trim(),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'math') {
-            blocks.push({
-                blockId,
-                type: 'math',
-                markdown: decodeXmlEntities(node.rawInner).trim(),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'codeblock' || tag === 'pre') {
-            const codeChild = node.children.find((c)=>typeof c !== 'string' && c.tag === 'code');
-            const codeText = codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner);
-            blocks.push({
-                blockId,
-                type: 'code',
-                codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
-                markdown: codeText.replace(/^\n+|\n+$/g, ''),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'chart') {
-            const rawJson = node.children.map((c)=>typeof c === 'string' ? c : c.rawOuter).join('').trim();
-            let chartSpec;
-            try {
-                chartSpec = JSON.parse(rawJson);
-            } catch (err) {
-                warnings.push(`Chart block "${blockId}" JSON parse failed: ${String(err)}`);
-            }
-            blocks.push({
-                blockId,
-                type: 'chart',
-                markdown: typeof chartSpec?.title === 'string' ? chartSpec.title : 'Chart',
-                chartSpec,
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'steps') {
-            const steps = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'step').map((st, sIdx)=>({
-                    id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
-                    title: st.attrs.title ?? `Step ${sIdx + 1}`,
-                    bodyXml: st.rawInner
-                }));
-            blocks.push({
-                blockId,
-                type: 'steps',
-                steps,
-                markdown: steps.map((s)=>`${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'table') {
-            const tableRows = [];
-            const rowNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr');
-            for (const tr of rowNodes){
-                const row = tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td')).map((cell)=>({
-                        isHeader: cell.tag === 'th',
-                        contentXml: cell.rawInner.trim()
-                    }));
-                if (row.length > 0) tableRows.push(row);
-            }
-            blocks.push({
-                blockId,
-                type: 'table',
-                tableRows,
-                markdown: tableRows.map((r)=>`| ${r.map((c)=>extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'details') {
-            const innerCode = node.children.find((c)=>typeof c !== 'string' && c.tag === 'codeblock');
-            const codeLang = innerCode?.attrs.lang;
-            const markdown = innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : extractPlainText(node.children);
-            blocks.push({
-                blockId,
-                type: 'details',
-                summary: node.attrs.summary ?? '详情',
-                detailsOpen: node.attrs.open === 'true',
-                codeLang,
-                markdown,
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'ul' || tag === 'ol') {
-            const liNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'li');
-            const hasCheckbox = liNodes.some((li)=>li.attrs.checked !== undefined);
-            const listItems = liNodes.map((li)=>({
-                    checked: li.attrs.checked === 'true' ? true : li.attrs.checked === 'false' ? false : undefined,
-                    contentXml: li.rawInner.trim()
-                }));
-            blocks.push({
-                blockId,
-                type: hasCheckbox ? 'checklist' : 'list',
-                ordered: tag === 'ol',
-                listStart: node.attrs.start ? Number(node.attrs.start) : undefined,
-                listItems,
-                markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${extractPlainText(parseXmlFragment(li.contentXml))}` : tag === 'ol' ? `${(Number(node.attrs.start) || 1) + lIdx}. ${extractPlainText(parseXmlFragment(li.contentXml))}` : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'blockquote') {
-            blocks.push({
-                blockId,
-                type: 'quote',
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'hr') {
-            blocks.push({
-                blockId,
-                type: 'hr',
-                markdown: '---',
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'img') {
-            blocks.push({
-                blockId,
-                type: 'image',
-                imageSrc: node.attrs.src ?? '',
-                imageAlt: node.attrs.alt,
-                imageWidth: node.attrs.width,
-                imageHeight: node.attrs.height,
-                imageCaption: node.attrs.caption,
-                markdown: node.attrs.caption ?? node.attrs.alt ?? '',
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'footnote-section') {
-            const footnotes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'def').map((def, fIdx)=>({
-                    ref: def.attrs.ref ?? String(fIdx + 1),
-                    contentXml: def.rawInner.trim()
-                }));
-            blocks.push({
-                blockId,
-                type: 'footnote_section',
-                footnotes,
-                markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
-        blocks.push({
-            blockId,
-            type: 'paragraph',
-            markdown: extractPlainText(node.children),
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter,
-            ...asks.length ? {
-                asks
-            } : {},
-            ...refs.length ? {
-                refs
-            } : {}
-        });
-    });
-    return {
-        blocks,
-        warnings
-    };
-}
-/**
- * Lossless serialization: whenever a block still carries `rawOuterXml`
- * (untouched since parse/creation), emit its exact original outer XML verbatim
- * instead of lossily regenerating tags/attributes/comments.
- */ function serializeDocToXml(blocks) {
-    const lines = [
-        '<doc>'
-    ];
-    for (const b of blocks){
-        if (b.rawOuterXml) {
-            lines.push(`  ${b.rawOuterXml.trim()}`);
-            continue;
-        }
-        const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
-        if (b.type === 'heading') {
-            const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
-            lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
-        } else if (b.type === 'paragraph') {
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
-            lines.push(`  <p${idAttr}>${inner}</p>`);
-        } else if (b.type === 'callout') {
-            const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
-            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
-            lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
-        } else if (b.type === 'mermaid') {
-            lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
-        } else if (b.type === 'chart' && b.chartSpec) {
-            lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
-        } else if (b.type === 'code') {
-            const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
-            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
-        } else if (b.type === 'math') {
-            lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
-        } else if (b.type === 'details') {
-            const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
-            const openAttr = b.detailsOpen !== undefined ? ` open="${b.detailsOpen}"` : '';
-            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
-            lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
-        } else if (b.type === 'steps' && b.steps) {
-            lines.push(`  <steps${idAttr}>`);
-            for (const st of b.steps){
-                lines.push(`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`);
-            }
-            lines.push('  </steps>');
-        } else if (b.type === 'table' && b.tableRows) {
-            lines.push(`  <table${idAttr}>`);
-            for (const row of b.tableRows){
-                lines.push('    <tr>');
-                for (const cell of row){
-                    const ct = cell.isHeader ? 'th' : 'td';
-                    lines.push(`      <${ct}>${cell.contentXml}</${ct}>`);
-                }
-                lines.push('    </tr>');
-            }
-            lines.push('  </table>');
-        } else if ((b.type === 'list' || b.type === 'checklist') && b.listItems) {
-            const tag = b.ordered ? 'ol' : 'ul';
-            const startAttr = b.ordered && b.listStart ? ` start="${b.listStart}"` : '';
-            lines.push(`  <${tag}${idAttr}${startAttr}>`);
-            for (const item of b.listItems){
-                const chk = item.checked !== undefined ? ` checked="${item.checked}"` : '';
-                lines.push(`    <li${chk}>${item.contentXml}</li>`);
-            }
-            lines.push(`  </${tag}>`);
-        } else if (b.type === 'quote') {
-            lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
-        } else if (b.type === 'hr') {
-            lines.push(`  <hr${idAttr} />`);
-        } else if (b.type === 'image') {
-            const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
-            const alt = b.imageAlt ? ` alt="${escapeXmlAttr(b.imageAlt)}"` : '';
-            const w = b.imageWidth !== undefined ? ` width="${escapeXmlAttr(String(b.imageWidth))}"` : '';
-            const h = b.imageHeight !== undefined ? ` height="${escapeXmlAttr(String(b.imageHeight))}"` : '';
-            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${alt}${w}${h}${cap} />`);
-        } else if (b.type === 'footnote_section' && b.footnotes) {
-            lines.push(`  <footnote-section${idAttr}>`);
-            for (const f of b.footnotes){
-                lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
-            }
-            lines.push('  </footnote-section>');
-        } else {
-            lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
-        }
-    }
-    lines.push('</doc>');
-    return lines.join('\n');
-}
-function updateAskInXml(xml, askId, chosenValue) {
-    const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
-    return xml.replace(re, (_m, prefix, suffix)=>{
-        const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
-        return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
-    });
-}
-function extractMarkdownFromBlocks(blocks) {
-    return blocks.map((b)=>{
-        if (b.type === 'heading') {
-            return `${'#'.repeat(b.level ?? 1)} ${b.markdown}`;
-        }
-        if (b.type === 'code') {
-            return `\`\`\`${b.codeLang ?? ''}\n${b.markdown}\n\`\`\``;
-        }
-        if (b.type === 'mermaid') {
-            return `\`\`\`mermaid\n${b.markdown}\n\`\`\``;
-        }
-        if (b.type === 'callout') {
-            return `> [!${(b.alertType ?? 'note').toUpperCase()}]\n> ${b.markdown}`;
-        }
-        return b.markdown;
-    }).filter(Boolean).join('\n\n');
-}
-
 ;// CONCATENATED MODULE: ./src/client/components/doc/tiptapCodec.ts
 
 function newStableId(prefix = 'blk') {
@@ -28873,7 +29459,7 @@ function inlineXmlToTiptapNodes(nodes, activeMarks = []) {
             out.push({
                 type: 'inlineMath',
                 attrs: {
-                    tex: decodeXmlEntities(node.rawInner),
+                    tex: doc_xml_decodeXmlEntities(node.rawInner),
                     display: node.attrs.display === 'block'
                 }
             });
@@ -28885,7 +29471,7 @@ function inlineXmlToTiptapNodes(nodes, activeMarks = []) {
                 }
             });
         } else if (tag === 'ref') {
-            const parsed = parseRefAttrs(node);
+            const parsed = doc_xml_parseRefAttrs(node);
             if (parsed) {
                 out.push({
                     type: 'docRef',
@@ -29016,7 +29602,7 @@ function xmlBlockToTiptapNode(node, fallbackIdx) {
     }
     if (tag === 'codeblock' || tag === 'pre') {
         const codeChild = node.children.find((c)=>typeof c !== 'string' && c.tag === 'code');
-        const text = (codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner)).replace(/^\n+|\n+$/g, '');
+        const text = (codeChild ? doc_xml_decodeXmlEntities(codeChild.rawInner) : doc_xml_decodeXmlEntities(node.rawInner)).replace(/^\n+|\n+$/g, '');
         return {
             type: 'codeBlock',
             attrs: {
@@ -29046,7 +29632,7 @@ function xmlBlockToTiptapNode(node, fallbackIdx) {
             type: 'docMermaid',
             attrs: {
                 blockId,
-                code: decodeXmlEntities(node.rawInner).trim()
+                code: doc_xml_decodeXmlEntities(node.rawInner).trim()
             }
         };
     }
@@ -29096,7 +29682,7 @@ function xmlBlockToTiptapNode(node, fallbackIdx) {
                 summary: node.attrs.summary ?? '查看详情',
                 open: node.attrs.open === 'true',
                 codeLang: innerCode?.attrs.lang ?? '',
-                code: innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : '',
+                code: innerCode ? doc_xml_decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : '',
                 bodyXml: innerCode ? '' : node.rawInner
             }
         };
@@ -29106,7 +29692,7 @@ function xmlBlockToTiptapNode(node, fallbackIdx) {
             type: 'docMathBlock',
             attrs: {
                 blockId,
-                tex: decodeXmlEntities(node.rawInner).trim()
+                tex: doc_xml_decodeXmlEntities(node.rawInner).trim()
             }
         };
     }
@@ -29150,7 +29736,7 @@ function xmlBlockToTiptapNode(node, fallbackIdx) {
 }
 function docXmlToTiptapJson(xml) {
     if (xml && xml.trim()) {
-        const top = parseXmlFragment(xml);
+        const top = doc_xml_parseXmlFragment(xml);
         const docNode = top.find((n)=>typeof n !== 'string' && n.tag === 'doc');
         const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : top.filter((n)=>typeof n !== 'string');
         if (elements.length > 0) {
@@ -32172,412 +32758,6 @@ const ChartRenderer = ({ spec })=>{
     });
 };
 
-;// CONCATENATED MODULE: ./src/client/components/ExcalidrawSvg.tsx
-
-
-
-function extractExcalidrawElements(scene, frameId) {
-    const raw = (Array.isArray(scene?.elements) ? scene.elements : []).filter((e)=>!e.isDeleted);
-    if (!frameId) return raw;
-    const targetFrame = raw.find((e)=>e.id === frameId && e.type === 'frame');
-    if (!targetFrame) return raw;
-    return raw.filter((e)=>e.id === targetFrame.id || e.frameId === targetFrame.id);
-}
-function computeExcalidrawBounds(elements) {
-    if (elements.length === 0) {
-        return {
-            vbX: 0,
-            vbY: 0,
-            vbW: 800,
-            vbH: 480
-        };
-    }
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const el of elements){
-        const w = el.width ?? 0;
-        const h = el.height ?? 0;
-        minX = Math.min(minX, el.x);
-        minY = Math.min(minY, el.y);
-        maxX = Math.max(maxX, el.x + Math.max(w, 0));
-        maxY = Math.max(maxY, el.y + Math.max(h, 0));
-        if (el.points) {
-            for (const [px, py] of el.points){
-                minX = Math.min(minX, el.x + px);
-                minY = Math.min(minY, el.y + py);
-                maxX = Math.max(maxX, el.x + px);
-                maxY = Math.max(maxY, el.y + py);
-            }
-        }
-    }
-    const pad = 28;
-    const vbX = (Number.isFinite(minX) ? minX : 0) - pad;
-    const vbY = (Number.isFinite(minY) ? minY : 0) - pad;
-    const vbW = Math.max(240, (Number.isFinite(maxX) ? maxX - minX : 600) + pad * 2);
-    const vbH = Math.max(160, (Number.isFinite(maxY) ? maxY - minY : 320) + pad * 2);
-    return {
-        vbX,
-        vbY,
-        vbW,
-        vbH
-    };
-}
-function renderLexicalRunsHtml(runs = []) {
-    return runs.map((r, i)=>{
-        const txt = r.text ?? '';
-        const fmt = r.format ?? 0;
-        let node = txt;
-        if (fmt & 16) {
-            node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                style: {
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                    fontSize: '0.88em',
-                    padding: '1px 4px',
-                    borderRadius: 4,
-                    background: 'rgba(15, 23, 42, 0.06)'
-                },
-                children: node
-            });
-        }
-        if (fmt & 1) node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-            children: node
-        });
-        if (fmt & 2) node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("em", {
-            children: node
-        });
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
-            children: node
-        }, i);
-    });
-}
-const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', onElementMouseDown, onElementDoubleClick })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
-                    id: markerId,
-                    viewBox: "0 0 10 10",
-                    refX: "8",
-                    refY: "5",
-                    markerWidth: "6",
-                    markerHeight: "6",
-                    orient: "auto-start-reverse",
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
-                        d: "M 0 1.5 L 8.5 5 L 0 8.5 z",
-                        fill: "#334155"
-                    })
-                })
-            }),
-            elements.map((el)=>{
-                const w = el.width ?? 0;
-                const h = el.height ?? 0;
-                const stroke = el.strokeColor && el.strokeColor !== 'transparent' ? el.strokeColor : '#1e1e1e';
-                const fill = el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
-                const sw = el.strokeWidth ?? 1.8;
-                const dash = el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
-                const isSelected = selectedId === el.id;
-                const wrapHandlers = (node)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
-                        opacity: el.opacity !== undefined ? el.opacity / 100 : 1,
-                        style: onElementMouseDown ? {
-                            cursor: 'grab'
-                        } : undefined,
-                        onMouseDown: onElementMouseDown ? (e)=>onElementMouseDown(e, el) : undefined,
-                        onDoubleClick: onElementDoubleClick ? (e)=>onElementDoubleClick(e, el) : undefined,
-                        children: [
-                            node,
-                            isSelected && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                x: el.x - 4,
-                                y: el.y - 4,
-                                width: Math.max(w, 16) + 8,
-                                height: Math.max(h, 16) + 8,
-                                rx: 6,
-                                fill: "none",
-                                stroke: "var(--adk-accent)",
-                                strokeWidth: 1.6,
-                                strokeDasharray: "4 3",
-                                pointerEvents: "none"
-                            })
-                        ]
-                    }, el.id);
-                if (el.type === 'frame') {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                x: el.x,
-                                y: el.y,
-                                width: w,
-                                height: h,
-                                rx: 10,
-                                fill: "none",
-                                stroke: "var(--adk-border-strong)",
-                                strokeWidth: 1.5
-                            }),
-                            el.name && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                x: el.x + 8,
-                                y: el.y - 8,
-                                fontSize: 14,
-                                fontWeight: 600,
-                                fill: "var(--adk-ink-2)",
-                                children: el.name
-                            })
-                        ]
-                    }));
-                }
-                if (el.type === 'rectangle') {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                        x: el.x,
-                        y: el.y,
-                        width: w,
-                        height: h,
-                        rx: 10,
-                        fill: fill,
-                        stroke: stroke,
-                        strokeWidth: sw,
-                        strokeDasharray: dash
-                    }));
-                }
-                if (el.type === 'diamond') {
-                    const cx = el.x + w / 2;
-                    const cy = el.y + h / 2;
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polygon", {
-                        points: `${cx},${el.y} ${el.x + w},${cy} ${cx},${el.y + h} ${el.x},${cy}`,
-                        fill: fill,
-                        stroke: stroke,
-                        strokeWidth: sw
-                    }));
-                }
-                if (el.type === 'ellipse') {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ellipse", {
-                        cx: el.x + w / 2,
-                        cy: el.y + h / 2,
-                        rx: w / 2,
-                        ry: h / 2,
-                        fill: fill,
-                        stroke: stroke,
-                        strokeWidth: sw
-                    }));
-                }
-                if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
-                    const pts = el.points.map(([px, py])=>`${el.x + px},${el.y + py}`).join(' ');
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
-                        points: pts,
-                        fill: "none",
-                        stroke: stroke,
-                        strokeWidth: sw,
-                        strokeDasharray: dash,
-                        markerEnd: el.type === 'arrow' && el.endArrowhead !== null ? `url(#${markerId})` : undefined
-                    }));
-                }
-                if (el.type === 'text' && el.text) {
-                    const lines = el.text.split('\n');
-                    const fs = el.fontSize ?? 16;
-                    const lh = fs * 1.25;
-                    const totalH = lines.length * lh;
-                    const startY = el.y + (h > totalH ? (h - totalH) / 2 : 0) + fs;
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                        x: el.x + w / 2,
-                        textAnchor: "middle",
-                        fontSize: fs,
-                        fontWeight: el.containerId ? 600 : 500,
-                        fill: stroke,
-                        children: lines.map((line, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tspan", {
-                                x: el.x + w / 2,
-                                y: startY + i * lh,
-                                children: line
-                            }, i))
-                    }));
-                }
-                if (el.type === 'richtext' && el.richText) {
-                    const blocks = el.richText.root?.children ?? [];
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                x: el.x,
-                                y: el.y,
-                                width: w,
-                                height: h,
-                                rx: 10,
-                                fill: el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : '#ffffff',
-                                stroke: "rgba(15, 23, 42, 0.14)",
-                                strokeWidth: 1.3
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
-                                x: el.x,
-                                y: el.y,
-                                width: w,
-                                height: h,
-                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        width: '100%',
-                                        height: '100%',
-                                        padding: '10px 14px',
-                                        boxSizing: 'border-box',
-                                        fontSize: 13,
-                                        lineHeight: 1.55,
-                                        color: '#18181b',
-                                        overflow: 'hidden',
-                                        fontFamily: 'inherit'
-                                    },
-                                    children: blocks.map((blk, bIdx)=>{
-                                        if (blk.type === 'list' && blk.children) {
-                                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
-                                                style: {
-                                                    margin: '4px 0 0',
-                                                    paddingLeft: 16
-                                                },
-                                                children: blk.children.map((li, lIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
-                                                        style: {
-                                                            marginBottom: 2
-                                                        },
-                                                        children: renderLexicalRunsHtml(li.children ?? [])
-                                                    }, lIdx))
-                                            }, bIdx);
-                                        }
-                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                            style: {
-                                                fontWeight: bIdx === 0 ? 600 : 400
-                                            },
-                                            children: renderLexicalRunsHtml(blk.children ?? [])
-                                        }, bIdx);
-                                    })
-                                })
-                            })
-                        ]
-                    }));
-                }
-                if (el.type === 'svg' && el.svg) {
-                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
-                        x: el.x,
-                        y: el.y,
-                        width: w,
-                        height: h,
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            dangerouslySetInnerHTML: {
-                                __html: sanitizeSvgMarkup(el.svg)
-                            }
-                        })
-                    }));
-                }
-                return null;
-            })
-        ]
-    });
-
-;// CONCATENATED MODULE: ./src/client/components/doc/ExcalidrawRenderer.tsx
-
-
-
-
-const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull })=>{
-    const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
-    const visible = (0,external_react_namespaceObject.useMemo)(()=>extractExcalidrawElements(scene, frameId), [
-        scene,
-        frameId
-    ]);
-    const { vbX, vbY, vbW, vbH } = (0,external_react_namespaceObject.useMemo)(()=>computeExcalidrawBounds(visible), [
-        visible
-    ]);
-    if (visible.length === 0) {
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            className: "adk-doc-card",
-            style: {
-                padding: 14,
-                color: 'var(--adk-muted)',
-                fontSize: 12
-            },
-            children: "白板内容为空"
-        });
-    }
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-doc-card",
-        style: {
-            padding: '12px 14px'
-        },
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: 8
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                        style: {
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: 'var(--adk-ink-2)'
-                        },
-                        children: [
-                            title ?? 'Whiteboard',
-                            frameId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                className: "adk-badge",
-                                style: {
-                                    marginLeft: 8
-                                },
-                                children: frameId
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            gap: 4
-                        },
-                        children: [
-                            onOpenFull && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                onClick: onOpenFull,
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
-                                        size: 12
-                                    }),
-                                    "打开白板"
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                onClick: ()=>setExpanded((v)=>!v),
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
-                                        size: 12
-                                    }),
-                                    expanded ? '收起高度' : '放大查看'
-                                ]
-                            })
-                        ]
-                    })
-                ]
-            }),
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    borderRadius: 8,
-                    background: '#fafaf9',
-                    border: '1px solid var(--adk-border)',
-                    padding: 8,
-                    overflowX: 'auto'
-                },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
-                    viewBox: `${vbX} ${vbY} ${vbW} ${vbH}`,
-                    style: {
-                        width: '100%',
-                        maxHeight: expanded ? 640 : 320,
-                        height: 'auto',
-                        display: 'block'
-                    },
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawSvgLayers, {
-                        elements: visible,
-                        markerId: `adk-ex-doc-${frameId ?? 'all'}`
-                    })
-                })
-            })
-        ]
-    });
-};
-
 ;// CONCATENATED MODULE: ./src/client/components/doc/MathExpr.tsx
 
 
@@ -32729,7 +32909,7 @@ function parseSequenceDiagram(code) {
             const from = mMatch[1];
             const arrow = mMatch[2];
             const to = mMatch[3];
-            const label = decodeXmlEntities(mMatch[4].trim());
+            const label = doc_xml_decodeXmlEntities(mMatch[4].trim());
             ensure(from);
             ensure(to);
             messages.push({
@@ -33141,7 +33321,7 @@ const MermaidRenderer = ({ code, caption })=>{
 
 
 const RichInlineXml = ({ xml, ctx })=>{
-    const nodes = (0,external_react_namespaceObject.useMemo)(()=>parseXmlFragment(xml), [
+    const nodes = (0,external_react_namespaceObject.useMemo)(()=>doc_xml_parseXmlFragment(xml), [
         xml
     ]);
     const renderNodes = (list, keyPrefix)=>list.map((node, idx)=>{
@@ -33199,7 +33379,7 @@ const RichInlineXml = ({ xml, ctx })=>{
                     }
                 case 'math':
                     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
-                        tex: decodeXmlEntities(node.rawInner),
+                        tex: doc_xml_decodeXmlEntities(node.rawInner),
                         display: node.attrs.display === 'block'
                     }, k);
                 case 'footnote':
@@ -33220,7 +33400,7 @@ const RichInlineXml = ({ xml, ctx })=>{
                     }
                 case 'ref':
                     {
-                        const ref = parseRefAttrs(node);
+                        const ref = doc_xml_parseRefAttrs(node);
                         if (!ref) return null;
                         if (ref.embed && ref.targetKind === 'whiteboard') {
                             const scene = ctx.embeddedWhiteboards?.[ref.artifactId];
@@ -36306,6 +36486,378 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment,
         ]
     });
 };
+
+;// CONCATENATED MODULE: ./src/shared/deck-xml.ts
+
+function mapDeckLayout(raw) {
+    switch((raw ?? '').toLowerCase()){
+        case 'cover':
+            return 'cover';
+        case 'section':
+            return 'section';
+        case 'statement':
+            return 'statement';
+        case 'two-cols':
+        case 'two_column':
+        case 'two-column':
+            return 'two_column';
+        case 'image':
+            return 'image';
+        case 'quote':
+            return 'quote';
+        case 'fact':
+            return 'fact';
+        case 'code':
+            return 'code';
+        case 'metrics_grid':
+        case 'metrics-grid':
+            return 'metrics_grid';
+        case 'end':
+            return 'end';
+        default:
+            return 'blank';
+    }
+}
+function parseSlideElement(el, slideIdx, groupId) {
+    const slideId = el.attrs.id || `slide_${slideIdx + 1}`;
+    const layout = mapDeckLayout(el.attrs.layout);
+    const blocks = [];
+    let notes = '';
+    let blkCounter = 0;
+    const nextId = (prefix)=>`${slideId}_${prefix}_${++blkCounter}`;
+    const collectChildren = (children, slot = 'main')=>{
+        for (const child of children){
+            if (typeof child === 'string') continue;
+            const tag = child.tag;
+            if (tag === 'notes') {
+                notes = extractPlainText(child.children).trim();
+                continue;
+            }
+            if (tag === 'kicker' || tag === 'label') {
+                blocks.push({
+                    blockId: nextId('lbl'),
+                    type: 'label',
+                    content: extractPlainText(child.children).trim(),
+                    slot
+                });
+                continue;
+            }
+            if (tag === 'h1' || tag === 'h2' || tag === 'h3') {
+                blocks.push({
+                    blockId: nextId('ttl'),
+                    type: tag === 'h3' ? 'subtitle' : 'title',
+                    content: extractPlainText(child.children).trim(),
+                    ...child.attrs.morph ? {
+                        morphKey: child.attrs.morph
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if (tag === 'subtitle') {
+                blocks.push({
+                    blockId: nextId('sub'),
+                    type: 'subtitle',
+                    content: extractPlainText(child.children).trim(),
+                    slot
+                });
+                continue;
+            }
+            if (tag === 'p') {
+                const text = extractPlainText(child.children).trim();
+                const refNode = child.children.find((c)=>typeof c !== 'string' && c.tag === 'ref');
+                const parsedRef = refNode ? parseRefAttrs(refNode) : null;
+                if (text) {
+                    blocks.push({
+                        blockId: nextId('txt'),
+                        type: 'text',
+                        content: text,
+                        ...child.attrs.step === 'true' ? {
+                            step: 1
+                        } : {},
+                        ...parsedRef ? {
+                            embedTarget: {
+                                kind: parsedRef.targetKind,
+                                artifactId: parsedRef.artifactId,
+                                ...parsedRef.subId ? {
+                                    subId: parsedRef.subId
+                                } : {}
+                            }
+                        } : {},
+                        slot
+                    });
+                }
+                continue;
+            }
+            if (tag === 'ul' || tag === 'ol') {
+                const items = child.children.filter((c)=>typeof c !== 'string' && c.tag === 'li').map((li)=>extractPlainText(li.children).trim()).filter(Boolean);
+                blocks.push({
+                    blockId: nextId('bul'),
+                    type: 'bullets',
+                    content: items.join('\n'),
+                    items,
+                    ...child.attrs.steps === 'true' ? {
+                        steps: true
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if (tag === 'big' || tag === 'fact') {
+                const val = child.attrs.value ?? extractPlainText(child.children).trim();
+                const label = child.attrs.unit ?? child.attrs.label ?? '';
+                blocks.push({
+                    blockId: nextId('met'),
+                    type: 'metric',
+                    content: label ? `${val}\n${label}` : val,
+                    slot
+                });
+                continue;
+            }
+            if (tag === 'magic') {
+                const steps = child.children.filter((c)=>typeof c !== 'string' && c.tag === 'step').map((st)=>decodeXmlEntities(st.rawInner).replace(/^\n+|\n+$/g, ''));
+                if (steps.length >= 2) {
+                    blocks.push({
+                        blockId: nextId('mag'),
+                        type: 'magic_move',
+                        content: steps[0] ?? '',
+                        codeLang: child.attrs.lang ?? 'ts',
+                        magicSteps: steps,
+                        slot
+                    });
+                } else if (steps.length === 1) {
+                    blocks.push({
+                        blockId: nextId('cod'),
+                        type: 'code',
+                        content: steps[0] ?? '',
+                        codeLang: child.attrs.lang ?? 'ts',
+                        slot
+                    });
+                }
+                continue;
+            }
+            if (tag === 'code' || tag === 'codeblock' || tag === 'pre') {
+                blocks.push({
+                    blockId: nextId('cod'),
+                    type: 'code',
+                    content: decodeXmlEntities(child.rawInner).replace(/^\n+|\n+$/g, ''),
+                    codeLang: child.attrs.lang ?? 'ts',
+                    slot
+                });
+                continue;
+            }
+            if (tag === 'quote') {
+                const nextSiblingCite = children.find((c)=>typeof c !== 'string' && c.tag === 'cite');
+                const quoteText = extractPlainText(child.children).trim();
+                const citeText = nextSiblingCite ? extractPlainText(nextSiblingCite.children).trim() : '';
+                blocks.push({
+                    blockId: nextId('quo'),
+                    type: 'quote',
+                    content: citeText ? `${quoteText}\n— ${citeText}` : quoteText,
+                    slot
+                });
+                continue;
+            }
+            if (tag === 'cite') {
+                continue;
+            }
+            if (tag === 'embed' || tag === 'ref') {
+                const ref = parseRefAttrs(child);
+                if (ref) {
+                    blocks.push({
+                        blockId: nextId('emb'),
+                        type: 'artifact_embed',
+                        content: ref.label || `${ref.targetKind}:${ref.artifactId}`,
+                        embedTarget: {
+                            kind: ref.targetKind,
+                            artifactId: ref.artifactId,
+                            ...ref.frame ? {
+                                frame: ref.frame
+                            } : {},
+                            ...ref.subId ? {
+                                subId: ref.subId
+                            } : {}
+                        },
+                        slot
+                    });
+                }
+                continue;
+            }
+        }
+    };
+    const cols = el.children.filter((c)=>typeof c !== 'string' && c.tag === 'col');
+    if (cols.length >= 2) {
+        const nonCol = el.children.filter((c)=>typeof c === 'string' || c.tag !== 'col');
+        collectChildren(nonCol, 'header');
+        collectChildren(cols[0].children, 'left');
+        collectChildren(cols[1].children, 'right');
+        for(let i = 2; i < cols.length; i++){
+            collectChildren(cols[i].children, 'main');
+        }
+    } else {
+        collectChildren(el.children, 'main');
+    }
+    return {
+        slideId,
+        layout,
+        ...groupId ? {
+            groupId
+        } : {},
+        free: false,
+        hidden: false,
+        notes,
+        blocks
+    };
+}
+function parseDeckXml(xml) {
+    const top = parseXmlFragment(xml);
+    const deckEl = top.find((n)=>typeof n !== 'string' && n.tag === 'deck');
+    const rootChildren = deckEl ? deckEl.children : top;
+    const themeEl = rootChildren.find((n)=>typeof n !== 'string' && n.tag === 'theme');
+    const themePreset = themeEl?.attrs.name === 'mono' ? 'mono' : 'paper';
+    const appearance = themeEl?.attrs.appearance;
+    const theme = appearance === 'dark' || appearance === 'light' ? appearance : 'auto';
+    const accentColor = themeEl?.attrs.accent || '#3186ff';
+    const groups = [];
+    const slides = [];
+    for (const child of rootChildren){
+        if (typeof child === 'string') continue;
+        if (child.tag === 'slide') {
+            slides.push(parseSlideElement(child, slides.length));
+        } else if (child.tag === 'group') {
+            const gid = child.attrs.id || `grp_${groups.length + 1}`;
+            groups.push({
+                id: gid,
+                title: child.attrs.title || gid
+            });
+            for (const gs of child.children){
+                if (typeof gs !== 'string' && gs.tag === 'slide') {
+                    slides.push(parseSlideElement(gs, slides.length, gid));
+                }
+            }
+        }
+    }
+    return {
+        title: deckEl?.attrs.title,
+        aspectRatio: '16:9',
+        themePreset,
+        theme,
+        accentColor,
+        groups,
+        slides
+    };
+}
+function serializeSlideBlocksToXml(slide) {
+    const indent = '    ';
+    const lines = [];
+    const emitBlock = (b, pad)=>{
+        switch(b.type){
+            case 'label':
+                lines.push(`${pad}<kicker>${escapeXmlText(b.content)}</kicker>`);
+                break;
+            case 'title':
+                lines.push(`${pad}<h1>${escapeXmlText(b.content)}</h1>`);
+                break;
+            case 'subtitle':
+                lines.push(`${pad}<subtitle>${escapeXmlText(b.content)}</subtitle>`);
+                break;
+            case 'text':
+                lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                break;
+            case 'bullets':
+                {
+                    const items = b.items ?? b.content.split('\n').filter(Boolean);
+                    lines.push(`${pad}<ul${b.steps ? ' steps="true"' : ''}>`);
+                    for (const it of items)lines.push(`${pad}  <li>${escapeXmlText(it)}</li>`);
+                    lines.push(`${pad}</ul>`);
+                    break;
+                }
+            case 'metric':
+                {
+                    const [val = '', ...rest] = b.content.split('\n');
+                    const lbl = rest.join(' ');
+                    lines.push(`${pad}<fact value="${escapeXmlAttr(val)}" label="${escapeXmlAttr(lbl)}" />`);
+                    break;
+                }
+            case 'magic_move':
+                {
+                    const steps = b.magicSteps ?? [
+                        b.content
+                    ];
+                    lines.push(`${pad}<magic lang="${escapeXmlAttr(b.codeLang ?? 'ts')}">`);
+                    for (const st of steps)lines.push(`${pad}  <step><![CDATA[${st}]]></step>`);
+                    lines.push(`${pad}</magic>`);
+                    break;
+                }
+            case 'code':
+                lines.push(`${pad}<codeblock lang="${escapeXmlAttr(b.codeLang ?? 'ts')}"><![CDATA[${b.content}]]></codeblock>`);
+                break;
+            case 'quote':
+                {
+                    const parts = b.content.split(/\n—\s*/);
+                    lines.push(`${pad}<quote>${escapeXmlText(parts[0] ?? b.content)}</quote>`);
+                    if (parts[1]) lines.push(`${pad}<cite>${escapeXmlText(parts[1])}</cite>`);
+                    break;
+                }
+            case 'artifact_embed':
+                if (b.embedTarget) {
+                    const kind = b.embedTarget.kind || 'whiteboard';
+                    const frameAttr = b.embedTarget.frame ? ` frame="${escapeXmlAttr(b.embedTarget.frame)}"` : '';
+                    lines.push(`${pad}<embed ${kind}="${escapeXmlAttr(b.embedTarget.artifactId)}"${frameAttr} />`);
+                }
+                break;
+            default:
+                if (b.content) lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                break;
+        }
+    };
+    if (slide.layout === 'two_column') {
+        const headers = slide.blocks.filter((b)=>b.slot === 'header');
+        const lefts = slide.blocks.filter((b)=>b.slot === 'left' || b.slot === 'main');
+        const rights = slide.blocks.filter((b)=>b.slot === 'right');
+        for (const b of headers)emitBlock(b, indent);
+        lines.push(`${indent}<col>`);
+        for (const b of lefts)emitBlock(b, `${indent}  `);
+        lines.push(`${indent}</col>`);
+        lines.push(`${indent}<col>`);
+        for (const b of rights)emitBlock(b, `${indent}  `);
+        lines.push(`${indent}</col>`);
+    } else {
+        for (const b of slide.blocks)emitBlock(b, indent);
+    }
+    if (slide.notes) {
+        lines.push(`${indent}<notes>${escapeXmlText(slide.notes)}</notes>`);
+    }
+    const xmlLayout = slide.layout === 'two_column' ? 'two-cols' : slide.layout;
+    return `  <slide id="${escapeXmlAttr(slide.slideId)}" layout="${escapeXmlAttr(xmlLayout)}">\n${lines.join('\n')}\n  </slide>`;
+}
+function serializeSlidesToXml(payload, title) {
+    const lines = [
+        `<deck title="${escapeXmlAttr(title || 'Slides')}" lang="zh">`,
+        `  <theme name="${payload.themePreset}" appearance="${payload.theme}" accent="${escapeXmlAttr(payload.accentColor)}" transition="${payload.defaultTransition}" />`
+    ];
+    const groupMap = new Map(payload.groups.map((g)=>[
+            g.id,
+            g
+        ]));
+    const emittedGroups = new Set();
+    for (const slide of payload.slides){
+        if (slide.groupId && groupMap.has(slide.groupId)) {
+            if (emittedGroups.has(slide.groupId)) continue;
+            emittedGroups.add(slide.groupId);
+            const grp = groupMap.get(slide.groupId);
+            lines.push(`  <group id="${escapeXmlAttr(grp.id)}" title="${escapeXmlAttr(grp.title)}">`);
+            for (const gs of payload.slides.filter((s)=>s.groupId === grp.id)){
+                lines.push(serializeSlideBlocksToXml(gs));
+            }
+            lines.push(`  </group>`);
+        } else {
+            lines.push(serializeSlideBlocksToXml(slide));
+        }
+    }
+    lines.push('</deck>');
+    return lines.join('\n');
+}
 
 ;// CONCATENATED MODULE: ./src/client/utils/exportPdf.ts
 /**
@@ -43949,8 +44501,19 @@ function defaultSlotBox(slide, block, indexInSlot, slideHIn) {
 
 
 
-const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onReportDiagnostics })=>{
+
+
+const SlidesView = ({ artifact, payload, pinMode, autoWhiteboards, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onReportDiagnostics, onOpenReferencedArtifact })=>{
     const [viewMode, setViewMode] = (0,external_react_namespaceObject.useState)('editor');
+    const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeSlidesToXml(payload, artifact.title), [
+        payload,
+        artifact.title
+    ]);
+    const [xmlDraft, setXmlDraft] = (0,external_react_namespaceObject.useState)(currentXml);
+    (0,external_react_namespaceObject.useEffect)(()=>setXmlDraft(currentXml), [
+        currentXml
+    ]);
+    const xmlInputRef = (0,external_react_namespaceObject.useRef)(null);
     const [presenterMode, setPresenterMode] = (0,external_react_namespaceObject.useState)('off');
     const [showNotes, setShowNotes] = (0,external_react_namespaceObject.useState)(false);
     const [editingBlockId, setEditingBlockId] = (0,external_react_namespaceObject.useState)(null);
@@ -44188,7 +44751,47 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                 })
             });
         }
-        if (block.type === 'metric' || block.type === 'callout') {
+        if (block.type === 'artifact_embed' && block.embedTarget) {
+            const wbScene = autoWhiteboards?.[block.embedTarget.artifactId];
+            if (wbScene) {
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                    scene: wbScene,
+                    frameId: block.embedTarget.frame,
+                    title: `Whiteboard · ${block.embedTarget.artifactId}`,
+                    onOpenFull: onOpenReferencedArtifact ? ()=>onOpenReferencedArtifact(block.embedTarget.artifactId) : undefined
+                });
+            }
+        }
+        if (block.type === 'metric') {
+            const [val = '', ...rest] = block.content.split('\n');
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    padding: '16px 20px',
+                    borderRadius: 10,
+                    borderLeft: `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
+                    background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)'
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            fontSize: 34,
+                            fontWeight: 700,
+                            color: payload.accentColor || 'var(--adk-accent)'
+                        },
+                        children: val
+                    }),
+                    rest.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            fontSize: 16,
+                            opacity: 0.78,
+                            marginTop: 4
+                        },
+                        children: rest.join(' ')
+                    })
+                ]
+            });
+        }
+        if (block.type === 'callout') {
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 style: {
                     padding: '16px 20px',
@@ -44201,13 +44804,29 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                 children: block.content
             });
         }
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
             style: {
                 fontSize: block.style?.size ?? 21,
                 lineHeight: 1.58,
                 whiteSpace: 'pre-wrap'
             },
-            children: block.content
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                    children: block.content
+                }),
+                block.embedTarget && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                    type: "button",
+                    className: "adk-ref-chip",
+                    style: {
+                        marginLeft: 8
+                    },
+                    onClick: (e)=>{
+                        e.stopPropagation();
+                        onOpenReferencedArtifact?.(block.embedTarget.artifactId);
+                    },
+                    children: block.embedTarget.artifactId
+                })
+            ]
         });
     };
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -44250,6 +44869,13 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                                             }),
                                             "Grid"
                                         ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        "data-active": viewMode === 'xml',
+                                        onClick: ()=>setViewMode('xml'),
+                                        children: "XML"
                                     })
                                 ]
                             }),
@@ -44319,6 +44945,55 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                             flexWrap: 'wrap'
                         },
                         children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                ref: xmlInputRef,
+                                type: "file",
+                                accept: ".xml,text/xml",
+                                style: {
+                                    display: 'none'
+                                },
+                                onChange: async (e)=>{
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (!file) return;
+                                    const xml = await file.text();
+                                    await onCommitEdit({
+                                        kind: 'slides_xml_replace',
+                                        xml
+                                    });
+                                }
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>xmlInputRef.current?.click(),
+                                title: "导入 Artideck deck.xml",
+                                children: "导入 XML"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>{
+                                    const blob = new Blob([
+                                        currentXml
+                                    ], {
+                                        type: 'application/xml'
+                                    });
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement('a');
+                                    a.href = url;
+                                    a.download = `${artifact.title || 'deck'}.xml`;
+                                    a.click();
+                                    setTimeout(()=>URL.revokeObjectURL(url), 500);
+                                },
+                                title: "导出 Artideck deck.xml",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
+                                        size: 12
+                                    }),
+                                    "XML"
+                                ]
+                            }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
                                 className: `adk-btn adk-btn-sm ${showNotes || activeSlide.notes ? 'adk-btn-accent' : ''}`,
@@ -44390,7 +45065,59 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                     })
                 ]
             }),
-            viewMode === 'grid' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            viewMode === 'xml' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-scroll-area",
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    style: {
+                        maxWidth: 880,
+                        margin: '0 auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10
+                    },
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center'
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    style: {
+                                        fontSize: 12,
+                                        color: 'var(--adk-muted)'
+                                    },
+                                    children: "Artideck deck.xml（可直接导入/编辑，保存后同步更新幻灯片与讲稿备注）"
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-primary adk-btn-sm",
+                                    onClick: async ()=>{
+                                        await onCommitEdit({
+                                            kind: 'slides_xml_replace',
+                                            xml: xmlDraft
+                                        });
+                                        setViewMode('editor');
+                                    },
+                                    children: "应用 deck.xml"
+                                })
+                            ]
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                            className: "adk-notes-textarea",
+                            value: xmlDraft,
+                            onChange: (e)=>setXmlDraft(e.target.value),
+                            style: {
+                                minHeight: 480,
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                                fontSize: 12.5,
+                                lineHeight: 1.55
+                            }
+                        })
+                    ]
+                })
+            }) : viewMode === 'grid' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-scroll-area",
                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                     className: "adk-slide-grid",
@@ -44421,7 +45148,8 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                                         children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
                                             slide: s,
                                             payload: payload,
-                                            stepIndex: 99
+                                            stepIndex: 99,
+                                            autoWhiteboards: autoWhiteboards
                                         })
                                     })
                                 }),
@@ -44697,7 +45425,8 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                                                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
                                                     slide: s,
                                                     payload: payload,
-                                                    stepIndex: 99
+                                                    stepIndex: 99,
+                                                    autoWhiteboards: autoWhiteboards
                                                 })
                                             })
                                         }),
@@ -44738,6 +45467,7 @@ const SlidesView = ({ artifact, payload, pinMode, selectedSlideId, selectedBlock
                 artifactId: artifact.id,
                 title: artifact.title,
                 payload: payload,
+                autoWhiteboards: autoWhiteboards,
                 role: presenterMode,
                 initialSlideIndex: Math.max(0, payload.slides.filter((s)=>!s.hidden).findIndex((s)=>s.slideId === activeSlide.slideId)),
                 onClose: ()=>setPresenterMode('off')
@@ -45384,479 +46114,1142 @@ const HtmlTweaksPanel = ({ schema, values, onChange, onReset })=>{
     });
 };
 
+;// CONCATENATED MODULE: ./src/shared/verify-xml.ts
+
+function parseVerifyXml(xml, readEvidence) {
+    const top = parseXmlFragment(xml);
+    const root = top.find((n)=>typeof n !== 'string' && n.tag === 'verify');
+    const children = root ? root.children : top;
+    const summaryParts = [];
+    const refs = [];
+    const linkedArtifactIds = new Set();
+    const claims = [];
+    const gaps = [];
+    for (const node of children){
+        if (typeof node === 'string') continue;
+        if (node.tag === 'p') {
+            summaryParts.push(node.rawOuter);
+            continue;
+        }
+        if (node.tag === 'ref') {
+            const ref = parseRefAttrs(node);
+            if (ref) {
+                refs.push(ref);
+                linkedArtifactIds.add(ref.artifactId);
+            }
+            continue;
+        }
+        if (node.tag === 'claim') {
+            const id = node.attrs.id || `claim_${claims.length + 1}`;
+            const judge = node.attrs.judge === 'human' ? 'human' : 'agent';
+            const titleEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'title');
+            const resultEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'result');
+            const outputEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'output');
+            const askEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'ask');
+            const detailParts = node.children.filter((c)=>typeof c !== 'string' && (c.tag === 'p' || c.tag === 'table')).map((c)=>c.rawOuter);
+            for (const pNode of node.children){
+                if (typeof pNode === 'string') continue;
+                for (const sub of pNode.children){
+                    if (typeof sub !== 'string' && sub.tag === 'ref') {
+                        const parsedRef = parseRefAttrs(sub);
+                        if (parsedRef) {
+                            refs.push(parsedRef);
+                            linkedArtifactIds.add(parsedRef.artifactId);
+                        }
+                    }
+                }
+            }
+            const outputSrc = outputEl?.attrs.src;
+            const inlineOutput = outputEl ? extractPlainText(outputEl.children).trim() : '';
+            const rawOutput = (outputSrc ? readEvidence?.(outputSrc) : undefined) ?? (inlineOutput || undefined);
+            const resultText = resultEl ? extractPlainText(resultEl.children).trim() : undefined;
+            const copiedScalars = resultText ? [
+                resultText
+            ] : [];
+            claims.push({
+                id,
+                judge,
+                claim: titleEl ? extractPlainText(titleEl.children).trim() : id,
+                ...resultText ? {
+                    resultSummary: resultText
+                } : {},
+                copiedScalars,
+                ...node.attrs.from ? {
+                    from: node.attrs.from
+                } : {},
+                ...node.attrs.capturedAt ? {
+                    capturedAt: node.attrs.capturedAt
+                } : {},
+                status: judge === 'human' ? 'unverified' : rawOutput ? 'verified' : 'unverified',
+                ...rawOutput ? {
+                    rawOutput
+                } : {},
+                ...outputSrc ? {
+                    outputSrc
+                } : {},
+                ...detailParts.length > 0 ? {
+                    detailXml: detailParts.join('\n')
+                } : {},
+                ...askEl ? {
+                    askText: extractPlainText(askEl.children).trim()
+                } : {},
+                userVerdict: 'pending',
+                humanLockedRejected: false
+            });
+            continue;
+        }
+        if (node.tag === 'gap') {
+            const id = node.attrs.id || `gap_${gaps.length + 1}`;
+            const titleEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'title');
+            const whyEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'why');
+            const needsEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'needs');
+            gaps.push({
+                id,
+                title: titleEl ? extractPlainText(titleEl.children).trim() : id,
+                why: whyEl ? extractPlainText(whyEl.children).trim() : '',
+                needs: needsEl ? extractPlainText(needsEl.children).trim() : '',
+                waived: false
+            });
+        }
+    }
+    return {
+        title: root?.attrs.title,
+        ...summaryParts.length > 0 ? {
+            summaryXml: summaryParts.join('\n')
+        } : {},
+        linkedArtifactIds: [
+            ...linkedArtifactIds
+        ],
+        refs,
+        claims,
+        gaps
+    };
+}
+function serializeVerifyToXml(payload, title) {
+    const lines = [
+        `<verify title="${escapeXmlAttr(title || 'Verify Report')}">`
+    ];
+    if (payload.summaryXml) {
+        lines.push(`  ${payload.summaryXml}`);
+    }
+    for (const c of payload.claims){
+        const attrs = [
+            `id="${escapeXmlAttr(c.id)}"`,
+            `judge="${c.judge}"`,
+            ...c.from ? [
+                `from="${escapeXmlAttr(c.from)}"`
+            ] : [],
+            ...c.capturedAt ? [
+                `capturedAt="${escapeXmlAttr(c.capturedAt)}"`
+            ] : []
+        ].join(' ');
+        lines.push(`  <claim ${attrs}>`);
+        lines.push(`    <title>${escapeXmlText(c.claim)}</title>`);
+        if (c.resultSummary) {
+            lines.push(`    <result><code>${escapeXmlText(c.resultSummary)}</code></result>`);
+        }
+        if (c.detailXml) {
+            lines.push(`    ${c.detailXml}`);
+        }
+        if (c.askText) {
+            lines.push(`    <ask>${escapeXmlText(c.askText)}</ask>`);
+        }
+        if (c.outputSrc || c.rawOutput) {
+            const src = c.outputSrc ?? `evidence/${c.id}.txt`;
+            lines.push(`    <output src="${escapeXmlAttr(src)}" />`);
+        }
+        lines.push('  </claim>');
+    }
+    for (const g of payload.gaps){
+        lines.push(`  <gap id="${escapeXmlAttr(g.id)}">`);
+        lines.push(`    <title>${escapeXmlText(g.title)}</title>`);
+        lines.push(`    <why>${escapeXmlText(g.why)}</why>`);
+        lines.push(`    <needs>${escapeXmlText(g.needs)}</needs>`);
+        lines.push('  </gap>');
+    }
+    for (const r of payload.refs ?? []){
+        const gAttr = r.group ? ` group="${escapeXmlAttr(r.group)}"` : '';
+        lines.push(`  <ref ${r.targetKind}="${escapeXmlAttr(r.artifactId)}"${gAttr} />`);
+    }
+    lines.push('</verify>');
+    return lines.join('\n');
+}
+
 ;// CONCATENATED MODULE: ./src/client/components/VerifyView.tsx
 
 
 
-const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment })=>{
+
+
+
+const VerifyRichDetail = ({ xml, onOpenRef })=>{
+    const nodes = (0,external_react_namespaceObject.useMemo)(()=>doc_xml_parseXmlFragment(xml), [
+        xml
+    ]);
+    const ctx = (0,external_react_namespaceObject.useMemo)(()=>({
+            onOpenRef
+        }), [
+        onOpenRef
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+        style: {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8
+        },
+        children: nodes.map((node, idx)=>{
+            if (typeof node === 'string') {
+                return node.trim() ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                    style: {
+                        margin: 0,
+                        fontSize: 13
+                    },
+                    children: node
+                }, idx) : null;
+            }
+            if (node.tag === 'table') {
+                const rows = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr').map((tr)=>tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td'))).filter((r)=>r.length > 0);
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    className: "adk-doc-table-wrap",
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("table", {
+                        className: "adk-doc-table",
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tbody", {
+                            children: rows.map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tr", {
+                                    children: r.map((cell, cIdx)=>{
+                                        const Tag = cell.tag === 'th' ? 'th' : 'td';
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(Tag, {
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                                xml: cell.rawInner,
+                                                ctx: ctx
+                                            })
+                                        }, cIdx);
+                                    })
+                                }, rIdx))
+                        })
+                    })
+                }, idx);
+            }
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    fontSize: 13,
+                    lineHeight: 1.55,
+                    color: 'var(--adk-ink-2)'
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                    xml: node.rawOuter,
+                    ctx: ctx
+                })
+            }, idx);
+        })
+    });
+};
+const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpenReferencedArtifact })=>{
+    const [viewMode, setViewMode] = (0,external_react_namespaceObject.useState)('report');
     const [compareMode, setCompareMode] = (0,external_react_namespaceObject.useState)('side-by-side');
     const [sliderPct, setSliderPct] = (0,external_react_namespaceObject.useState)(50);
+    const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeVerifyToXml(payload, artifact.title), [
+        payload,
+        artifact.title
+    ]);
+    const [xmlDraft, setXmlDraft] = (0,external_react_namespaceObject.useState)(currentXml);
+    (0,external_react_namespaceObject.useEffect)(()=>setXmlDraft(currentXml), [
+        currentXml
+    ]);
+    const xmlInputRef = (0,external_react_namespaceObject.useRef)(null);
+    const handleOpenRef = (ref)=>{
+        onOpenReferencedArtifact?.(ref.artifactId);
+    };
+    const [expandedClaims, setExpandedClaims] = (0,external_react_namespaceObject.useState)(()=>new Set());
+    const toggleClaim = (id)=>setExpandedClaims((prev)=>{
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
     const hasVisualCompare = Boolean(payload.approvedVariantHtml || payload.builtUrlOrHtml);
     const unanchoredClaims = new Set(artifact.diagnostics.staticIssues.filter((i)=>i.code === 'E_VERIFY_UNANCHORED' && i.location).map((i)=>i.location));
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+    const humanClaims = payload.claims.filter((c)=>c.judge === 'human');
+    const agentClaims = payload.claims.filter((c)=>c.judge === 'agent');
+    const waitingCount = payload.gaps.filter((g)=>!g.waived).length + humanClaims.filter((c)=>c.userVerdict === 'pending').length;
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
         className: "adk-scroll-area",
         style: {
             display: 'flex',
             flexDirection: 'column',
             gap: 16
         },
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 10,
-                    padding: '10px 14px',
-                    borderRadius: 11,
-                    border: '1px solid var(--adk-border)',
-                    background: 'var(--adk-surface)',
-                    boxShadow: 'var(--adk-shadow-sm)'
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                style: {
-                                    fontSize: 13
-                                },
-                                children: "核查声明清单"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                className: "adk-badge adk-tabular",
-                                children: [
-                                    payload.claims.length,
-                                    " 项"
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                className: `adk-badge ${payload.overallVerdict === 'pass' ? 'adk-badge-ok' : payload.overallVerdict === 'reject' ? 'adk-badge-err' : 'adk-badge-warn'}`,
-                                children: payload.overallVerdict === 'pass' ? '已通过' : payload.overallVerdict === 'reject' ? '已驳回' : '待验收'
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        className: "adk-seg",
-                        children: [
-                            'pending',
-                            'pass',
-                            'reject'
-                        ].map((v)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: "adk-seg-btn",
-                                "data-active": payload.overallVerdict === v,
-                                onClick: ()=>void onCommitEdit({
-                                        kind: 'verify_overall_verdict',
-                                        verdict: v
-                                    }),
-                                children: [
-                                    v === 'pass' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
-                                        size: 12
-                                    }),
-                                    v === 'reject' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
-                                        size: 12
-                                    }),
-                                    v === 'pending' ? 'Pending' : v === 'pass' ? 'Pass' : 'Reject'
-                                ]
-                            }, v))
-                    })
-                ]
-            }),
-            hasVisualCompare && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    border: '1px solid var(--adk-border)',
-                    borderRadius: 12,
-                    background: 'var(--adk-surface)',
-                    padding: 14,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12,
-                    boxShadow: 'var(--adk-shadow-sm)'
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 8
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                style: {
-                                    fontSize: 13
-                                },
-                                children: "视觉对照 (Approved vs Built)"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                className: "adk-seg",
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-seg-btn",
-                                        "data-active": compareMode === 'side-by-side',
-                                        onClick: ()=>setCompareMode('side-by-side'),
-                                        children: "并排对比"
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-seg-btn",
-                                        "data-active": compareMode === 'slider',
-                                        onClick: ()=>setCompareMode('slider'),
-                                        children: "滑块对比"
-                                    })
-                                ]
-                            })
-                        ]
-                    }),
-                    compareMode === 'side-by-side' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                            gap: 12
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    border: '1px solid var(--adk-border)',
-                                    borderRadius: 10,
-                                    overflow: 'hidden',
-                                    background: '#ffffff'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            padding: '6px 10px',
-                                            fontSize: 11.5,
-                                            fontWeight: 600,
-                                            background: 'var(--adk-surface-2)',
-                                            color: 'var(--adk-ink-2)',
-                                            borderBottom: '1px solid var(--adk-border)'
-                                        },
-                                        children: "Approved \xb7 设计基准"
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Approved",
-                                        sandbox: "allow-scripts",
-                                        srcDoc: payload.approvedVariantHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供批准设计稿</p>',
-                                        style: {
-                                            width: '100%',
-                                            height: 320,
-                                            border: 0,
-                                            display: 'block',
-                                            background: '#fff'
-                                        }
-                                    })
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    border: '1px solid var(--adk-border)',
-                                    borderRadius: 10,
-                                    overflow: 'hidden',
-                                    background: '#ffffff'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            padding: '6px 10px',
-                                            fontSize: 11.5,
-                                            fontWeight: 600,
-                                            background: 'var(--adk-surface-2)',
-                                            color: 'var(--adk-ok)',
-                                            borderBottom: '1px solid var(--adk-border)'
-                                        },
-                                        children: "Built \xb7 实际构建"
-                                    }),
-                                    payload.builtUrlOrHtml?.startsWith('http') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Built",
-                                        src: payload.builtUrlOrHtml,
-                                        style: {
-                                            width: '100%',
-                                            height: 320,
-                                            border: 0,
-                                            display: 'block',
-                                            background: '#fff'
-                                        }
-                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Built",
-                                        sandbox: "allow-scripts",
-                                        srcDoc: payload.builtUrlOrHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供构建产物</p>',
-                                        style: {
-                                            width: '100%',
-                                            height: 320,
-                                            border: 0,
-                                            display: 'block',
-                                            background: '#fff'
-                                        }
-                                    })
-                                ]
-                            })
-                        ]
-                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 10
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                type: "range",
-                                className: "adk-slider",
-                                min: 0,
-                                max: 100,
-                                value: sliderPct,
-                                onChange: (e)=>setSliderPct(Number(e.target.value))
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    position: 'relative',
-                                    height: 320,
-                                    borderRadius: 10,
-                                    overflow: 'hidden',
-                                    border: '1px solid var(--adk-border)'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                        title: "Built Layer",
-                                        sandbox: "allow-scripts",
-                                        srcDoc: payload.builtUrlOrHtml ?? '',
-                                        style: {
-                                            position: 'absolute',
-                                            inset: 0,
-                                            width: '100%',
-                                            height: '100%',
-                                            border: 0,
-                                            background: '#fff'
-                                        }
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            position: 'absolute',
-                                            inset: 0,
-                                            width: `${sliderPct}%`,
-                                            overflow: 'hidden',
-                                            borderRight: '2px solid var(--adk-accent)'
-                                        },
-                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                            title: "Approved Layer",
-                                            sandbox: "allow-scripts",
-                                            srcDoc: payload.approvedVariantHtml ?? '',
-                                            style: {
-                                                width: 800,
-                                                height: '100%',
-                                                border: 0,
-                                                background: '#fff'
-                                            }
-                                        })
-                                    })
-                                ]
-                            })
-                        ]
-                    })
-                ]
-            }),
-            payload.claims.map((claim)=>{
-                const unanchored = unanchoredClaims.has(claim.id);
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-verify-claim",
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            style: {
+                maxWidth: 820,
+                width: '100%',
+                margin: '0 auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 18
+            },
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    style: {
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        paddingBottom: 10,
+                        borderBottom: '1px solid var(--adk-border)'
+                    },
                     children: [
                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                             style: {
                                 display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap'
+                                flexDirection: 'column',
+                                gap: 4
                             },
                             children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h2", {
+                                    style: {
+                                        margin: 0,
+                                        fontSize: 21,
+                                        fontWeight: 700,
+                                        letterSpacing: '-0.015em'
+                                    },
+                                    children: artifact.title
+                                }),
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                                     style: {
                                         display: 'flex',
                                         alignItems: 'center',
-                                        gap: 6,
-                                        flexWrap: 'wrap'
+                                        gap: 8,
+                                        flexWrap: 'wrap',
+                                        fontSize: 12.5,
+                                        color: 'var(--adk-muted)'
                                     },
                                     children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: `adk-badge ${claim.status === 'verified' ? 'adk-badge-ok' : claim.status === 'failed' ? 'adk-badge-err' : 'adk-badge-warn'}`,
-                                            children: claim.status
-                                        }),
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                            className: "adk-badge",
+                                            style: {
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: 5,
+                                                fontWeight: 600,
+                                                color: payload.overallVerdict === 'pass' ? '#16a34a' : payload.overallVerdict === 'reject' ? '#dc2626' : '#d97706'
+                                            },
                                             children: [
-                                                "judge: ",
-                                                claim.judge
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                    style: {
+                                                        width: 7,
+                                                        height: 7,
+                                                        borderRadius: '50%',
+                                                        background: 'currentColor',
+                                                        display: 'inline-block'
+                                                    }
+                                                }),
+                                                payload.overallVerdict === 'pass' ? '已通过' : payload.overallVerdict === 'reject' ? '已驳回' : '未完成'
                                             ]
                                         }),
-                                        claim.humanLockedRejected && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-badge adk-badge-err",
-                                            children: "人类已驳回 (需人工 Pass 解锁)"
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: "\xb7"
                                         }),
-                                        unanchored && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-badge adk-badge-warn",
-                                            children: "标量证据未在日志命中"
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                            children: [
+                                                payload.gaps.filter((g)=>!g.waived).length,
+                                                " 项未验证"
+                                            ]
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: "\xb7"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                            children: [
+                                                humanClaims.length,
+                                                " 项等你"
+                                            ]
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: "\xb7"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                            children: [
+                                                agentClaims.length,
+                                                " 项由 agent 核对"
+                                            ]
+                                        }),
+                                        (payload.refs ?? []).map((r, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                type: "button",
+                                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                                style: {
+                                                    padding: '0 4px',
+                                                    textDecoration: 'underline',
+                                                    fontSize: 12
+                                                },
+                                                onClick: ()=>handleOpenRef(r),
+                                                children: r.label ?? `${r.artifactId} 在画板看`
+                                            }, i))
+                                    ]
+                                })
+                            ]
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                flexWrap: 'wrap'
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                    ref: xmlInputRef,
+                                    type: "file",
+                                    accept: ".xml,text/xml",
+                                    style: {
+                                        display: 'none'
+                                    },
+                                    onChange: async (e)=>{
+                                        const file = e.target.files?.[0];
+                                        e.target.value = '';
+                                        if (!file) return;
+                                        const xml = await file.text();
+                                        await onCommitEdit({
+                                            kind: 'verify_xml_replace',
+                                            xml
+                                        });
+                                    }
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-sm",
+                                    onClick: ()=>xmlInputRef.current?.click(),
+                                    children: "导入 XML"
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-sm",
+                                    onClick: ()=>{
+                                        const blob = new Blob([
+                                            currentXml
+                                        ], {
+                                            type: 'application/xml'
+                                        });
+                                        const url = URL.createObjectURL(blob);
+                                        const a = document.createElement('a');
+                                        a.href = url;
+                                        a.download = `${artifact.title || 'verify'}.xml`;
+                                        a.click();
+                                        setTimeout(()=>URL.revokeObjectURL(url), 500);
+                                    },
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
+                                            size: 12
+                                        }),
+                                        "XML"
+                                    ]
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-seg",
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-seg-btn",
+                                            "data-active": viewMode === 'report',
+                                            onClick: ()=>setViewMode('report'),
+                                            children: "报告"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-seg-btn",
+                                            "data-active": viewMode === 'xml',
+                                            onClick: ()=>setViewMode('xml'),
+                                            children: "XML"
                                         })
                                     ]
                                 }),
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                     className: "adk-seg",
                                     children: [
+                                        'pending',
                                         'pass',
-                                        'reject',
-                                        'waive'
-                                    ].map((verdict)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        'reject'
+                                    ].map((v)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                             type: "button",
                                             className: "adk-seg-btn",
-                                            "data-active": claim.userVerdict === verdict,
-                                            onClick: ()=>{
-                                                void onCommitEdit({
-                                                    kind: 'verify_claim_verdict',
-                                                    claimId: claim.id,
-                                                    verdict
-                                                });
-                                                if (verdict === 'reject') {
-                                                    onRequestComment({
-                                                        kind: 'verify_item',
-                                                        itemId: claim.id
-                                                    });
-                                                }
-                                            },
-                                            children: verdict === 'pass' ? 'Pass' : verdict === 'reject' ? 'Reject' : 'Waive'
-                                        }, verdict))
-                                })
-                            ]
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            style: {
-                                fontWeight: 600,
-                                fontSize: 13.5,
-                                lineHeight: 1.45
-                            },
-                            children: claim.claim
-                        }),
-                        claim.resultSummary && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                fontSize: 12,
-                                color: 'var(--adk-ink-2)'
-                            },
-                            children: [
-                                "结论摘要：",
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                                    style: {
-                                        background: 'var(--adk-code-bg)',
-                                        padding: '2px 6px',
-                                        borderRadius: 5
-                                    },
-                                    children: claim.resultSummary
-                                })
-                            ]
-                        }),
-                        (claim.from || claim.command) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                fontSize: 11.5,
-                                color: 'var(--adk-muted)'
-                            },
-                            children: [
-                                claim.from ? `环境: ${claim.from}` : '',
-                                ' ',
-                                claim.command ? `| 命令: ${claim.command}` : ''
-                            ]
-                        }),
-                        claim.rawOutput && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("details", {
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("summary", {
-                                    style: {
-                                        cursor: 'pointer',
-                                        fontSize: 11.5,
-                                        color: 'var(--adk-muted)'
-                                    },
-                                    children: "查看原始终端输出"
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                                    style: {
-                                        marginTop: 8,
-                                        padding: 10,
-                                        borderRadius: 8,
-                                        background: 'var(--adk-code-bg)',
-                                        border: '1px solid var(--adk-border)',
-                                        fontSize: 11.5,
-                                        overflowX: 'auto'
-                                    },
-                                    children: claim.rawOutput
+                                            "data-active": payload.overallVerdict === v,
+                                            onClick: ()=>void onCommitEdit({
+                                                    kind: 'verify_overall_verdict',
+                                                    verdict: v
+                                                }),
+                                            children: [
+                                                v === 'pass' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
+                                                    size: 12
+                                                }),
+                                                v === 'reject' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
+                                                    size: 12
+                                                }),
+                                                v === 'pending' ? 'Pending' : v === 'pass' ? 'Pass' : 'Reject'
+                                            ]
+                                        }, v))
                                 })
                             ]
                         })
                     ]
-                }, claim.id);
-            }),
-            payload.gaps.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                        style: {
-                            fontSize: 13
-                        },
-                        children: "未验证缺口 (Gaps)"
-                    }),
-                    payload.gaps.map((gap)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            className: "adk-note-callout",
+                }),
+                viewMode === 'xml' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    style: {
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10
+                    },
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                             style: {
                                 display: 'flex',
                                 justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 12
+                                alignItems: 'center'
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    style: {
+                                        fontSize: 12,
+                                        color: 'var(--adk-muted)'
+                                    },
+                                    children: "Artideck verify.xml 源码（保存后自动解析 Claim / Table / Gap / Ref）"
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-primary adk-btn-sm",
+                                    onClick: async ()=>{
+                                        await onCommitEdit({
+                                            kind: 'verify_xml_replace',
+                                            xml: xmlDraft
+                                        });
+                                        setViewMode('report');
+                                    },
+                                    children: "应用 verify.xml"
+                                })
+                            ]
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                            className: "adk-notes-textarea",
+                            value: xmlDraft,
+                            onChange: (e)=>setXmlDraft(e.target.value),
+                            style: {
+                                minHeight: 460,
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                                fontSize: 12.5
+                            }
+                        })
+                    ]
+                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                    children: [
+                        payload.summaryXml && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            className: "adk-note-callout",
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(VerifyRichDetail, {
+                                xml: payload.summaryXml,
+                                onOpenRef: handleOpenRef
+                            })
+                        }),
+                        payload.refs && payload.refs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                display: 'flex',
+                                gap: 6,
+                                flexWrap: 'wrap',
+                                alignItems: 'center'
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    style: {
+                                        fontSize: 11.5,
+                                        color: 'var(--adk-muted)'
+                                    },
+                                    children: "关联产物："
+                                }),
+                                payload.refs.map((r, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                        type: "button",
+                                        className: "adk-ref-chip",
+                                        onClick: ()=>handleOpenRef(r),
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
+                                                size: 11
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                children: r.label ?? `${r.targetKind}/${r.artifactId}`
+                                            }),
+                                            r.group && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                className: "adk-ref-tag",
+                                                children: r.group
+                                            })
+                                        ]
+                                    }, i))
+                            ]
+                        }),
+                        hasVisualCompare && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                border: '1px solid var(--adk-border)',
+                                borderRadius: 12,
+                                background: 'var(--adk-surface)',
+                                padding: 14,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 12,
+                                boxShadow: 'var(--adk-shadow-sm)'
                             },
                             children: [
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    style: {
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        gap: 8
+                                    },
                                     children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
                                             style: {
-                                                fontWeight: 600,
                                                 fontSize: 13
                                             },
-                                            children: gap.title
+                                            children: "视觉对照 (Approved vs Built)"
                                         }),
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                fontSize: 12,
-                                                opacity: 0.85,
-                                                marginTop: 2
-                                            },
+                                            className: "adk-seg",
                                             children: [
-                                                "原因：",
-                                                gap.why,
-                                                " \xb7 解锁条件：",
-                                                gap.needs
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                    type: "button",
+                                                    className: "adk-seg-btn",
+                                                    "data-active": compareMode === 'side-by-side',
+                                                    onClick: ()=>setCompareMode('side-by-side'),
+                                                    children: "并排对比"
+                                                }),
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                    type: "button",
+                                                    className: "adk-seg-btn",
+                                                    "data-active": compareMode === 'slider',
+                                                    onClick: ()=>setCompareMode('slider'),
+                                                    children: "滑块对比"
+                                                })
                                             ]
                                         })
                                     ]
                                 }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                    type: "button",
-                                    className: `adk-btn adk-btn-sm ${gap.waived ? 'adk-btn-primary' : ''}`,
-                                    onClick: ()=>void onCommitEdit({
-                                            kind: 'verify_gap_waive',
-                                            gapId: gap.id,
-                                            waived: !gap.waived
+                                compareMode === 'side-by-side' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    style: {
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                                        gap: 12
+                                    },
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            style: {
+                                                border: '1px solid var(--adk-border)',
+                                                borderRadius: 10,
+                                                overflow: 'hidden',
+                                                background: '#ffffff'
+                                            },
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                    style: {
+                                                        padding: '6px 10px',
+                                                        fontSize: 11.5,
+                                                        fontWeight: 600,
+                                                        background: 'var(--adk-surface-2)',
+                                                        color: 'var(--adk-ink-2)',
+                                                        borderBottom: '1px solid var(--adk-border)'
+                                                    },
+                                                    children: "Approved \xb7 设计基准"
+                                                }),
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
+                                                    title: "Approved",
+                                                    sandbox: "allow-scripts",
+                                                    srcDoc: payload.approvedVariantHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供批准设计稿</p>',
+                                                    style: {
+                                                        width: '100%',
+                                                        height: 320,
+                                                        border: 0,
+                                                        display: 'block',
+                                                        background: '#fff'
+                                                    }
+                                                })
+                                            ]
                                         }),
-                                    children: gap.waived ? '已豁免 (Waived)' : '豁免 (Waive)'
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            style: {
+                                                border: '1px solid var(--adk-border)',
+                                                borderRadius: 10,
+                                                overflow: 'hidden',
+                                                background: '#ffffff'
+                                            },
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                    style: {
+                                                        padding: '6px 10px',
+                                                        fontSize: 11.5,
+                                                        fontWeight: 600,
+                                                        background: 'var(--adk-surface-2)',
+                                                        color: 'var(--adk-ok)',
+                                                        borderBottom: '1px solid var(--adk-border)'
+                                                    },
+                                                    children: "Built \xb7 实际构建"
+                                                }),
+                                                payload.builtUrlOrHtml?.startsWith('http') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
+                                                    title: "Built",
+                                                    src: payload.builtUrlOrHtml,
+                                                    style: {
+                                                        width: '100%',
+                                                        height: 320,
+                                                        border: 0,
+                                                        display: 'block',
+                                                        background: '#fff'
+                                                    }
+                                                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
+                                                    title: "Built",
+                                                    sandbox: "allow-scripts",
+                                                    srcDoc: payload.builtUrlOrHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供构建产物</p>',
+                                                    style: {
+                                                        width: '100%',
+                                                        height: 320,
+                                                        border: 0,
+                                                        display: 'block',
+                                                        background: '#fff'
+                                                    }
+                                                })
+                                            ]
+                                        })
+                                    ]
+                                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    style: {
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: 10
+                                    },
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                            type: "range",
+                                            className: "adk-slider",
+                                            min: 0,
+                                            max: 100,
+                                            value: sliderPct,
+                                            onChange: (e)=>setSliderPct(Number(e.target.value))
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            style: {
+                                                position: 'relative',
+                                                height: 320,
+                                                borderRadius: 10,
+                                                overflow: 'hidden',
+                                                border: '1px solid var(--adk-border)'
+                                            },
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
+                                                    title: "Built Layer",
+                                                    sandbox: "allow-scripts",
+                                                    srcDoc: payload.builtUrlOrHtml ?? '',
+                                                    style: {
+                                                        position: 'absolute',
+                                                        inset: 0,
+                                                        width: '100%',
+                                                        height: '100%',
+                                                        border: 0,
+                                                        background: '#fff'
+                                                    }
+                                                }),
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                    style: {
+                                                        position: 'absolute',
+                                                        inset: 0,
+                                                        width: `${sliderPct}%`,
+                                                        overflow: 'hidden',
+                                                        borderRight: '2px solid var(--adk-accent)'
+                                                    },
+                                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
+                                                        title: "Approved Layer",
+                                                        sandbox: "allow-scripts",
+                                                        srcDoc: payload.approvedVariantHtml ?? '',
+                                                        style: {
+                                                            width: 800,
+                                                            height: '100%',
+                                                            border: 0,
+                                                            background: '#fff'
+                                                        }
+                                                    })
+                                                })
+                                            ]
+                                        })
+                                    ]
                                 })
                             ]
-                        }, gap.id))
-                ]
-            })
-        ]
+                        }),
+                        (payload.gaps.length > 0 || humanClaims.length > 0) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 8
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    style: {
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: 'var(--adk-ink-2)'
+                                    },
+                                    children: [
+                                        "等你 ",
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-tabular",
+                                            style: {
+                                                color: 'var(--adk-muted)'
+                                            },
+                                            children: waitingCount
+                                        })
+                                    ]
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    style: {
+                                        borderRadius: 12,
+                                        border: '1px solid var(--adk-border)',
+                                        background: 'var(--adk-surface)',
+                                        overflow: 'hidden'
+                                    },
+                                    children: [
+                                        payload.gaps.map((gap, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                style: {
+                                                    padding: '14px 16px',
+                                                    borderTop: idx > 0 ? '1px solid var(--adk-border)' : undefined,
+                                                    display: 'flex',
+                                                    justifyContent: 'space-between',
+                                                    alignItems: 'flex-start',
+                                                    gap: 12
+                                                },
+                                                children: [
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                        style: {
+                                                            display: 'flex',
+                                                            gap: 10
+                                                        },
+                                                        children: [
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                                style: {
+                                                                    color: gap.waived ? '#16a34a' : '#d97706',
+                                                                    fontWeight: 700,
+                                                                    fontSize: 14,
+                                                                    marginTop: 1
+                                                                },
+                                                                children: gap.waived ? '✓' : '⊖'
+                                                            }),
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                                children: [
+                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                                        style: {
+                                                                            fontWeight: 600,
+                                                                            fontSize: 13.5
+                                                                        },
+                                                                        children: gap.title
+                                                                    }),
+                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                                        style: {
+                                                                            fontSize: 12.5,
+                                                                            color: 'var(--adk-ink-2)',
+                                                                            marginTop: 4
+                                                                        },
+                                                                        children: gap.why
+                                                                    }),
+                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                                        style: {
+                                                                            fontSize: 12,
+                                                                            color: 'var(--adk-muted)',
+                                                                            marginTop: 4
+                                                                        },
+                                                                        children: [
+                                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                                                                children: "需要："
+                                                                            }),
+                                                                            gap.needs
+                                                                        ]
+                                                                    })
+                                                                ]
+                                                            })
+                                                        ]
+                                                    }),
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                        type: "button",
+                                                        className: `adk-btn adk-btn-sm ${gap.waived ? 'adk-btn-primary' : ''}`,
+                                                        onClick: ()=>void onCommitEdit({
+                                                                kind: 'verify_gap_waive',
+                                                                gapId: gap.id,
+                                                                waived: !gap.waived
+                                                            }),
+                                                        children: gap.waived ? '已豁免' : '豁免'
+                                                    })
+                                                ]
+                                            }, gap.id)),
+                                        humanClaims.map((claim, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                style: {
+                                                    padding: '14px 16px',
+                                                    borderTop: payload.gaps.length > 0 || idx > 0 ? '1px solid var(--adk-border)' : undefined,
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: 8
+                                                },
+                                                children: [
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                        style: {
+                                                            display: 'flex',
+                                                            justifyContent: 'space-between',
+                                                            alignItems: 'center',
+                                                            gap: 10,
+                                                            flexWrap: 'wrap'
+                                                        },
+                                                        children: [
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                                style: {
+                                                                    fontWeight: 600,
+                                                                    fontSize: 13.5
+                                                                },
+                                                                children: claim.claim
+                                                            }),
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                                className: "adk-seg",
+                                                                children: [
+                                                                    'pass',
+                                                                    'reject'
+                                                                ].map((verdict)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                                        type: "button",
+                                                                        className: "adk-seg-btn",
+                                                                        "data-active": claim.userVerdict === verdict,
+                                                                        onClick: ()=>{
+                                                                            void onCommitEdit({
+                                                                                kind: 'verify_claim_verdict',
+                                                                                claimId: claim.id,
+                                                                                verdict
+                                                                            });
+                                                                            if (verdict === 'reject') {
+                                                                                onRequestComment({
+                                                                                    kind: 'verify_item',
+                                                                                    itemId: claim.id
+                                                                                });
+                                                                            }
+                                                                        },
+                                                                        children: verdict === 'pass' ? '✓ 通过' : '✕ 打回'
+                                                                    }, verdict))
+                                                            })
+                                                        ]
+                                                    }),
+                                                    claim.askText && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                        style: {
+                                                            fontSize: 12.5,
+                                                            color: 'var(--adk-ink-2)'
+                                                        },
+                                                        children: claim.askText
+                                                    }),
+                                                    (claim.from || claim.capturedAt) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                        style: {
+                                                            fontSize: 11.5,
+                                                            color: 'var(--adk-muted)'
+                                                        },
+                                                        children: [
+                                                            "来自 ",
+                                                            claim.from ?? 'human review',
+                                                            " ",
+                                                            claim.capturedAt ? `· ${claim.capturedAt}` : ''
+                                                        ]
+                                                    })
+                                                ]
+                                            }, claim.id))
+                                    ]
+                                })
+                            ]
+                        }),
+                        agentClaims.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 8
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    style: {
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: 'var(--adk-ink-2)'
+                                    },
+                                    children: [
+                                        "命令已判定 ",
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-tabular",
+                                            style: {
+                                                color: 'var(--adk-muted)'
+                                            },
+                                            children: agentClaims.length
+                                        })
+                                    ]
+                                }),
+                                agentClaims[0]?.from && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    style: {
+                                        fontSize: 12,
+                                        color: 'var(--adk-muted)'
+                                    },
+                                    children: agentClaims[0].from
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    style: {
+                                        borderRadius: 12,
+                                        border: '1px solid var(--adk-border)',
+                                        background: 'var(--adk-surface)',
+                                        overflow: 'hidden'
+                                    },
+                                    children: agentClaims.map((claim, idx)=>{
+                                        const isOpen = expandedClaims.has(claim.id);
+                                        const unanchored = unanchoredClaims.has(claim.id);
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            style: {
+                                                borderTop: idx > 0 ? '1px solid var(--adk-border)' : undefined
+                                            },
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                    role: "button",
+                                                    tabIndex: 0,
+                                                    onClick: ()=>toggleClaim(claim.id),
+                                                    onKeyDown: (e)=>e.key === 'Enter' && toggleClaim(claim.id),
+                                                    style: {
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'space-between',
+                                                        gap: 10,
+                                                        padding: '10px 14px',
+                                                        cursor: 'pointer',
+                                                        fontSize: 13
+                                                    },
+                                                    children: [
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                            style: {
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                gap: 8,
+                                                                minWidth: 0
+                                                            },
+                                                            children: [
+                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                                    style: {
+                                                                        color: claim.userVerdict === 'reject' || claim.status === 'failed' ? '#dc2626' : claim.status === 'verified' ? '#16a34a' : '#d97706',
+                                                                        fontWeight: 700
+                                                                    },
+                                                                    children: claim.userVerdict === 'reject' || claim.status === 'failed' ? '✕' : claim.status === 'verified' ? '✓' : '•'
+                                                                }),
+                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                                    style: {
+                                                                        fontWeight: 600,
+                                                                        overflow: 'hidden',
+                                                                        textOverflow: 'ellipsis',
+                                                                        whiteSpace: 'nowrap'
+                                                                    },
+                                                                    children: claim.claim
+                                                                }),
+                                                                claim.resultSummary && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                                                                    style: {
+                                                                        fontSize: 11.5,
+                                                                        background: 'var(--adk-code-bg)',
+                                                                        padding: '1px 6px',
+                                                                        borderRadius: 5,
+                                                                        flexShrink: 0
+                                                                    },
+                                                                    children: claim.resultSummary
+                                                                }),
+                                                                unanchored && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                                    className: "adk-badge adk-badge-warn",
+                                                                    children: "未锚定"
+                                                                })
+                                                            ]
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                                            style: {
+                                                                fontSize: 11.5,
+                                                                color: 'var(--adk-muted)',
+                                                                fontFamily: 'ui-monospace, monospace',
+                                                                flexShrink: 0
+                                                            },
+                                                            children: [
+                                                                claim.outputSrc ?? `${claim.id}.txt`,
+                                                                " ",
+                                                                isOpen ? '▾' : '▸'
+                                                            ]
+                                                        })
+                                                    ]
+                                                }),
+                                                isOpen && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                    style: {
+                                                        padding: '10px 16px 14px 34px',
+                                                        borderTop: '1px solid var(--adk-border)',
+                                                        background: 'var(--adk-surface-2)',
+                                                        display: 'flex',
+                                                        flexDirection: 'column',
+                                                        gap: 10
+                                                    },
+                                                    children: [
+                                                        claim.detailXml && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(VerifyRichDetail, {
+                                                            xml: claim.detailXml,
+                                                            onOpenRef: handleOpenRef
+                                                        }),
+                                                        claim.rawOutput && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
+                                                            style: {
+                                                                margin: 0,
+                                                                padding: 10,
+                                                                borderRadius: 8,
+                                                                background: 'rgba(22, 163, 74, 0.06)',
+                                                                border: '1px solid rgba(22, 163, 74, 0.2)',
+                                                                fontSize: 11.5,
+                                                                overflowX: 'auto'
+                                                            },
+                                                            children: claim.rawOutput
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                            style: {
+                                                                display: 'flex',
+                                                                justifyContent: 'space-between',
+                                                                alignItems: 'center'
+                                                            },
+                                                            children: [
+                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                                                    style: {
+                                                                        fontSize: 11.5,
+                                                                        color: 'var(--adk-muted)'
+                                                                    },
+                                                                    children: [
+                                                                        claim.from ?? '',
+                                                                        " ",
+                                                                        claim.command ? `· ${claim.command}` : ''
+                                                                    ]
+                                                                }),
+                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                                    type: "button",
+                                                                    className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                                                    style: {
+                                                                        color: '#dc2626',
+                                                                        fontSize: 12
+                                                                    },
+                                                                    onClick: ()=>{
+                                                                        void onCommitEdit({
+                                                                            kind: 'verify_claim_verdict',
+                                                                            claimId: claim.id,
+                                                                            verdict: claim.userVerdict === 'reject' ? 'pass' : 'reject'
+                                                                        });
+                                                                        if (claim.userVerdict !== 'reject') {
+                                                                            onRequestComment({
+                                                                                kind: 'verify_item',
+                                                                                itemId: claim.id
+                                                                            });
+                                                                        }
+                                                                    },
+                                                                    children: claim.userVerdict === 'reject' ? '恢复通过这条检查' : '驳回这条检查'
+                                                                })
+                                                            ]
+                                                        })
+                                                    ]
+                                                })
+                                            ]
+                                        }, claim.id);
+                                    })
+                                })
+                            ]
+                        })
+                    ]
+                })
+            ]
+        })
     });
 };
 
@@ -46791,6 +48184,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     artifact: art,
                     payload: art.payload,
                     pinMode: pinMode,
+                    autoWhiteboards: autoWhiteboards,
                     selectedSlideId: selectedSlideId ?? art.payload.slides[0]?.slideId ?? null,
                     selectedBlockId: selectedBlockId,
                     onSelectSlide: (id)=>{
@@ -46800,7 +48194,8 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     onSelectBlock: (id)=>setSelectedBlockId(id),
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
-                    onReportDiagnostics: reportDiagnostics
+                    onReportDiagnostics: reportDiagnostics,
+                    onOpenReferencedArtifact: navigateToArtifact
                 });
             case 'artboard':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtboardView, {
@@ -46842,7 +48237,8 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     artifact: art,
                     payload: art.payload,
                     onCommitEdit: commitEdit,
-                    onRequestComment: handleRequestComment
+                    onRequestComment: handleRequestComment,
+                    onOpenReferencedArtifact: navigateToArtifact
                 });
         }
     };

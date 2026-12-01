@@ -97,6 +97,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     magicSteps?: string[] | undefined;
                     embedTarget?: {
                         artifactId: string;
+                        kind?: string | undefined;
+                        frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
                     step?: number | "with" | undefined;
@@ -138,6 +140,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            xml?: string | undefined;
         } | {
             kind: "artboard";
             groups: {
@@ -164,6 +167,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 x?: number | undefined;
                 y?: number | undefined;
                 summary?: string | undefined;
+                page?: string | undefined;
                 props?: Record<string, unknown> | undefined;
             }[];
             edges: {
@@ -190,8 +194,24 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 selector: string;
                 text?: string | undefined;
             }[];
+            notes?: {
+                kind: "title" | "sticky" | "condition";
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+                color?: string | undefined;
+                page?: string | undefined;
+                description?: string | undefined;
+                beside?: string | undefined;
+            }[] | undefined;
             selectedVariantId?: string | undefined;
             sharedTokensCss?: string | undefined;
+            activePage?: string | undefined;
+            pages?: {
+                id: string;
+                name: string;
+            }[] | undefined;
         } | {
             html: string;
             kind: "html";
@@ -293,10 +313,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     targetKind: string;
                     block?: string | undefined;
                     label?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                     to?: string | undefined;
                     group?: string | undefined;
-                    frame?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
@@ -328,6 +348,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 resultSummary?: string | undefined;
                 command?: string | undefined;
                 rawOutput?: string | undefined;
+                outputSrc?: string | undefined;
+                detailXml?: string | undefined;
+                askText?: string | undefined;
             }[];
             gaps: {
                 id: string;
@@ -337,6 +360,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 waived: boolean;
             }[];
             overallVerdict: "pending" | "pass" | "reject";
+            xml?: string | undefined;
+            refs?: {
+                artifactId: string;
+                targetKind: string;
+                block?: string | undefined;
+                label?: string | undefined;
+                frame?: string | undefined;
+                subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
+            }[] | undefined;
+            summaryXml?: string | undefined;
             approvedVariantHtml?: string | undefined;
             builtUrlOrHtml?: string | undefined;
         };
@@ -450,6 +487,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     magicSteps?: string[] | undefined;
                     embedTarget?: {
                         artifactId: string;
+                        kind?: string | undefined;
+                        frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
                     step?: number | "with" | undefined;
@@ -491,6 +530,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            xml?: string | undefined;
         } | {
             kind: "artboard";
             groups: {
@@ -517,6 +557,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 x?: number | undefined;
                 y?: number | undefined;
                 summary?: string | undefined;
+                page?: string | undefined;
                 props?: Record<string, unknown> | undefined;
             }[];
             edges: {
@@ -543,8 +584,24 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 selector: string;
                 text?: string | undefined;
             }[];
+            notes?: {
+                kind: "title" | "sticky" | "condition";
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+                color?: string | undefined;
+                page?: string | undefined;
+                description?: string | undefined;
+                beside?: string | undefined;
+            }[] | undefined;
             selectedVariantId?: string | undefined;
             sharedTokensCss?: string | undefined;
+            activePage?: string | undefined;
+            pages?: {
+                id: string;
+                name: string;
+            }[] | undefined;
         } | {
             html: string;
             kind: "html";
@@ -646,10 +703,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     targetKind: string;
                     block?: string | undefined;
                     label?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                     to?: string | undefined;
                     group?: string | undefined;
-                    frame?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
@@ -681,6 +738,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 resultSummary?: string | undefined;
                 command?: string | undefined;
                 rawOutput?: string | undefined;
+                outputSrc?: string | undefined;
+                detailXml?: string | undefined;
+                askText?: string | undefined;
             }[];
             gaps: {
                 id: string;
@@ -690,6 +750,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 waived: boolean;
             }[];
             overallVerdict: "pending" | "pass" | "reject";
+            xml?: string | undefined;
+            refs?: {
+                artifactId: string;
+                targetKind: string;
+                block?: string | undefined;
+                label?: string | undefined;
+                frame?: string | undefined;
+                subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
+            }[] | undefined;
+            summaryXml?: string | undefined;
             approvedVariantHtml?: string | undefined;
             builtUrlOrHtml?: string | undefined;
         };
@@ -799,6 +873,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     magicSteps?: string[] | undefined;
                     embedTarget?: {
                         artifactId: string;
+                        kind?: string | undefined;
+                        frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
                     step?: number | "with" | undefined;
@@ -840,6 +916,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            xml?: string | undefined;
         } | {
             kind: "artboard";
             groups: {
@@ -866,6 +943,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 x?: number | undefined;
                 y?: number | undefined;
                 summary?: string | undefined;
+                page?: string | undefined;
                 props?: Record<string, unknown> | undefined;
             }[];
             edges: {
@@ -892,8 +970,24 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 selector: string;
                 text?: string | undefined;
             }[];
+            notes?: {
+                kind: "title" | "sticky" | "condition";
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+                color?: string | undefined;
+                page?: string | undefined;
+                description?: string | undefined;
+                beside?: string | undefined;
+            }[] | undefined;
             selectedVariantId?: string | undefined;
             sharedTokensCss?: string | undefined;
+            activePage?: string | undefined;
+            pages?: {
+                id: string;
+                name: string;
+            }[] | undefined;
         } | {
             html: string;
             kind: "html";
@@ -995,10 +1089,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     targetKind: string;
                     block?: string | undefined;
                     label?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                     to?: string | undefined;
                     group?: string | undefined;
-                    frame?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
@@ -1030,6 +1124,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 resultSummary?: string | undefined;
                 command?: string | undefined;
                 rawOutput?: string | undefined;
+                outputSrc?: string | undefined;
+                detailXml?: string | undefined;
+                askText?: string | undefined;
             }[];
             gaps: {
                 id: string;
@@ -1039,6 +1136,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 waived: boolean;
             }[];
             overallVerdict: "pending" | "pass" | "reject";
+            xml?: string | undefined;
+            refs?: {
+                artifactId: string;
+                targetKind: string;
+                block?: string | undefined;
+                label?: string | undefined;
+                frame?: string | undefined;
+                subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
+            }[] | undefined;
+            summaryXml?: string | undefined;
             approvedVariantHtml?: string | undefined;
             builtUrlOrHtml?: string | undefined;
         };
@@ -1148,6 +1259,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     magicSteps?: string[] | undefined;
                     embedTarget?: {
                         artifactId: string;
+                        kind?: string | undefined;
+                        frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
                     step?: number | "with" | undefined;
@@ -1189,6 +1302,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            xml?: string | undefined;
         } | {
             kind: "artboard";
             groups: {
@@ -1215,6 +1329,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 x?: number | undefined;
                 y?: number | undefined;
                 summary?: string | undefined;
+                page?: string | undefined;
                 props?: Record<string, unknown> | undefined;
             }[];
             edges: {
@@ -1241,8 +1356,24 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 selector: string;
                 text?: string | undefined;
             }[];
+            notes?: {
+                kind: "title" | "sticky" | "condition";
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+                color?: string | undefined;
+                page?: string | undefined;
+                description?: string | undefined;
+                beside?: string | undefined;
+            }[] | undefined;
             selectedVariantId?: string | undefined;
             sharedTokensCss?: string | undefined;
+            activePage?: string | undefined;
+            pages?: {
+                id: string;
+                name: string;
+            }[] | undefined;
         } | {
             html: string;
             kind: "html";
@@ -1344,10 +1475,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     targetKind: string;
                     block?: string | undefined;
                     label?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                     to?: string | undefined;
                     group?: string | undefined;
-                    frame?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
@@ -1379,6 +1510,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 resultSummary?: string | undefined;
                 command?: string | undefined;
                 rawOutput?: string | undefined;
+                outputSrc?: string | undefined;
+                detailXml?: string | undefined;
+                askText?: string | undefined;
             }[];
             gaps: {
                 id: string;
@@ -1388,6 +1522,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 waived: boolean;
             }[];
             overallVerdict: "pending" | "pass" | "reject";
+            xml?: string | undefined;
+            refs?: {
+                artifactId: string;
+                targetKind: string;
+                block?: string | undefined;
+                label?: string | undefined;
+                frame?: string | undefined;
+                subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
+            }[] | undefined;
+            summaryXml?: string | undefined;
             approvedVariantHtml?: string | undefined;
             builtUrlOrHtml?: string | undefined;
         };

@@ -30,6 +30,9 @@ export interface UserEditOperation {
         kind: 'slides_reorder';
         slideIds: string[];
     } | {
+        kind: 'slides_xml_replace';
+        xml: string;
+    } | {
         kind: 'doc_block_edit';
         blockId: string;
         markdown: string;
@@ -74,6 +77,9 @@ export interface UserEditOperation {
         variantId: string;
         groupId?: string;
     } | {
+        kind: 'artboard_select_page';
+        pageId: string;
+    } | {
         kind: 'artboard_withdraw';
     } | {
         kind: 'artboard_inspector_tweak';
@@ -94,6 +100,9 @@ export interface UserEditOperation {
     } | {
         kind: 'verify_overall_verdict';
         verdict: 'pending' | 'pass' | 'reject';
+    } | {
+        kind: 'verify_xml_replace';
+        xml: string;
     };
 }
 export interface SubmitFeedbackRequest {

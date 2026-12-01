@@ -2,13 +2,16 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { parseDeckXml, serializeSlidesToXml } from '../shared/deck-xml.js';
 import { parseDocXml } from '../shared/doc-xml.js';
 import {
   ArtifactSchema,
   type Artifact,
   type ArtifactPayload,
   type CommentPin,
+  type VerifyClaim,
 } from '../shared/schema.js';
+import { parseVerifyXml, serializeVerifyToXml } from '../shared/verify-xml.js';
 
 export type ArtifactKind = ArtifactPayload['kind'];
 
@@ -105,6 +108,13 @@ function assembleArtifact(
   });
 }
 
+function resolveRelativeUnder(baseDir: string, rel: string): string | undefined {
+  const normalized = path.normalize(rel).replace(/^[/\\]+/, '');
+  const resolved = path.resolve(baseDir, normalized);
+  if (!resolved.startsWith(path.resolve(baseDir) + path.sep)) return undefined;
+  return resolved;
+}
+
 function readPayloadFromFiles(
   dir: string,
   meta: StoredArtifactMeta,
@@ -147,7 +157,9 @@ function readPayloadFromFiles(
         return { id: p.id, name: p.name, scene };
       });
       const sceneRaw = readText(path.join(dir, 'scene.excalidraw'));
-      const activeScene = sceneRaw ? (JSON.parse(sceneRaw) as Record<string, unknown>) : pages[0]?.scene;
+      const activeScene = sceneRaw
+        ? (JSON.parse(sceneRaw) as Record<string, unknown>)
+        : pages[0]?.scene;
       return {
         kind: 'whiteboard',
         activePageId: pagesMeta.activePageId,
@@ -156,6 +168,22 @@ function readPayloadFromFiles(
       };
     }
     case 'slides': {
+      const xmlRaw = readText(path.join(dir, 'deck.xml'));
+      if (xmlRaw !== undefined) {
+        const parsed = parseDeckXml(xmlRaw);
+        const slides = Array.isArray(pm.slidesSnapshot) ? pm.slidesSnapshot : parsed.slides;
+        return {
+          kind: 'slides',
+          xml: xmlRaw,
+          aspectRatio: (pm.aspectRatio as '16:9' | '4:3') ?? parsed.aspectRatio,
+          themePreset: parsed.themePreset,
+          theme: parsed.theme,
+          accentColor: parsed.accentColor,
+          defaultTransition: (pm.defaultTransition as 'view') ?? 'view',
+          groups: parsed.groups,
+          slides,
+        } as ArtifactPayload;
+      }
       const deck = JSON.parse(requireText(path.join(dir, 'deck.json'))) as Record<string, unknown>;
       return { kind: 'slides', ...deck } as ArtifactPayload;
     }
@@ -164,14 +192,50 @@ function readPayloadFromFiles(
         string,
         unknown
       > & { variants?: Array<Record<string, unknown>> };
+      const tokensCss = readText(path.join(dir, 'pages', 'tokens.css'));
       const variants = (canvas.variants ?? []).map((v) => {
         const vid = assertSafeSegment(String(v.id ?? ''), 'variantId');
         const html = requireText(path.join(dir, 'variants', `${vid}.html`));
         return { ...v, html };
       });
-      return { ...canvas, kind: 'artboard', variants } as ArtifactPayload;
+      return {
+        ...canvas,
+        kind: 'artboard',
+        ...(tokensCss !== undefined && !canvas.sharedTokensCss ? { sharedTokensCss: tokensCss } : {}),
+        variants,
+      } as ArtifactPayload;
     }
     case 'verify': {
+      const xmlRaw = readText(path.join(dir, 'verify.xml'));
+      if (xmlRaw !== undefined) {
+        const parsed = parseVerifyXml(xmlRaw, (rel) => {
+          const target = resolveRelativeUnder(dir, rel);
+          return target ? readText(target) : undefined;
+        });
+        const claimOverrides = new Map(
+          ((pm.claimMeta as Array<Partial<VerifyClaim> & { id: string }>) ?? []).map((c) => [
+            c.id,
+            c,
+          ]),
+        );
+        const claims = parsed.claims.map((c) => {
+          const ov = claimOverrides.get(c.id);
+          return ov ? { ...c, ...ov } : c;
+        });
+        return {
+          kind: 'verify',
+          xml: xmlRaw,
+          summaryXml: parsed.summaryXml,
+          refs: parsed.refs,
+          linkedArtifactIds:
+            (pm.linkedArtifactIds as string[] | undefined) ?? parsed.linkedArtifactIds,
+          approvedVariantHtml: pm.approvedVariantHtml as string | undefined,
+          builtUrlOrHtml: pm.builtUrlOrHtml as string | undefined,
+          claims,
+          gaps: (pm.gaps as typeof parsed.gaps | undefined) ?? parsed.gaps,
+          overallVerdict: (pm.overallVerdict as 'pending' | 'pass' | 'reject') ?? 'pending',
+        };
+      }
       const verify = JSON.parse(requireText(path.join(dir, 'verify.json'))) as Record<
         string,
         unknown
@@ -225,7 +289,6 @@ export async function readArtifactAsync(
     }
     const meta = JSON.parse(metaRaw) as StoredArtifactMeta;
 
-    // Preload files asynchronously into an in-memory map for shared parser logic
     const fileMap = new Map<string, string>();
     const loadOpt = async (p: string) => {
       try {
@@ -236,11 +299,28 @@ export async function readArtifactAsync(
     };
 
     await loadOpt(path.join(dir, 'comments.json'));
-    if (meta.kind === 'document') await loadOpt(path.join(dir, 'doc.xml'));
-    else if (meta.kind === 'html') await loadOpt(path.join(dir, 'index.html'));
-    else if (meta.kind === 'slides') await loadOpt(path.join(dir, 'deck.json'));
-    else if (meta.kind === 'verify') await loadOpt(path.join(dir, 'verify.json'));
-    else if (meta.kind === 'whiteboard') {
+    if (meta.kind === 'document') {
+      await loadOpt(path.join(dir, 'doc.xml'));
+    } else if (meta.kind === 'html') {
+      await loadOpt(path.join(dir, 'index.html'));
+    } else if (meta.kind === 'slides') {
+      await loadOpt(path.join(dir, 'deck.xml'));
+      await loadOpt(path.join(dir, 'deck.json'));
+    } else if (meta.kind === 'verify') {
+      await loadOpt(path.join(dir, 'verify.xml'));
+      await loadOpt(path.join(dir, 'verify.json'));
+      const evDir = path.join(dir, 'evidence');
+      try {
+        const evFiles = await fsp.readdir(evDir, { withFileTypes: true });
+        await Promise.all(
+          evFiles
+            .filter((f) => f.isFile())
+            .map((f) => loadOpt(path.join(evDir, f.name))),
+        );
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+      }
+    } else if (meta.kind === 'whiteboard') {
       await loadOpt(path.join(dir, 'pages.json'));
       await loadOpt(path.join(dir, 'scene.excalidraw'));
       const pagesMetaRaw = fileMap.get(path.join(dir, 'pages.json'));
@@ -254,6 +334,7 @@ export async function readArtifactAsync(
       }
     } else if (meta.kind === 'artboard') {
       await loadOpt(path.join(dir, 'canvas.json'));
+      await loadOpt(path.join(dir, 'pages', 'tokens.css'));
       const canvasRaw = fileMap.get(path.join(dir, 'canvas.json'));
       if (canvasRaw) {
         const cv = JSON.parse(canvasRaw) as { variants?: Array<{ id: string }> };
@@ -363,11 +444,14 @@ export async function writeArtifactSplitAtomic(
       break;
     }
     case 'slides': {
-      const { kind: _k, ...deckData } = normalized.payload;
-      await writeFileAtomic(
-        path.join(dir, 'deck.json'),
-        `${JSON.stringify(deckData, null, 2)}\n`,
-      );
+      const deckXml =
+        normalized.payload.xml ?? serializeSlidesToXml(normalized.payload, normalized.title);
+      await writeFileAtomic(path.join(dir, 'deck.xml'), deckXml);
+      payloadMeta = {
+        aspectRatio: normalized.payload.aspectRatio,
+        defaultTransition: normalized.payload.defaultTransition,
+        slidesSnapshot: normalized.payload.slides,
+      };
       break;
     }
     case 'artboard': {
@@ -384,6 +468,12 @@ export async function writeArtifactSplitAtomic(
         compactVariants.push(rest);
       }
       await pruneStaleFiles(variantsDir, keepVariants, '.html');
+      if (normalized.payload.sharedTokensCss) {
+        await writeFileAtomic(
+          path.join(dir, 'pages', 'tokens.css'),
+          normalized.payload.sharedTokensCss,
+        );
+      }
       await writeFileAtomic(
         path.join(dir, 'canvas.json'),
         `${JSON.stringify({ ...canvasMeta, variants: compactVariants }, null, 2)}\n`,
@@ -391,11 +481,37 @@ export async function writeArtifactSplitAtomic(
       break;
     }
     case 'verify': {
-      const { kind: _k, ...verifyData } = normalized.payload;
-      await writeFileAtomic(
-        path.join(dir, 'verify.json'),
-        `${JSON.stringify(verifyData, null, 2)}\n`,
-      );
+      const vp = normalized.payload;
+      const evDir = path.join(dir, 'evidence');
+      const keepEv = new Set<string>();
+      for (const c of vp.claims) {
+        if (c.rawOutput) {
+          const fileName = c.outputSrc
+            ? path.basename(c.outputSrc)
+            : `${assertSafeSegment(c.id, 'claimId')}.txt`;
+          keepEv.add(fileName);
+          await writeFileAtomic(path.join(evDir, fileName), c.rawOutput);
+        }
+      }
+      await pruneStaleFiles(evDir, keepEv, '.txt');
+
+      const verifyXml = vp.xml ?? serializeVerifyToXml(vp, normalized.title);
+      await writeFileAtomic(path.join(dir, 'verify.xml'), verifyXml);
+      payloadMeta = {
+        linkedArtifactIds: vp.linkedArtifactIds,
+        approvedVariantHtml: vp.approvedVariantHtml,
+        builtUrlOrHtml: vp.builtUrlOrHtml,
+        overallVerdict: vp.overallVerdict,
+        gaps: vp.gaps,
+        claimMeta: vp.claims.map((c) => ({
+          id: c.id,
+          copiedScalars: c.copiedScalars,
+          command: c.command,
+          status: c.status,
+          userVerdict: c.userVerdict,
+          humanLockedRejected: c.humanLockedRejected,
+        })),
+      };
       break;
     }
   }

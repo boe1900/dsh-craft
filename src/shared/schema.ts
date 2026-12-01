@@ -185,7 +185,9 @@ export const SlideBlockSchema = z.object({
   magicSteps: z.array(z.string()).min(2).optional(),
   embedTarget: z
     .object({
+      kind: z.string().optional(),
       artifactId: z.string(),
+      frame: z.string().optional(),
       subId: z.string().optional(),
     })
     .optional(),
@@ -235,13 +237,14 @@ export type SlideGroup = z.infer<typeof SlideGroupSchema>;
 
 export const SlidesPayloadSchema = z.object({
   kind: z.literal('slides'),
+  xml: z.string().optional(),
   aspectRatio: z.enum(['16:9', '4:3']).default('16:9'),
   themePreset: z.enum(['paper', 'mono']).default('paper'),
   theme: z.enum(['auto', 'light', 'dark']).default('auto'),
   accentColor: z.string().default('#3186ff'),
   defaultTransition: SlideTransitionSchema.default('view'),
   groups: z.array(SlideGroupSchema).default([]),
-  slides: z.array(SlideSchema).min(1),
+  slides: z.array(SlideSchema).default([]),
 });
 export type SlidesPayload = z.infer<typeof SlidesPayloadSchema>;
 
@@ -253,6 +256,7 @@ export const ArtboardVariantSchema = z.object({
   id: StableIdSchema,
   title: z.string(),
   summary: z.string().optional(),
+  page: z.string().optional(),
   recommended: z.boolean().default(false),
   deviceFrame: z.enum(['desktop', 'phone', 'tablet', 'component']).default('component'),
   w: z.number().int().min(120).max(2560).default(640),
@@ -300,11 +304,31 @@ export const InspectorTweakSchema = z.object({
 });
 export type InspectorTweak = z.infer<typeof InspectorTweakSchema>;
 
+export const ArtboardPageSchema = z.object({
+  id: StableIdSchema,
+  name: z.string(),
+});
+
+export const ArtboardNoteSchema = z.object({
+  id: StableIdSchema,
+  kind: z.enum(['title', 'sticky', 'condition']).default('sticky'),
+  page: z.string().optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  text: z.string(),
+  description: z.string().optional(),
+  color: z.string().optional(),
+  beside: z.string().optional(),
+});
+
 export const ArtboardPayloadSchema = z.object({
   kind: z.literal('artboard'),
-  prompt: z.string(),
+  prompt: z.string().default(''),
   roundStatus: z.enum(['draft', 'submitted']).default('draft'),
   sharedTokensCss: z.string().optional(),
+  activePage: z.string().optional(),
+  pages: z.array(ArtboardPageSchema).optional(),
+  notes: z.array(ArtboardNoteSchema).optional(),
   selectedVariantId: z.string().optional(),
   variants: z.array(ArtboardVariantSchema).min(1).max(12),
   groups: z.array(ArtboardGroupSchema).default([]),
@@ -539,6 +563,9 @@ export const VerifyClaimSchema = z.object({
   capturedAt: z.string().optional(),
   status: z.enum(['verified', 'failed', 'unverified']),
   rawOutput: z.string().optional(),
+  outputSrc: z.string().optional(),
+  detailXml: z.string().optional(),
+  askText: z.string().optional(),
   userVerdict: z.enum(['pending', 'pass', 'reject', 'waive']).default('pending'),
   humanLockedRejected: z.boolean().default(false),
 });
@@ -555,10 +582,13 @@ export type VerifyGap = z.infer<typeof VerifyGapSchema>;
 
 export const VerifyPayloadSchema = z.object({
   kind: z.literal('verify'),
+  xml: z.string().optional(),
+  summaryXml: z.string().optional(),
+  refs: z.array(DocRefSchema).optional(),
   approvedVariantHtml: z.string().optional(),
   builtUrlOrHtml: z.string().optional(),
   linkedArtifactIds: z.array(z.string()).default([]),
-  claims: z.array(VerifyClaimSchema),
+  claims: z.array(VerifyClaimSchema).default([]),
   gaps: z.array(VerifyGapSchema).default([]),
   overallVerdict: z.enum(['pending', 'pass', 'reject']).default('pending'),
 });
@@ -577,6 +607,7 @@ export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   VerifyPayloadSchema,
 ]);
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
+export type ArtifactPayloadInput = z.input<typeof ArtifactPayloadSchema>;
 
 export const ArtifactSchema = z.object({
   id: z.string(),

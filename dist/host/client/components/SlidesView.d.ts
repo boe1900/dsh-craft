@@ -5,6 +5,7 @@ interface SlidesViewProps {
     artifact: Artifact;
     payload: SlidesPayload;
     pinMode: boolean;
+    autoWhiteboards?: Record<string, unknown>;
     selectedSlideId: string | null;
     selectedBlockId: string | null;
     onSelectSlide: (slideId: string) => void;
@@ -12,6 +13,7 @@ interface SlidesViewProps {
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
     onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
+    onOpenReferencedArtifact?: (artifactId: string) => void;
 }
 export declare const SlidesView: React.FC<SlidesViewProps>;
 export {};

@@ -6,6 +6,7 @@ interface VerifyViewProps {
     payload: VerifyPayload;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
+    onOpenReferencedArtifact?: (artifactId: string) => void;
 }
 export declare const VerifyView: React.FC<VerifyViewProps>;
 export {};

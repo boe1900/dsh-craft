@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Slide, SlidesPayload } from '../../shared/schema.js';
 import { renderBodyPortal } from '../utils/portal.js';
+import { ExcalidrawRenderer } from './doc/ExcalidrawRenderer.js';
 
 export type PresenterSyncMessage =
   | { type: 'SYNC_STATE'; slideIndex: number; stepIndex: number }
@@ -12,6 +13,7 @@ interface PresenterViewProps {
   artifactId: string;
   title: string;
   payload: SlidesPayload;
+  autoWhiteboards?: Record<string, unknown>;
   role: 'presenter' | 'audience';
   initialSlideIndex?: number;
   onClose?: () => void;
@@ -37,9 +39,10 @@ export const SlideStaticStage: React.FC<{
   slide: Slide;
   payload: SlidesPayload;
   stepIndex: number;
+  autoWhiteboards?: Record<string, unknown>;
   laser?: { x: number; y: number } | null;
   inkStrokes?: Array<{ color: string; points: Array<[number, number]> }>;
-}> = ({ slide, payload, stepIndex, laser, inkStrokes }) => {
+}> = ({ slide, payload, stepIndex, autoWhiteboards, laser, inkStrokes }) => {
   const isDark =
     payload.theme === 'dark' ||
     (payload.theme === 'auto' &&
@@ -126,6 +129,51 @@ export const SlideStaticStage: React.FC<{
             </pre>
           );
         }
+        if (block.type === 'artifact_embed' && block.embedTarget) {
+          const wbScene = autoWhiteboards?.[block.embedTarget.artifactId] as
+            | Record<string, unknown>
+            | undefined;
+          if (wbScene) {
+            return (
+              <div
+                key={block.blockId}
+                style={{
+                  borderRadius: 12,
+                  overflow: 'hidden',
+                  ...baseStyle,
+                }}
+              >
+                <ExcalidrawRenderer
+                  scene={wbScene}
+                  frameId={block.embedTarget.frame}
+                  title={block.content}
+                />
+              </div>
+            );
+          }
+        }
+        if (block.type === 'metric') {
+          const [val = '', ...rest] = block.content.split('\n');
+          return (
+            <div
+              key={block.blockId}
+              style={{
+                padding: '16px 20px',
+                borderRadius: 12,
+                borderLeft: `4px solid ${payload.accentColor || '#0f766e'}`,
+                background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,118,110,0.06)',
+                ...baseStyle,
+              }}
+            >
+              <div style={{ fontSize: 38, fontWeight: 700, color: payload.accentColor || '#0f766e' }}>
+                {val}
+              </div>
+              {rest.length > 0 && (
+                <div style={{ fontSize: 18, opacity: 0.78, marginTop: 4 }}>{rest.join(' ')}</div>
+              )}
+            </div>
+          );
+        }
         return (
           <div key={block.blockId} style={{ fontSize: 22, lineHeight: 1.5, whiteSpace: 'pre-wrap', ...baseStyle }}>
             {block.content}
@@ -175,6 +223,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
   artifactId,
   title,
   payload,
+  autoWhiteboards,
   role,
   initialSlideIndex = 0,
   onClose,
@@ -292,6 +341,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
             slide={currentSlide}
             payload={payload}
             stepIndex={stepIndex}
+            autoWhiteboards={autoWhiteboards}
             laser={laser}
             inkStrokes={inks[currentSlide.slideId]}
           />
@@ -432,6 +482,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
               slide={currentSlide}
               payload={payload}
               stepIndex={stepIndex}
+              autoWhiteboards={autoWhiteboards}
               laser={laser}
               inkStrokes={inks[currentSlide.slideId]}
             />
@@ -444,7 +495,12 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
             {nextSlide ? (
               <div style={{ height: 170, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
                 <div style={{ transform: 'scale(0.22)' }}>
-                  <SlideStaticStage slide={nextSlide} payload={payload} stepIndex={1} />
+                  <SlideStaticStage
+                    slide={nextSlide}
+                    payload={payload}
+                    stepIndex={1}
+                    autoWhiteboards={autoWhiteboards}
+                  />
                 </div>
               </div>
             ) : (

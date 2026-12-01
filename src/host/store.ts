@@ -6,12 +6,15 @@ import {
   readArtifactSync,
   writeArtifactSplitAtomic,
 } from './artifact-fs.js';
+import { parseDeckXml, serializeSlidesToXml } from '../shared/deck-xml.js';
 import { parseDocXml, serializeDocToXml, updateAskInXml } from '../shared/doc-xml.js';
+import { parseVerifyXml, serializeVerifyToXml } from '../shared/verify-xml.js';
 import { parseTweaksFromHtml, resolveTweakValues } from '../shared/tweaks.js';
 import {
   ArtifactSchema,
   type Artifact,
   type ArtifactPayload,
+  type ArtifactPayloadInput,
   type CommentAnchor,
   type CommentPin,
   type CommentReplyInput,
@@ -127,13 +130,59 @@ export class ArtifactStore {
 
   private finalizeAgentArtifact(artifact: Artifact): Artifact {
     let next = artifact;
+    if (next.payload.kind === 'slides') {
+      let sp = next.payload;
+      if (sp.xml && sp.slides.length === 0) {
+        const parsed = parseDeckXml(sp.xml);
+        sp = {
+          ...sp,
+          themePreset: parsed.themePreset,
+          theme: parsed.theme,
+          accentColor: parsed.accentColor,
+          groups: parsed.groups.length > 0 ? parsed.groups : sp.groups,
+          slides: parsed.slides,
+        };
+      }
+      if (sp.slides.length === 0) {
+        throw new Error('Slides payload requires at least 1 slide (or valid deck.xml).');
+      }
+      if (!sp.xml) {
+        sp = { ...sp, xml: serializeSlidesToXml(sp, next.title) };
+      }
+      next = { ...next, payload: sp };
+    }
+    if (next.payload.kind === 'artboard') {
+      if ((next.payload.pages?.length ?? 0) > 0 && !next.payload.activePage) {
+        next = {
+          ...next,
+          payload: { ...next.payload, activePage: next.payload.pages![0]!.id },
+        };
+      }
+    }
     if (next.payload.kind === 'verify') {
-      const { normalizedClaims } = validateVerifyClaims(next.payload.claims);
+      let vp = next.payload;
+      if (vp.xml && vp.claims.length === 0) {
+        const parsed = parseVerifyXml(vp.xml);
+        vp = {
+          ...vp,
+          summaryXml: vp.summaryXml ?? parsed.summaryXml,
+          refs: (vp.refs?.length ?? 0) > 0 ? vp.refs : parsed.refs,
+          linkedArtifactIds:
+            vp.linkedArtifactIds.length > 0 ? vp.linkedArtifactIds : parsed.linkedArtifactIds,
+          claims: parsed.claims,
+          gaps: vp.gaps.length > 0 ? vp.gaps : parsed.gaps,
+        };
+      }
+      const { normalizedClaims } = validateVerifyClaims(vp.claims);
+      const updatedVp = {
+        ...vp,
+        claims: normalizedClaims,
+      };
       next = {
         ...next,
         payload: {
-          ...next.payload,
-          claims: normalizedClaims,
+          ...updatedVp,
+          xml: updatedVp.xml ?? serializeVerifyToXml(updatedVp, next.title),
         },
       };
     }
@@ -199,11 +248,11 @@ export class ArtifactStore {
     id?: string;
     sessionId: string;
     title: string;
-    payload: ArtifactPayload;
+    payload: ArtifactPayloadInput;
   }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
     const id = input.id ?? `art_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const now = new Date().toISOString();
-    const initial: Artifact = {
+    const initial: Artifact = ArtifactSchema.parse({
       id,
       sessionId: input.sessionId,
       title: input.title,
@@ -220,7 +269,7 @@ export class ArtifactStore {
       },
       payload: input.payload,
       comments: [],
-    };
+    });
     const finalized = this.finalizeAgentArtifact(initial);
     const saved = await this.writeAtomic(finalized);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
@@ -372,12 +421,16 @@ export class ArtifactStore {
       ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
       : current.comments;
 
+    const updatedSlidesPayload = { ...nextPayload, slides };
     const next = this.finalizeAgentArtifact({
       ...current,
       rev: current.rev + 1,
       lastEditedBy: 'agent',
       updatedAt: new Date().toISOString(),
-      payload: { ...nextPayload, slides },
+      payload: {
+        ...updatedSlidesPayload,
+        xml: serializeSlidesToXml(updatedSlidesPayload, current.title),
+      },
       comments: updatedComments,
     });
     if (overwriteWarnings.length > 0) {
@@ -657,16 +710,20 @@ export class ArtifactStore {
       ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
       : current.comments;
 
+    const mergedVerify = {
+      ...current.payload,
+      ...(input.builtUrlOrHtml !== undefined ? { builtUrlOrHtml: input.builtUrlOrHtml } : {}),
+      claims: [...existingClaims.values()],
+      gaps: [...existingGaps.values()],
+    };
     const next = this.finalizeAgentArtifact({
       ...current,
       rev: current.rev + 1,
       lastEditedBy: 'agent',
       updatedAt: new Date().toISOString(),
       payload: {
-        ...current.payload,
-        ...(input.builtUrlOrHtml !== undefined ? { builtUrlOrHtml: input.builtUrlOrHtml } : {}),
-        claims: [...existingClaims.values()],
-        gaps: [...existingGaps.values()],
+        ...mergedVerify,
+        xml: serializeVerifyToXml(mergedVerify, current.title),
       },
       comments: updatedComments,
     });
@@ -802,7 +859,23 @@ export class ArtifactStore {
         if (!m.slideIds.includes(s.slideId)) reordered.push(s);
       }
       recordChange('slide_order', current.id, 'order', prevOrder, reordered.map((s) => s.slideId));
-      nextPayload = { ...current.payload, slides: reordered };
+      const reorderedPayload = { ...current.payload, slides: reordered };
+      nextPayload = { ...reorderedPayload, xml: serializeSlidesToXml(reorderedPayload, current.title) };
+    } else if (m.kind === 'slides_xml_replace' && current.payload.kind === 'slides') {
+      const parsed = parseDeckXml(m.xml);
+      if (parsed.slides.length === 0) {
+        throw new Error('deck.xml must contain at least one <slide>.');
+      }
+      recordChange('slide', current.id, 'xml', current.payload.slides.length, parsed.slides.length);
+      nextPayload = {
+        ...current.payload,
+        xml: m.xml,
+        themePreset: parsed.themePreset,
+        theme: parsed.theme,
+        accentColor: parsed.accentColor,
+        groups: parsed.groups,
+        slides: parsed.slides,
+      };
     } else if (m.kind === 'doc_block_edit' && current.payload.kind === 'document') {
       const nextBlocks = current.payload.blocks.map((b) => {
         if (b.blockId !== m.blockId) return b;
@@ -917,6 +990,8 @@ export class ArtifactStore {
           g.id === m.groupId ? { ...g, selectedVariantId: m.variantId } : g,
         ),
       };
+    } else if (m.kind === 'artboard_select_page' && current.payload.kind === 'artboard') {
+      nextPayload = { ...current.payload, activePage: m.pageId };
     } else if (m.kind === 'artboard_withdraw' && current.payload.kind === 'artboard') {
       nextPayload = { ...current.payload, roundStatus: 'draft' };
     } else if (m.kind === 'artboard_inspector_tweak' && current.payload.kind === 'artboard') {
@@ -947,6 +1022,17 @@ export class ArtifactStore {
       };
     } else if (m.kind === 'verify_overall_verdict' && current.payload.kind === 'verify') {
       nextPayload = { ...current.payload, overallVerdict: m.verdict };
+    } else if (m.kind === 'verify_xml_replace' && current.payload.kind === 'verify') {
+      const parsed = parseVerifyXml(m.xml);
+      nextPayload = {
+        ...current.payload,
+        xml: m.xml,
+        summaryXml: parsed.summaryXml,
+        refs: parsed.refs,
+        linkedArtifactIds: parsed.linkedArtifactIds,
+        claims: parsed.claims,
+        gaps: parsed.gaps,
+      };
     } else {
       throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
     }

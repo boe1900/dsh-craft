@@ -149,7 +149,11 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
 
     // Artideck-style split kind/<id>/ layout with native readable source files:
     const slideFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'slides', 'deck-q4'))).sort();
-    expect(slideFiles).toEqual(['comments.json', 'deck.json', 'meta.json']);
+    expect(slideFiles).toEqual(['comments.json', 'deck.xml', 'meta.json']);
+
+    const verifyFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'verify', 'ver-build'))).sort();
+    expect(verifyFiles).toEqual(['comments.json', 'evidence', 'meta.json', 'verify.xml']);
+    expect(await fs.readFile(path.join(tmpDir, '.dsh-artifacts', 'verify', 'ver-build', 'evidence', 'c1.txt'), 'utf8')).toContain('42 passed');
 
     const docFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'document', 'doc-spec'))).sort();
     expect(docFiles).toEqual(['comments.json', 'doc.xml', 'meta.json']);

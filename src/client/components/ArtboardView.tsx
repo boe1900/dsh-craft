@@ -7,7 +7,7 @@ import type {
   CommentAnchor,
   DiagnosticItem,
 } from '../../shared/schema.js';
-import { IconCheck, IconExpand } from './CraftIcons.js';
+import { IconCheck, IconDownload, IconExpand } from './CraftIcons.js';
 
 interface ArtboardViewProps {
   artifact: Artifact;
@@ -135,9 +135,14 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
     });
   };
 
-  const visibleVariants = expandedVariantId
-    ? payload.variants.filter((v) => v.id === expandedVariantId)
+  const activePage = payload.activePage ?? payload.pages?.[0]?.id;
+  const pageVariants = activePage
+    ? payload.variants.filter((v) => !v.page || v.page === activePage)
     : payload.variants;
+  const visibleVariants = expandedVariantId
+    ? pageVariants.filter((v) => v.id === expandedVariantId)
+    : pageVariants;
+  const pageNotes = (payload.notes ?? []).filter((n) => !activePage || !n.page || n.page === activePage);
   const chosenCount = payload.selectedVariantId ? 1 : 0;
 
   return (
@@ -163,7 +168,45 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
           <span style={{ color: 'var(--adk-muted)', marginRight: 6, fontWeight: 500 }}>Prompt</span>
           <span style={{ fontWeight: 500 }}>{payload.prompt}</span>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {payload.pages && payload.pages.length > 0 && (
+            <div className="adk-seg">
+              {payload.pages.map((pg) => (
+                <button
+                  key={pg.id}
+                  type="button"
+                  className="adk-seg-btn"
+                  data-active={activePage === pg.id}
+                  onClick={() => void onCommitEdit({ kind: 'artboard_select_page', pageId: pg.id })}
+                >
+                  {pg.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {payload.sharedTokensCss && (
+            <span className="adk-badge" title="已挂载 tokens.css 共享变量">
+              tokens.css
+            </span>
+          )}
+          <button
+            type="button"
+            className="adk-btn adk-btn-sm"
+            onClick={() => {
+              const { kind: _k, ...canvas } = payload;
+              const blob = new Blob([JSON.stringify(canvas, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${artifact.title || 'canvas'}.json`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 500);
+            }}
+            title="导出 Artideck canvas.json"
+          >
+            <IconDownload size={12} />
+            canvas.json
+          </button>
           <span className={`adk-badge ${payload.roundStatus === 'submitted' ? 'adk-badge-ok' : ''}`}>
             {payload.roundStatus === 'submitted' ? '已提交轮次' : '方案选型中'}
           </span>
@@ -178,6 +221,30 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
           )}
         </div>
       </div>
+
+      {pageNotes.length > 0 && (
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {pageNotes.map((n) => (
+            <div
+              key={n.id}
+              style={{
+                flex: n.kind === 'title' ? '1 1 100%' : '0 1 360px',
+                padding: '9px 12px',
+                borderRadius: 9,
+                border: '1px solid var(--adk-border)',
+                background: n.color || 'var(--adk-surface)',
+                color: n.color ? '#1f2937' : 'var(--adk-ink)',
+                fontSize: 12.5,
+              }}
+            >
+              <div style={{ fontWeight: n.kind === 'title' ? 650 : 500 }}>{n.text}</div>
+              {n.description && (
+                <div style={{ fontSize: 11.5, opacity: 0.78, marginTop: 3 }}>{n.description}</div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {payload.edges.length > 0 && (
         <div className="adk-note-callout" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -370,6 +437,19 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
           <span style={{ color: chosenCount > 0 ? 'var(--adk-accent)' : 'var(--adk-muted)', fontWeight: 500 }}>
             {chosenCount} / 1 chosen
           </span>
+          {payload.variants.some((v) => v.recommended) && (
+            <button
+              type="button"
+              className="adk-btn adk-btn-sm"
+              style={{ borderRadius: 999, padding: '2px 10px' }}
+              onClick={() => {
+                const rec = payload.variants.find((v) => v.recommended);
+                if (rec) void onCommitEdit({ kind: 'artboard_select', variantId: rec.id });
+              }}
+            >
+              按推荐
+            </button>
+          )}
         </div>
       </div>
     </div>

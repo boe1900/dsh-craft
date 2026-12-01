@@ -140,7 +140,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document（仅使用 Artideck LiteXML 格式）**：\n   - 必须通过 `payload: { kind: "document", xml: "<doc>...</doc>" }` 创建文档（禁止仅传旧版 `blocks` 数组；严禁把表格写进 `<p>| a | b |</p>` 或在正文写纯文本 "Chart" 占位符）：\n     - 标题/正文/行内标记：`<h1..h4 id="...">`、`<p id="...">`（内嵌 `<b>`、`<code>`、`<mark>`、`<math>`、`<footnote ref="1"/>`）\n     - 内联决策与跨产物引用：`<ask id="..." prompt="..." recommend="..."><option value="...">...</option></ask>`、`<ref artboard="..." />`、`<ref html="..." />`、`<ref verify="..." />`、`<ref whiteboard="..." frame="..." embed="true" />`\n     - 富媒体块：`<alert id="..." type="note|tip|warning|danger"><p>...</p></alert>`、`<mermaid id="...">`、`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...]}]]></chart>`、`<steps id="..."><step id="..." title="...">`、`<table id="..."><tr><th>...</th></tr><tr><td>...</td></tr></table>`、`<details id="..." summary="...">`、`<codeblock id="..." lang="ts">`、`<footnote-section id="..."><def ref="1">...</def></footnote-section>`\n   - 若引用 Excalidraw 白板（`<ref whiteboard="..." embed="true" />`），既可以先用 `artifact_create` 创建独立 `whiteboard` 产物（如 `id: "pulsewatch-topology"`，文档会自动解析并内嵌渲染对应 `frame`），也可以挂载于 `payload.embeddedWhiteboards`；增量修改调用 `artifact_patch_doc` 并保持 `blockId` 不变。\n4. **Whiteboard（Excalidraw 多页白板）**：\n   - 当系统拓扑、数据流、架构状态还在推演或用户需要直观绘制草图时，使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "主画布", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`（或直接传 `scene`）。\n   - 支持多个 `frame` 分区（如 `f-pipeline`）及多页 `pages`，文档可通过 `<ref whiteboard="<id>" frame="<frameId>" embed="true" />` 自动内嵌任意画框；增量修改调用 `artifact_patch_whiteboard`。\n5. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n6. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（支持 Artideck `deck.xml` 与结构化 `slides`）**：\n   - 可直接传入 `payload: { kind: "slides", xml: "<deck ...><theme .../><slide ...>...</slide></deck>" }`（支持 `<group>`、`<col>`、`<big>`、`<fact>`、`<magic><step><![CDATA[...]]></step></magic>`、`<embed whiteboard="..." frame="..." />` 与 `<notes>`）或结构化 `slides` 数组，磁盘统一落盘为 `slides/<id>/deck.xml`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - Artboard 支持多页 `pages: [{ id, name }]`、卡片分组 `groups`、流程连线 `edges`、便签 `notes` 与共享样式变量 `sharedTokensCss`（磁盘自动拆分为 `canvas.json`、`variants/<id>.html` 与 `pages/tokens.css`）；HTML Bench 落盘为 `html/<id>/index.html`，推荐通过 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema` 声明交互调参，关键交互容器标注 `data-art-id="..."`。\n3. **Document（仅使用 Artideck LiteXML 格式）**：\n   - 必须通过 `payload: { kind: "document", xml: "<doc>...</doc>" }` 创建文档（禁止仅传旧版 `blocks` 数组；严禁把表格写进 `<p>| a | b |</p>` 或在正文写纯文本 "Chart" 占位符）：\n     - 标题/正文/行内标记：`<h1..h4 id="...">`、`<p id="...">`（内嵌 `<b>`、`<code>`、`<mark>`、`<math>`、`<footnote ref="1"/>`）\n     - 内联决策与跨产物引用：`<ask id="..." prompt="..." recommend="..."><option value="...">...</option></ask>`、`<ref artboard="..." />`、`<ref html="..." />`、`<ref verify="..." />`、`<ref whiteboard="..." frame="..." embed="true" />`\n     - 富媒体块：`<alert id="..." type="note|tip|warning|danger"><p>...</p></alert>`、`<mermaid id="...">`、`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...]}]]></chart>`、`<steps id="..."><step id="..." title="...">`、`<table id="..."><tr><th>...</th></tr><tr><td>...</td></tr></table>`、`<details id="..." summary="...">`、`<codeblock id="..." lang="ts">`、`<footnote-section id="..."><def ref="1">...</def></footnote-section>`\n   - 若引用 Excalidraw 白板（`<ref whiteboard="..." embed="true" />`），既可以先用 `artifact_create` 创建独立 `whiteboard` 产物（如 `id: "pulsewatch-topology"`，文档会自动解析并内嵌渲染对应 `frame`），也可以挂载于 `payload.embeddedWhiteboards`；增量修改调用 `artifact_patch_doc` 并保持 `blockId` 不变。\n4. **Whiteboard（Excalidraw 多页白板）**：\n   - 当系统拓扑、数据流、架构状态还在推演或用户需要直观绘制草图时，使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "主画布", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`（或直接传 `scene`）。\n   - 支持多个 `frame` 分区（如 `f-pipeline`）及多页 `pages`，文档可通过 `<ref whiteboard="<id>" frame="<frameId>" embed="true" />` 自动内嵌任意画框；增量修改调用 `artifact_patch_whiteboard`。\n5. **Verify（支持 Artideck `verify.xml` + 反幻觉约束）**：\n   - 可传入 `payload: { kind: "verify", xml: "<verify ...><claim ...><output>...</output></claim><gap .../></verify>" }` 或结构化 `claims`/`gaps`（磁盘自动拆分为 `verify.xml` 与 `evidence/<claimId>.txt`）。`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n6. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -748,6 +748,347 @@ function updateAskInXml(xml, askId, chosenValue) {
         return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
     });
 }
+function mapDeckLayout(raw) {
+    switch((raw ?? '').toLowerCase()){
+        case 'cover':
+            return 'cover';
+        case 'section':
+            return 'section';
+        case 'statement':
+            return 'statement';
+        case 'two-cols':
+        case 'two_column':
+        case 'two-column':
+            return 'two_column';
+        case 'image':
+            return 'image';
+        case 'quote':
+            return 'quote';
+        case 'fact':
+            return 'fact';
+        case 'code':
+            return 'code';
+        case 'metrics_grid':
+        case 'metrics-grid':
+            return 'metrics_grid';
+        case 'end':
+            return 'end';
+        default:
+            return 'blank';
+    }
+}
+function parseSlideElement(el, slideIdx, groupId) {
+    const slideId = el.attrs.id || `slide_${slideIdx + 1}`;
+    const layout = mapDeckLayout(el.attrs.layout);
+    const blocks = [];
+    let notes = '';
+    let blkCounter = 0;
+    const nextId = (prefix)=>`${slideId}_${prefix}_${++blkCounter}`;
+    const collectChildren = (children, slot = 'main')=>{
+        for (const child of children){
+            if ('string' == typeof child) continue;
+            const tag = child.tag;
+            if ('notes' === tag) {
+                notes = extractPlainText(child.children).trim();
+                continue;
+            }
+            if ('kicker' === tag || 'label' === tag) {
+                blocks.push({
+                    blockId: nextId('lbl'),
+                    type: 'label',
+                    content: extractPlainText(child.children).trim(),
+                    slot
+                });
+                continue;
+            }
+            if ('h1' === tag || 'h2' === tag || 'h3' === tag) {
+                blocks.push({
+                    blockId: nextId('ttl'),
+                    type: 'h3' === tag ? 'subtitle' : 'title',
+                    content: extractPlainText(child.children).trim(),
+                    ...child.attrs.morph ? {
+                        morphKey: child.attrs.morph
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if ('subtitle' === tag) {
+                blocks.push({
+                    blockId: nextId('sub'),
+                    type: 'subtitle',
+                    content: extractPlainText(child.children).trim(),
+                    slot
+                });
+                continue;
+            }
+            if ('p' === tag) {
+                const text = extractPlainText(child.children).trim();
+                const refNode = child.children.find((c)=>'string' != typeof c && 'ref' === c.tag);
+                const parsedRef = refNode ? parseRefAttrs(refNode) : null;
+                if (text) blocks.push({
+                    blockId: nextId('txt'),
+                    type: 'text',
+                    content: text,
+                    ...'true' === child.attrs.step ? {
+                        step: 1
+                    } : {},
+                    ...parsedRef ? {
+                        embedTarget: {
+                            kind: parsedRef.targetKind,
+                            artifactId: parsedRef.artifactId,
+                            ...parsedRef.subId ? {
+                                subId: parsedRef.subId
+                            } : {}
+                        }
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if ('ul' === tag || 'ol' === tag) {
+                const items = child.children.filter((c)=>'string' != typeof c && 'li' === c.tag).map((li)=>extractPlainText(li.children).trim()).filter(Boolean);
+                blocks.push({
+                    blockId: nextId('bul'),
+                    type: 'bullets',
+                    content: items.join('\n'),
+                    items,
+                    ...'true' === child.attrs.steps ? {
+                        steps: true
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if ('big' === tag || 'fact' === tag) {
+                const val = child.attrs.value ?? extractPlainText(child.children).trim();
+                const label = child.attrs.unit ?? child.attrs.label ?? '';
+                blocks.push({
+                    blockId: nextId('met'),
+                    type: 'metric',
+                    content: label ? `${val}\n${label}` : val,
+                    slot
+                });
+                continue;
+            }
+            if ('magic' === tag) {
+                const steps = child.children.filter((c)=>'string' != typeof c && 'step' === c.tag).map((st)=>decodeXmlEntities(st.rawInner).replace(/^\n+|\n+$/g, ''));
+                if (steps.length >= 2) blocks.push({
+                    blockId: nextId('mag'),
+                    type: 'magic_move',
+                    content: steps[0] ?? '',
+                    codeLang: child.attrs.lang ?? 'ts',
+                    magicSteps: steps,
+                    slot
+                });
+                else if (1 === steps.length) blocks.push({
+                    blockId: nextId('cod'),
+                    type: 'code',
+                    content: steps[0] ?? '',
+                    codeLang: child.attrs.lang ?? 'ts',
+                    slot
+                });
+                continue;
+            }
+            if ('code' === tag || 'codeblock' === tag || 'pre' === tag) {
+                blocks.push({
+                    blockId: nextId('cod'),
+                    type: 'code',
+                    content: decodeXmlEntities(child.rawInner).replace(/^\n+|\n+$/g, ''),
+                    codeLang: child.attrs.lang ?? 'ts',
+                    slot
+                });
+                continue;
+            }
+            if ('quote' === tag) {
+                const nextSiblingCite = children.find((c)=>'string' != typeof c && 'cite' === c.tag);
+                const quoteText = extractPlainText(child.children).trim();
+                const citeText = nextSiblingCite ? extractPlainText(nextSiblingCite.children).trim() : '';
+                blocks.push({
+                    blockId: nextId('quo'),
+                    type: 'quote',
+                    content: citeText ? `${quoteText}\n— ${citeText}` : quoteText,
+                    slot
+                });
+                continue;
+            }
+            if ('cite' !== tag) {
+                if ('embed' === tag || 'ref' === tag) {
+                    const ref = parseRefAttrs(child);
+                    if (ref) blocks.push({
+                        blockId: nextId('emb'),
+                        type: 'artifact_embed',
+                        content: ref.label || `${ref.targetKind}:${ref.artifactId}`,
+                        embedTarget: {
+                            kind: ref.targetKind,
+                            artifactId: ref.artifactId,
+                            ...ref.frame ? {
+                                frame: ref.frame
+                            } : {},
+                            ...ref.subId ? {
+                                subId: ref.subId
+                            } : {}
+                        },
+                        slot
+                    });
+                    continue;
+                }
+            }
+        }
+    };
+    const cols = el.children.filter((c)=>'string' != typeof c && 'col' === c.tag);
+    if (cols.length >= 2) {
+        const nonCol = el.children.filter((c)=>'string' == typeof c || 'col' !== c.tag);
+        collectChildren(nonCol, 'header');
+        collectChildren(cols[0].children, 'left');
+        collectChildren(cols[1].children, 'right');
+        for(let i = 2; i < cols.length; i++)collectChildren(cols[i].children, 'main');
+    } else collectChildren(el.children, 'main');
+    return {
+        slideId,
+        layout,
+        ...groupId ? {
+            groupId
+        } : {},
+        free: false,
+        hidden: false,
+        notes,
+        blocks
+    };
+}
+function parseDeckXml(xml) {
+    const top = parseXmlFragment(xml);
+    const deckEl = top.find((n)=>'string' != typeof n && 'deck' === n.tag);
+    const rootChildren = deckEl ? deckEl.children : top;
+    const themeEl = rootChildren.find((n)=>'string' != typeof n && 'theme' === n.tag);
+    const themePreset = themeEl?.attrs.name === 'mono' ? 'mono' : 'paper';
+    const appearance = themeEl?.attrs.appearance;
+    const theme = 'dark' === appearance || 'light' === appearance ? appearance : 'auto';
+    const accentColor = themeEl?.attrs.accent || '#3186ff';
+    const groups = [];
+    const slides = [];
+    for (const child of rootChildren)if ('string' != typeof child) {
+        if ('slide' === child.tag) slides.push(parseSlideElement(child, slides.length));
+        else if ('group' === child.tag) {
+            const gid = child.attrs.id || `grp_${groups.length + 1}`;
+            groups.push({
+                id: gid,
+                title: child.attrs.title || gid
+            });
+            for (const gs of child.children)if ('string' != typeof gs && 'slide' === gs.tag) slides.push(parseSlideElement(gs, slides.length, gid));
+        }
+    }
+    return {
+        title: deckEl?.attrs.title,
+        aspectRatio: '16:9',
+        themePreset,
+        theme,
+        accentColor,
+        groups,
+        slides
+    };
+}
+function serializeSlideBlocksToXml(slide) {
+    const indent = '    ';
+    const lines = [];
+    const emitBlock = (b, pad)=>{
+        switch(b.type){
+            case 'label':
+                lines.push(`${pad}<kicker>${escapeXmlText(b.content)}</kicker>`);
+                break;
+            case 'title':
+                lines.push(`${pad}<h1>${escapeXmlText(b.content)}</h1>`);
+                break;
+            case 'subtitle':
+                lines.push(`${pad}<subtitle>${escapeXmlText(b.content)}</subtitle>`);
+                break;
+            case 'text':
+                lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                break;
+            case 'bullets':
+                {
+                    const items = b.items ?? b.content.split('\n').filter(Boolean);
+                    lines.push(`${pad}<ul${b.steps ? ' steps="true"' : ''}>`);
+                    for (const it of items)lines.push(`${pad}  <li>${escapeXmlText(it)}</li>`);
+                    lines.push(`${pad}</ul>`);
+                    break;
+                }
+            case 'metric':
+                {
+                    const [val = '', ...rest] = b.content.split('\n');
+                    const lbl = rest.join(' ');
+                    lines.push(`${pad}<fact value="${escapeXmlAttr(val)}" label="${escapeXmlAttr(lbl)}" />`);
+                    break;
+                }
+            case 'magic_move':
+                {
+                    const steps = b.magicSteps ?? [
+                        b.content
+                    ];
+                    lines.push(`${pad}<magic lang="${escapeXmlAttr(b.codeLang ?? 'ts')}">`);
+                    for (const st of steps)lines.push(`${pad}  <step><![CDATA[${st}]]></step>`);
+                    lines.push(`${pad}</magic>`);
+                    break;
+                }
+            case 'code':
+                lines.push(`${pad}<codeblock lang="${escapeXmlAttr(b.codeLang ?? 'ts')}"><![CDATA[${b.content}]]></codeblock>`);
+                break;
+            case 'quote':
+                {
+                    const parts = b.content.split(/\n—\s*/);
+                    lines.push(`${pad}<quote>${escapeXmlText(parts[0] ?? b.content)}</quote>`);
+                    if (parts[1]) lines.push(`${pad}<cite>${escapeXmlText(parts[1])}</cite>`);
+                    break;
+                }
+            case 'artifact_embed':
+                if (b.embedTarget) {
+                    const kind = b.embedTarget.kind || 'whiteboard';
+                    const frameAttr = b.embedTarget.frame ? ` frame="${escapeXmlAttr(b.embedTarget.frame)}"` : '';
+                    lines.push(`${pad}<embed ${kind}="${escapeXmlAttr(b.embedTarget.artifactId)}"${frameAttr} />`);
+                }
+                break;
+            default:
+                if (b.content) lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                break;
+        }
+    };
+    if ('two_column' === slide.layout) {
+        const headers = slide.blocks.filter((b)=>'header' === b.slot);
+        const lefts = slide.blocks.filter((b)=>'left' === b.slot || 'main' === b.slot);
+        const rights = slide.blocks.filter((b)=>'right' === b.slot);
+        for (const b of headers)emitBlock(b, indent);
+        lines.push(`${indent}<col>`);
+        for (const b of lefts)emitBlock(b, `${indent}  `);
+        lines.push(`${indent}</col>`);
+        lines.push(`${indent}<col>`);
+        for (const b of rights)emitBlock(b, `${indent}  `);
+        lines.push(`${indent}</col>`);
+    } else for (const b of slide.blocks)emitBlock(b, indent);
+    if (slide.notes) lines.push(`${indent}<notes>${escapeXmlText(slide.notes)}</notes>`);
+    const xmlLayout = 'two_column' === slide.layout ? 'two-cols' : slide.layout;
+    return `  <slide id="${escapeXmlAttr(slide.slideId)}" layout="${escapeXmlAttr(xmlLayout)}">\n${lines.join('\n')}\n  </slide>`;
+}
+function serializeSlidesToXml(payload, title) {
+    const lines = [
+        `<deck title="${escapeXmlAttr(title || 'Slides')}" lang="zh">`,
+        `  <theme name="${payload.themePreset}" appearance="${payload.theme}" accent="${escapeXmlAttr(payload.accentColor)}" transition="${payload.defaultTransition}" />`
+    ];
+    const groupMap = new Map(payload.groups.map((g)=>[
+            g.id,
+            g
+        ]));
+    const emittedGroups = new Set();
+    for (const slide of payload.slides)if (slide.groupId && groupMap.has(slide.groupId)) {
+        if (emittedGroups.has(slide.groupId)) continue;
+        emittedGroups.add(slide.groupId);
+        const grp = groupMap.get(slide.groupId);
+        lines.push(`  <group id="${escapeXmlAttr(grp.id)}" title="${escapeXmlAttr(grp.title)}">`);
+        for (const gs of payload.slides.filter((s)=>s.groupId === grp.id))lines.push(serializeSlideBlocksToXml(gs));
+        lines.push("  </group>");
+    } else lines.push(serializeSlideBlocksToXml(slide));
+    lines.push('</deck>');
+    return lines.join('\n');
+}
 const StableIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
 z["enum"]([
     'slides',
@@ -936,7 +1277,9 @@ const SlideBlockSchema = z.object({
     codeDiff: z.boolean().optional(),
     magicSteps: z.array(z.string()).min(2).optional(),
     embedTarget: z.object({
+        kind: z.string().optional(),
         artifactId: z.string(),
+        frame: z.string().optional(),
         subId: z.string().optional()
     }).optional(),
     step: z.union([
@@ -992,6 +1335,7 @@ const SlideGroupSchema = z.object({
 });
 const SlidesPayloadSchema = z.object({
     kind: z.literal('slides'),
+    xml: z.string().optional(),
     aspectRatio: z["enum"]([
         '16:9',
         '4:3'
@@ -1008,12 +1352,13 @@ const SlidesPayloadSchema = z.object({
     accentColor: z.string().default('#3186ff'),
     defaultTransition: SlideTransitionSchema.default('view'),
     groups: z.array(SlideGroupSchema).default([]),
-    slides: z.array(SlideSchema).min(1)
+    slides: z.array(SlideSchema).default([])
 });
 const ArtboardVariantSchema = z.object({
     id: StableIdSchema,
     title: z.string(),
     summary: z.string().optional(),
+    page: z.string().optional(),
     recommended: z.boolean().default(false),
     deviceFrame: z["enum"]([
         'desktop',
@@ -1066,14 +1411,36 @@ const InspectorTweakSchema = z.object({
     fromValue: z.string(),
     toValue: z.string()
 });
+const ArtboardPageSchema = z.object({
+    id: StableIdSchema,
+    name: z.string()
+});
+const ArtboardNoteSchema = z.object({
+    id: StableIdSchema,
+    kind: z["enum"]([
+        'title',
+        'sticky',
+        'condition'
+    ]).default('sticky'),
+    page: z.string().optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    text: z.string(),
+    description: z.string().optional(),
+    color: z.string().optional(),
+    beside: z.string().optional()
+});
 const ArtboardPayloadSchema = z.object({
     kind: z.literal('artboard'),
-    prompt: z.string(),
+    prompt: z.string().default(''),
     roundStatus: z["enum"]([
         'draft',
         'submitted'
     ]).default('draft'),
     sharedTokensCss: z.string().optional(),
+    activePage: z.string().optional(),
+    pages: z.array(ArtboardPageSchema).optional(),
+    notes: z.array(ArtboardNoteSchema).optional(),
     selectedVariantId: z.string().optional(),
     variants: z.array(ArtboardVariantSchema).min(1).max(12),
     groups: z.array(ArtboardGroupSchema).default([]),
@@ -1282,6 +1649,9 @@ const VerifyClaimSchema = z.object({
         'unverified'
     ]),
     rawOutput: z.string().optional(),
+    outputSrc: z.string().optional(),
+    detailXml: z.string().optional(),
+    askText: z.string().optional(),
     userVerdict: z["enum"]([
         'pending',
         'pass',
@@ -1299,10 +1669,13 @@ const VerifyGapSchema = z.object({
 });
 const VerifyPayloadSchema = z.object({
     kind: z.literal('verify'),
+    xml: z.string().optional(),
+    summaryXml: z.string().optional(),
+    refs: z.array(DocRefSchema).optional(),
     approvedVariantHtml: z.string().optional(),
     builtUrlOrHtml: z.string().optional(),
     linkedArtifactIds: z.array(z.string()).default([]),
-    claims: z.array(VerifyClaimSchema),
+    claims: z.array(VerifyClaimSchema).default([]),
     gaps: z.array(VerifyGapSchema).default([]),
     overallVerdict: z["enum"]([
         'pending',
@@ -1399,6 +1772,152 @@ const CommentReplyInputSchema = z.object({
     reply: z.string(),
     resolve: z.boolean().default(true)
 });
+function parseVerifyXml(xml, readEvidence) {
+    const top = parseXmlFragment(xml);
+    const root = top.find((n)=>'string' != typeof n && 'verify' === n.tag);
+    const children = root ? root.children : top;
+    const summaryParts = [];
+    const refs = [];
+    const linkedArtifactIds = new Set();
+    const claims = [];
+    const gaps = [];
+    for (const node of children)if ('string' != typeof node) {
+        if ('p' === node.tag) {
+            summaryParts.push(node.rawOuter);
+            continue;
+        }
+        if ('ref' === node.tag) {
+            const ref = parseRefAttrs(node);
+            if (ref) {
+                refs.push(ref);
+                linkedArtifactIds.add(ref.artifactId);
+            }
+            continue;
+        }
+        if ('claim' === node.tag) {
+            const id = node.attrs.id || `claim_${claims.length + 1}`;
+            const judge = 'human' === node.attrs.judge ? 'human' : 'agent';
+            const titleEl = node.children.find((c)=>'string' != typeof c && 'title' === c.tag);
+            const resultEl = node.children.find((c)=>'string' != typeof c && 'result' === c.tag);
+            const outputEl = node.children.find((c)=>'string' != typeof c && 'output' === c.tag);
+            const askEl = node.children.find((c)=>'string' != typeof c && 'ask' === c.tag);
+            const detailParts = node.children.filter((c)=>'string' != typeof c && ('p' === c.tag || 'table' === c.tag)).map((c)=>c.rawOuter);
+            for (const pNode of node.children)if ('string' != typeof pNode) {
+                for (const sub of pNode.children)if ('string' != typeof sub && 'ref' === sub.tag) {
+                    const parsedRef = parseRefAttrs(sub);
+                    if (parsedRef) {
+                        refs.push(parsedRef);
+                        linkedArtifactIds.add(parsedRef.artifactId);
+                    }
+                }
+            }
+            const outputSrc = outputEl?.attrs.src;
+            const inlineOutput = outputEl ? extractPlainText(outputEl.children).trim() : '';
+            const rawOutput = (outputSrc ? readEvidence?.(outputSrc) : void 0) ?? (inlineOutput || void 0);
+            const resultText = resultEl ? extractPlainText(resultEl.children).trim() : void 0;
+            const copiedScalars = resultText ? [
+                resultText
+            ] : [];
+            claims.push({
+                id,
+                judge,
+                claim: titleEl ? extractPlainText(titleEl.children).trim() : id,
+                ...resultText ? {
+                    resultSummary: resultText
+                } : {},
+                copiedScalars,
+                ...node.attrs.from ? {
+                    from: node.attrs.from
+                } : {},
+                ...node.attrs.capturedAt ? {
+                    capturedAt: node.attrs.capturedAt
+                } : {},
+                status: 'human' === judge ? 'unverified' : rawOutput ? 'verified' : 'unverified',
+                ...rawOutput ? {
+                    rawOutput
+                } : {},
+                ...outputSrc ? {
+                    outputSrc
+                } : {},
+                ...detailParts.length > 0 ? {
+                    detailXml: detailParts.join('\n')
+                } : {},
+                ...askEl ? {
+                    askText: extractPlainText(askEl.children).trim()
+                } : {},
+                userVerdict: 'pending',
+                humanLockedRejected: false
+            });
+            continue;
+        }
+        if ('gap' === node.tag) {
+            const id = node.attrs.id || `gap_${gaps.length + 1}`;
+            const titleEl = node.children.find((c)=>'string' != typeof c && 'title' === c.tag);
+            const whyEl = node.children.find((c)=>'string' != typeof c && 'why' === c.tag);
+            const needsEl = node.children.find((c)=>'string' != typeof c && 'needs' === c.tag);
+            gaps.push({
+                id,
+                title: titleEl ? extractPlainText(titleEl.children).trim() : id,
+                why: whyEl ? extractPlainText(whyEl.children).trim() : '',
+                needs: needsEl ? extractPlainText(needsEl.children).trim() : '',
+                waived: false
+            });
+        }
+    }
+    return {
+        title: root?.attrs.title,
+        ...summaryParts.length > 0 ? {
+            summaryXml: summaryParts.join('\n')
+        } : {},
+        linkedArtifactIds: [
+            ...linkedArtifactIds
+        ],
+        refs,
+        claims,
+        gaps
+    };
+}
+function serializeVerifyToXml(payload, title) {
+    const lines = [
+        `<verify title="${escapeXmlAttr(title || 'Verify Report')}">`
+    ];
+    if (payload.summaryXml) lines.push(`  ${payload.summaryXml}`);
+    for (const c of payload.claims){
+        const attrs = [
+            `id="${escapeXmlAttr(c.id)}"`,
+            `judge="${c.judge}"`,
+            ...c.from ? [
+                `from="${escapeXmlAttr(c.from)}"`
+            ] : [],
+            ...c.capturedAt ? [
+                `capturedAt="${escapeXmlAttr(c.capturedAt)}"`
+            ] : []
+        ].join(' ');
+        lines.push(`  <claim ${attrs}>`);
+        lines.push(`    <title>${escapeXmlText(c.claim)}</title>`);
+        if (c.resultSummary) lines.push(`    <result><code>${escapeXmlText(c.resultSummary)}</code></result>`);
+        if (c.detailXml) lines.push(`    ${c.detailXml}`);
+        if (c.askText) lines.push(`    <ask>${escapeXmlText(c.askText)}</ask>`);
+        if (c.outputSrc || c.rawOutput) {
+            const src = c.outputSrc ?? `evidence/${c.id}.txt`;
+            lines.push(`    <output src="${escapeXmlAttr(src)}" />`);
+        }
+        lines.push('  </claim>');
+    }
+    for (const g of payload.gaps){
+        lines.push(`  <gap id="${escapeXmlAttr(g.id)}">`);
+        lines.push(`    <title>${escapeXmlText(g.title)}</title>`);
+        lines.push(`    <why>${escapeXmlText(g.why)}</why>`);
+        lines.push(`    <needs>${escapeXmlText(g.needs)}</needs>`);
+        lines.push('  </gap>');
+    }
+    for (const r of payload.refs ?? []){
+        const gAttr = r.group ? ` group="${escapeXmlAttr(r.group)}"` : '';
+        lines.push(`  <ref ${r.targetKind}="${escapeXmlAttr(r.artifactId)}"${gAttr} />`);
+    }
+    lines.push('</verify>');
+    return lines.join('\n');
+}
 const ARTIFACT_KINDS = [
     'document',
     'whiteboard',
@@ -1460,6 +1979,12 @@ function assembleArtifact(meta, comments, payload) {
         payload
     });
 }
+function resolveRelativeUnder(baseDir, rel) {
+    const normalized = node_path.normalize(rel).replace(/^[/\\]+/, '');
+    const resolved = node_path.resolve(baseDir, normalized);
+    if (!resolved.startsWith(node_path.resolve(baseDir) + node_path.sep)) return;
+    return resolved;
+}
 function readPayloadFromFiles(dir, meta, readText) {
     const pm = meta.payloadMeta ?? {};
     const requireText = (filePath)=>{
@@ -1515,6 +2040,22 @@ function readPayloadFromFiles(dir, meta, readText) {
             }
         case 'slides':
             {
+                const xmlRaw = readText(node_path.join(dir, 'deck.xml'));
+                if (void 0 !== xmlRaw) {
+                    const parsed = parseDeckXml(xmlRaw);
+                    const slides = Array.isArray(pm.slidesSnapshot) ? pm.slidesSnapshot : parsed.slides;
+                    return {
+                        kind: 'slides',
+                        xml: xmlRaw,
+                        aspectRatio: pm.aspectRatio ?? parsed.aspectRatio,
+                        themePreset: parsed.themePreset,
+                        theme: parsed.theme,
+                        accentColor: parsed.accentColor,
+                        defaultTransition: pm.defaultTransition ?? 'view',
+                        groups: parsed.groups,
+                        slides
+                    };
+                }
                 const deck = JSON.parse(requireText(node_path.join(dir, 'deck.json')));
                 return {
                     kind: 'slides',
@@ -1524,6 +2065,7 @@ function readPayloadFromFiles(dir, meta, readText) {
         case 'artboard':
             {
                 const canvas = JSON.parse(requireText(node_path.join(dir, 'canvas.json')));
+                const tokensCss = readText(node_path.join(dir, 'pages', 'tokens.css'));
                 const variants = (canvas.variants ?? []).map((v)=>{
                     const vid = assertSafeSegment(String(v.id ?? ''), 'variantId');
                     const html = requireText(node_path.join(dir, 'variants', `${vid}.html`));
@@ -1535,11 +2077,44 @@ function readPayloadFromFiles(dir, meta, readText) {
                 return {
                     ...canvas,
                     kind: 'artboard',
+                    ...void 0 !== tokensCss && !canvas.sharedTokensCss ? {
+                        sharedTokensCss: tokensCss
+                    } : {},
                     variants
                 };
             }
         case 'verify':
             {
+                const xmlRaw = readText(node_path.join(dir, 'verify.xml'));
+                if (void 0 !== xmlRaw) {
+                    const parsed = parseVerifyXml(xmlRaw, (rel)=>{
+                        const target = resolveRelativeUnder(dir, rel);
+                        return target ? readText(target) : void 0;
+                    });
+                    const claimOverrides = new Map((pm.claimMeta ?? []).map((c)=>[
+                            c.id,
+                            c
+                        ]));
+                    const claims = parsed.claims.map((c)=>{
+                        const ov = claimOverrides.get(c.id);
+                        return ov ? {
+                            ...c,
+                            ...ov
+                        } : c;
+                    });
+                    return {
+                        kind: 'verify',
+                        xml: xmlRaw,
+                        summaryXml: parsed.summaryXml,
+                        refs: parsed.refs,
+                        linkedArtifactIds: pm.linkedArtifactIds ?? parsed.linkedArtifactIds,
+                        approvedVariantHtml: pm.approvedVariantHtml,
+                        builtUrlOrHtml: pm.builtUrlOrHtml,
+                        claims,
+                        gaps: pm.gaps ?? parsed.gaps,
+                        overallVerdict: pm.overallVerdict ?? 'pending'
+                    };
+                }
                 const verify = JSON.parse(requireText(node_path.join(dir, 'verify.json')));
                 return {
                     kind: 'verify',
@@ -1595,9 +2170,22 @@ async function readArtifactAsync(rootDir, artifactId) {
         await loadOpt(node_path.join(dir, 'comments.json'));
         if ('document' === meta.kind) await loadOpt(node_path.join(dir, 'doc.xml'));
         else if ('html' === meta.kind) await loadOpt(node_path.join(dir, 'index.html'));
-        else if ('slides' === meta.kind) await loadOpt(node_path.join(dir, 'deck.json'));
-        else if ('verify' === meta.kind) await loadOpt(node_path.join(dir, 'verify.json'));
-        else if ('whiteboard' === meta.kind) {
+        else if ('slides' === meta.kind) {
+            await loadOpt(node_path.join(dir, 'deck.xml'));
+            await loadOpt(node_path.join(dir, 'deck.json'));
+        } else if ('verify' === meta.kind) {
+            await loadOpt(node_path.join(dir, 'verify.xml'));
+            await loadOpt(node_path.join(dir, 'verify.json'));
+            const evDir = node_path.join(dir, 'evidence');
+            try {
+                const evFiles = await promises.readdir(evDir, {
+                    withFileTypes: true
+                });
+                await Promise.all(evFiles.filter((f)=>f.isFile()).map((f)=>loadOpt(node_path.join(evDir, f.name))));
+            } catch (err) {
+                if (err?.code !== 'ENOENT') throw err;
+            }
+        } else if ('whiteboard' === meta.kind) {
             await loadOpt(node_path.join(dir, 'pages.json'));
             await loadOpt(node_path.join(dir, 'scene.excalidraw'));
             const pagesMetaRaw = fileMap.get(node_path.join(dir, 'pages.json'));
@@ -1607,6 +2195,7 @@ async function readArtifactAsync(rootDir, artifactId) {
             }
         } else if ('artboard' === meta.kind) {
             await loadOpt(node_path.join(dir, 'canvas.json'));
+            await loadOpt(node_path.join(dir, 'pages', 'tokens.css'));
             const canvasRaw = fileMap.get(node_path.join(dir, 'canvas.json'));
             if (canvasRaw) {
                 const cv = JSON.parse(canvasRaw);
@@ -1686,8 +2275,13 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
             }
         case 'slides':
             {
-                const { kind: _k, ...deckData } = normalized.payload;
-                await writeFileAtomic(node_path.join(dir, 'deck.json'), `${JSON.stringify(deckData, null, 2)}\n`);
+                const deckXml = normalized.payload.xml ?? serializeSlidesToXml(normalized.payload, normalized.title);
+                await writeFileAtomic(node_path.join(dir, 'deck.xml'), deckXml);
+                payloadMeta = {
+                    aspectRatio: normalized.payload.aspectRatio,
+                    defaultTransition: normalized.payload.defaultTransition,
+                    slidesSnapshot: normalized.payload.slides
+                };
                 break;
             }
         case 'artboard':
@@ -1705,6 +2299,7 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
                     compactVariants.push(rest);
                 }
                 await pruneStaleFiles(variantsDir, keepVariants, '.html');
+                if (normalized.payload.sharedTokensCss) await writeFileAtomic(node_path.join(dir, 'pages', 'tokens.css'), normalized.payload.sharedTokensCss);
                 await writeFileAtomic(node_path.join(dir, 'canvas.json'), `${JSON.stringify({
                     ...canvasMeta,
                     variants: compactVariants
@@ -1713,8 +2308,32 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
             }
         case 'verify':
             {
-                const { kind: _k, ...verifyData } = normalized.payload;
-                await writeFileAtomic(node_path.join(dir, 'verify.json'), `${JSON.stringify(verifyData, null, 2)}\n`);
+                const vp = normalized.payload;
+                const evDir = node_path.join(dir, 'evidence');
+                const keepEv = new Set();
+                for (const c of vp.claims)if (c.rawOutput) {
+                    const fileName = c.outputSrc ? node_path.basename(c.outputSrc) : `${assertSafeSegment(c.id, 'claimId')}.txt`;
+                    keepEv.add(fileName);
+                    await writeFileAtomic(node_path.join(evDir, fileName), c.rawOutput);
+                }
+                await pruneStaleFiles(evDir, keepEv, '.txt');
+                const verifyXml = vp.xml ?? serializeVerifyToXml(vp, normalized.title);
+                await writeFileAtomic(node_path.join(dir, 'verify.xml'), verifyXml);
+                payloadMeta = {
+                    linkedArtifactIds: vp.linkedArtifactIds,
+                    approvedVariantHtml: vp.approvedVariantHtml,
+                    builtUrlOrHtml: vp.builtUrlOrHtml,
+                    overallVerdict: vp.overallVerdict,
+                    gaps: vp.gaps,
+                    claimMeta: vp.claims.map((c)=>({
+                            id: c.id,
+                            copiedScalars: c.copiedScalars,
+                            command: c.command,
+                            status: c.status,
+                            userVerdict: c.userVerdict,
+                            humanLockedRejected: c.humanLockedRejected
+                        }))
+                };
                 break;
             }
     }
@@ -2162,13 +2781,61 @@ class ArtifactStore {
     }
     finalizeAgentArtifact(artifact) {
         let next = artifact;
-        if ('verify' === next.payload.kind) {
-            const { normalizedClaims } = validateVerifyClaims(next.payload.claims);
+        if ('slides' === next.payload.kind) {
+            let sp = next.payload;
+            if (sp.xml && 0 === sp.slides.length) {
+                const parsed = parseDeckXml(sp.xml);
+                sp = {
+                    ...sp,
+                    themePreset: parsed.themePreset,
+                    theme: parsed.theme,
+                    accentColor: parsed.accentColor,
+                    groups: parsed.groups.length > 0 ? parsed.groups : sp.groups,
+                    slides: parsed.slides
+                };
+            }
+            if (0 === sp.slides.length) throw new Error('Slides payload requires at least 1 slide (or valid deck.xml).');
+            if (!sp.xml) sp = {
+                ...sp,
+                xml: serializeSlidesToXml(sp, next.title)
+            };
             next = {
+                ...next,
+                payload: sp
+            };
+        }
+        if ('artboard' === next.payload.kind) {
+            if ((next.payload.pages?.length ?? 0) > 0 && !next.payload.activePage) next = {
                 ...next,
                 payload: {
                     ...next.payload,
-                    claims: normalizedClaims
+                    activePage: next.payload.pages[0].id
+                }
+            };
+        }
+        if ('verify' === next.payload.kind) {
+            let vp = next.payload;
+            if (vp.xml && 0 === vp.claims.length) {
+                const parsed = parseVerifyXml(vp.xml);
+                vp = {
+                    ...vp,
+                    summaryXml: vp.summaryXml ?? parsed.summaryXml,
+                    refs: (vp.refs?.length ?? 0) > 0 ? vp.refs : parsed.refs,
+                    linkedArtifactIds: vp.linkedArtifactIds.length > 0 ? vp.linkedArtifactIds : parsed.linkedArtifactIds,
+                    claims: parsed.claims,
+                    gaps: vp.gaps.length > 0 ? vp.gaps : parsed.gaps
+                };
+            }
+            const { normalizedClaims } = validateVerifyClaims(vp.claims);
+            const updatedVp = {
+                ...vp,
+                claims: normalizedClaims
+            };
+            next = {
+                ...next,
+                payload: {
+                    ...updatedVp,
+                    xml: updatedVp.xml ?? serializeVerifyToXml(updatedVp, next.title)
                 }
             };
         }
@@ -2231,7 +2898,7 @@ class ArtifactStore {
     async create(input) {
         const id = input.id ?? `art_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
         const now = new Date().toISOString();
-        const initial = {
+        const initial = ArtifactSchema.parse({
             id,
             sessionId: input.sessionId,
             title: input.title,
@@ -2248,7 +2915,7 @@ class ArtifactStore {
             },
             payload: input.payload,
             comments: []
-        };
+        });
         const finalized = this.finalizeAgentArtifact(initial);
         const saved = await this.writeAtomic(finalized);
         return {
@@ -2379,14 +3046,18 @@ class ArtifactStore {
                 break;
         }
         const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        const updatedSlidesPayload = {
+            ...nextPayload,
+            slides
+        };
         const next = this.finalizeAgentArtifact({
             ...current,
             rev: current.rev + 1,
             lastEditedBy: 'agent',
             updatedAt: new Date().toISOString(),
             payload: {
-                ...nextPayload,
-                slides
+                ...updatedSlidesPayload,
+                xml: serializeSlidesToXml(updatedSlidesPayload, current.title)
             },
             comments: updatedComments
         });
@@ -2587,22 +3258,26 @@ class ArtifactStore {
             });
         }
         const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        const mergedVerify = {
+            ...current.payload,
+            ...void 0 !== input.builtUrlOrHtml ? {
+                builtUrlOrHtml: input.builtUrlOrHtml
+            } : {},
+            claims: [
+                ...existingClaims.values()
+            ],
+            gaps: [
+                ...existingGaps.values()
+            ]
+        };
         const next = this.finalizeAgentArtifact({
             ...current,
             rev: current.rev + 1,
             lastEditedBy: 'agent',
             updatedAt: new Date().toISOString(),
             payload: {
-                ...current.payload,
-                ...void 0 !== input.builtUrlOrHtml ? {
-                    builtUrlOrHtml: input.builtUrlOrHtml
-                } : {},
-                claims: [
-                    ...existingClaims.values()
-                ],
-                gaps: [
-                    ...existingGaps.values()
-                ]
+                ...mergedVerify,
+                xml: serializeVerifyToXml(mergedVerify, current.title)
             },
             comments: updatedComments
         });
@@ -2698,9 +3373,26 @@ class ArtifactStore {
             const reordered = m.slideIds.map((id)=>map.get(id)).filter((s)=>Boolean(s));
             for (const s of map.values())if (!m.slideIds.includes(s.slideId)) reordered.push(s);
             recordChange('slide_order', current.id, 'order', prevOrder, reordered.map((s)=>s.slideId));
-            nextPayload = {
+            const reorderedPayload = {
                 ...current.payload,
                 slides: reordered
+            };
+            nextPayload = {
+                ...reorderedPayload,
+                xml: serializeSlidesToXml(reorderedPayload, current.title)
+            };
+        } else if ('slides_xml_replace' === m.kind && 'slides' === current.payload.kind) {
+            const parsed = parseDeckXml(m.xml);
+            if (0 === parsed.slides.length) throw new Error('deck.xml must contain at least one <slide>.');
+            recordChange('slide', current.id, 'xml', current.payload.slides.length, parsed.slides.length);
+            nextPayload = {
+                ...current.payload,
+                xml: m.xml,
+                themePreset: parsed.themePreset,
+                theme: parsed.theme,
+                accentColor: parsed.accentColor,
+                groups: parsed.groups,
+                slides: parsed.slides
             };
         } else if ('doc_block_edit' === m.kind && 'document' === current.payload.kind) {
             const nextBlocks = current.payload.blocks.map((b)=>{
@@ -2831,6 +3523,10 @@ class ArtifactStore {
                     selectedVariantId: m.variantId
                 } : g)
         };
+        else if ('artboard_select_page' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            activePage: m.pageId
+        };
         else if ('artboard_withdraw' === m.kind && 'artboard' === current.payload.kind) nextPayload = {
             ...current.payload,
             roundStatus: 'draft'
@@ -2881,7 +3577,18 @@ class ArtifactStore {
             ...current.payload,
             overallVerdict: m.verdict
         };
-        else throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
+        else if ('verify_xml_replace' === m.kind && 'verify' === current.payload.kind) {
+            const parsed = parseVerifyXml(m.xml);
+            nextPayload = {
+                ...current.payload,
+                xml: m.xml,
+                summaryXml: parsed.summaryXml,
+                refs: parsed.refs,
+                linkedArtifactIds: parsed.linkedArtifactIds,
+                claims: parsed.claims,
+                gaps: parsed.gaps
+            };
+        } else throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
         const staticIssues = runStaticDiagnostics({
             ...current,
             payload: nextPayload

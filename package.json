@@ -1,6 +1,6 @@
 {
   "name": "dsh-craft",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Pure TypeScript DeepSeek Harness native plugin for interactive Slides, Artboard, HTML Bench, Document, and Verify artifacts",
   "repository": {
     "type": "git",

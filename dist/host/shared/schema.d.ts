@@ -551,13 +551,19 @@ export declare const SlideBlockSchema: z.ZodObject<{
     codeDiff: z.ZodOptional<z.ZodBoolean>;
     magicSteps: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
     embedTarget: z.ZodOptional<z.ZodObject<{
+        kind: z.ZodOptional<z.ZodString>;
         artifactId: z.ZodString;
+        frame: z.ZodOptional<z.ZodString>;
         subId: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
         artifactId: string;
+        kind?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
     }, {
         artifactId: string;
+        kind?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
     }>>;
     step: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>;
@@ -634,6 +640,8 @@ export declare const SlideBlockSchema: z.ZodObject<{
     magicSteps?: string[] | undefined;
     embedTarget?: {
         artifactId: string;
+        kind?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
     } | undefined;
     step?: number | "with" | undefined;
@@ -670,6 +678,8 @@ export declare const SlideBlockSchema: z.ZodObject<{
     magicSteps?: string[] | undefined;
     embedTarget?: {
         artifactId: string;
+        kind?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
     } | undefined;
     step?: number | "with" | undefined;
@@ -720,13 +730,19 @@ export declare const SlideSchema: z.ZodObject<{
         codeDiff: z.ZodOptional<z.ZodBoolean>;
         magicSteps: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         embedTarget: z.ZodOptional<z.ZodObject<{
+            kind: z.ZodOptional<z.ZodString>;
             artifactId: z.ZodString;
+            frame: z.ZodOptional<z.ZodString>;
             subId: z.ZodOptional<z.ZodString>;
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         }, {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         }>>;
         step: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>;
@@ -803,6 +819,8 @@ export declare const SlideSchema: z.ZodObject<{
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -839,6 +857,8 @@ export declare const SlideSchema: z.ZodObject<{
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -884,6 +904,8 @@ export declare const SlideSchema: z.ZodObject<{
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -928,6 +950,8 @@ export declare const SlideSchema: z.ZodObject<{
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -977,6 +1001,7 @@ export declare const SlideGroupSchema: z.ZodObject<{
 export type SlideGroup = z.infer<typeof SlideGroupSchema>;
 export declare const SlidesPayloadSchema: z.ZodObject<{
     kind: z.ZodLiteral<"slides">;
+    xml: z.ZodOptional<z.ZodString>;
     aspectRatio: z.ZodDefault<z.ZodEnum<["16:9", "4:3"]>>;
     themePreset: z.ZodDefault<z.ZodEnum<["paper", "mono"]>>;
     theme: z.ZodDefault<z.ZodEnum<["auto", "light", "dark"]>>;
@@ -992,7 +1017,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         id: string;
         title: string;
     }>, "many">>;
-    slides: z.ZodArray<z.ZodObject<{
+    slides: z.ZodDefault<z.ZodArray<z.ZodObject<{
         slideId: z.ZodString;
         layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
         title: z.ZodOptional<z.ZodString>;
@@ -1012,13 +1037,19 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             codeDiff: z.ZodOptional<z.ZodBoolean>;
             magicSteps: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
             embedTarget: z.ZodOptional<z.ZodObject<{
+                kind: z.ZodOptional<z.ZodString>;
                 artifactId: z.ZodString;
+                frame: z.ZodOptional<z.ZodString>;
                 subId: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }>>;
             step: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>;
@@ -1095,6 +1126,8 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -1131,6 +1164,8 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -1176,6 +1211,8 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -1220,6 +1257,8 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -1254,7 +1293,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
         notes?: string | undefined;
-    }>, "many">;
+    }>, "many">>;
 }, "strip", z.ZodTypeAny, {
     slides: {
         slideId: string;
@@ -1274,6 +1313,8 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -1315,8 +1356,10 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         id: string;
         title: string;
     }[];
+    xml?: string | undefined;
 }, {
-    slides: {
+    kind: "slides";
+    slides?: {
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
@@ -1330,6 +1373,8 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -1364,8 +1409,8 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
         notes?: string | undefined;
-    }[];
-    kind: "slides";
+    }[] | undefined;
+    xml?: string | undefined;
     aspectRatio?: "16:9" | "4:3" | undefined;
     themePreset?: "paper" | "mono" | undefined;
     theme?: "auto" | "light" | "dark" | undefined;
@@ -1381,6 +1426,7 @@ export declare const ArtboardVariantSchema: z.ZodObject<{
     id: z.ZodString;
     title: z.ZodString;
     summary: z.ZodOptional<z.ZodString>;
+    page: z.ZodOptional<z.ZodString>;
     recommended: z.ZodDefault<z.ZodBoolean>;
     deviceFrame: z.ZodDefault<z.ZodEnum<["desktop", "phone", "tablet", "component"]>>;
     w: z.ZodDefault<z.ZodNumber>;
@@ -1400,6 +1446,7 @@ export declare const ArtboardVariantSchema: z.ZodObject<{
     x?: number | undefined;
     y?: number | undefined;
     summary?: string | undefined;
+    page?: string | undefined;
     props?: Record<string, unknown> | undefined;
 }, {
     html: string;
@@ -1410,6 +1457,7 @@ export declare const ArtboardVariantSchema: z.ZodObject<{
     w?: number | undefined;
     h?: number | undefined;
     summary?: string | undefined;
+    page?: string | undefined;
     recommended?: boolean | undefined;
     deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
     props?: Record<string, unknown> | undefined;
@@ -1499,16 +1547,100 @@ export declare const InspectorTweakSchema: z.ZodObject<{
     toValue: string;
 }>;
 export type InspectorTweak = z.infer<typeof InspectorTweakSchema>;
+export declare const ArtboardPageSchema: z.ZodObject<{
+    id: z.ZodString;
+    name: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    name: string;
+}, {
+    id: string;
+    name: string;
+}>;
+export declare const ArtboardNoteSchema: z.ZodObject<{
+    id: z.ZodString;
+    kind: z.ZodDefault<z.ZodEnum<["title", "sticky", "condition"]>>;
+    page: z.ZodOptional<z.ZodString>;
+    x: z.ZodOptional<z.ZodNumber>;
+    y: z.ZodOptional<z.ZodNumber>;
+    text: z.ZodString;
+    description: z.ZodOptional<z.ZodString>;
+    color: z.ZodOptional<z.ZodString>;
+    beside: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    kind: "title" | "sticky" | "condition";
+    id: string;
+    text: string;
+    x?: number | undefined;
+    y?: number | undefined;
+    color?: string | undefined;
+    page?: string | undefined;
+    description?: string | undefined;
+    beside?: string | undefined;
+}, {
+    id: string;
+    text: string;
+    kind?: "title" | "sticky" | "condition" | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
+    color?: string | undefined;
+    page?: string | undefined;
+    description?: string | undefined;
+    beside?: string | undefined;
+}>;
 export declare const ArtboardPayloadSchema: z.ZodObject<{
     kind: z.ZodLiteral<"artboard">;
-    prompt: z.ZodString;
+    prompt: z.ZodDefault<z.ZodString>;
     roundStatus: z.ZodDefault<z.ZodEnum<["draft", "submitted"]>>;
     sharedTokensCss: z.ZodOptional<z.ZodString>;
+    activePage: z.ZodOptional<z.ZodString>;
+    pages: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        name: string;
+    }, {
+        id: string;
+        name: string;
+    }>, "many">>;
+    notes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        kind: z.ZodDefault<z.ZodEnum<["title", "sticky", "condition"]>>;
+        page: z.ZodOptional<z.ZodString>;
+        x: z.ZodOptional<z.ZodNumber>;
+        y: z.ZodOptional<z.ZodNumber>;
+        text: z.ZodString;
+        description: z.ZodOptional<z.ZodString>;
+        color: z.ZodOptional<z.ZodString>;
+        beside: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        kind: "title" | "sticky" | "condition";
+        id: string;
+        text: string;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }, {
+        id: string;
+        text: string;
+        kind?: "title" | "sticky" | "condition" | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }>, "many">>;
     selectedVariantId: z.ZodOptional<z.ZodString>;
     variants: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         title: z.ZodString;
         summary: z.ZodOptional<z.ZodString>;
+        page: z.ZodOptional<z.ZodString>;
         recommended: z.ZodDefault<z.ZodBoolean>;
         deviceFrame: z.ZodDefault<z.ZodEnum<["desktop", "phone", "tablet", "component"]>>;
         w: z.ZodDefault<z.ZodNumber>;
@@ -1528,6 +1660,7 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         x?: number | undefined;
         y?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         props?: Record<string, unknown> | undefined;
     }, {
         html: string;
@@ -1538,6 +1671,7 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         w?: number | undefined;
         h?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         recommended?: boolean | undefined;
         deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
         props?: Record<string, unknown> | undefined;
@@ -1663,6 +1797,7 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         x?: number | undefined;
         y?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         props?: Record<string, unknown> | undefined;
     }[];
     edges: {
@@ -1689,11 +1824,26 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         selector: string;
         text?: string | undefined;
     }[];
+    notes?: {
+        kind: "title" | "sticky" | "condition";
+        id: string;
+        text: string;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }[] | undefined;
     selectedVariantId?: string | undefined;
     sharedTokensCss?: string | undefined;
+    activePage?: string | undefined;
+    pages?: {
+        id: string;
+        name: string;
+    }[] | undefined;
 }, {
     kind: "artboard";
-    prompt: string;
     variants: {
         html: string;
         id: string;
@@ -1703,10 +1853,22 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         w?: number | undefined;
         h?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         recommended?: boolean | undefined;
         deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
         props?: Record<string, unknown> | undefined;
     }[];
+    notes?: {
+        id: string;
+        text: string;
+        kind?: "title" | "sticky" | "condition" | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }[] | undefined;
     groups?: {
         id: string;
         title: string;
@@ -1719,8 +1881,14 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         capturedAt?: string | undefined;
     }[] | undefined;
     selectedVariantId?: string | undefined;
+    prompt?: string | undefined;
     roundStatus?: "draft" | "submitted" | undefined;
     sharedTokensCss?: string | undefined;
+    activePage?: string | undefined;
+    pages?: {
+        id: string;
+        name: string;
+    }[] | undefined;
     edges?: {
         id: string;
         from: string;
@@ -2163,10 +2331,10 @@ export declare const DocRefSchema: z.ZodObject<{
     targetKind: string;
     block?: string | undefined;
     label?: string | undefined;
+    frame?: string | undefined;
     subId?: string | undefined;
     to?: string | undefined;
     group?: string | undefined;
-    frame?: string | undefined;
     shot?: string | undefined;
     embed?: boolean | undefined;
 }, {
@@ -2174,10 +2342,10 @@ export declare const DocRefSchema: z.ZodObject<{
     targetKind: string;
     block?: string | undefined;
     label?: string | undefined;
+    frame?: string | undefined;
     subId?: string | undefined;
     to?: string | undefined;
     group?: string | undefined;
-    frame?: string | undefined;
     shot?: string | undefined;
     embed?: boolean | undefined;
 }>;
@@ -2333,10 +2501,10 @@ export declare const DocBlockSchema: z.ZodObject<{
         targetKind: string;
         block?: string | undefined;
         label?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
         to?: string | undefined;
         group?: string | undefined;
-        frame?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
     }, {
@@ -2344,10 +2512,10 @@ export declare const DocBlockSchema: z.ZodObject<{
         targetKind: string;
         block?: string | undefined;
         label?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
         to?: string | undefined;
         group?: string | undefined;
-        frame?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
     }>, "many">>;
@@ -2403,10 +2571,10 @@ export declare const DocBlockSchema: z.ZodObject<{
         targetKind: string;
         block?: string | undefined;
         label?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
         to?: string | undefined;
         group?: string | undefined;
-        frame?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
     }[] | undefined;
@@ -2462,10 +2630,10 @@ export declare const DocBlockSchema: z.ZodObject<{
         targetKind: string;
         block?: string | undefined;
         label?: string | undefined;
+        frame?: string | undefined;
         subId?: string | undefined;
         to?: string | undefined;
         group?: string | undefined;
-        frame?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
     }[] | undefined;
@@ -2589,10 +2757,10 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
@@ -2600,10 +2768,10 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
@@ -2659,10 +2827,10 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -2718,10 +2886,10 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -2781,10 +2949,10 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -2846,10 +3014,10 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -2899,13 +3067,13 @@ export declare const WhiteboardPayloadSchema: z.ZodObject<{
     activePageId?: string | undefined;
 }, {
     kind: "whiteboard";
-    scene?: Record<string, unknown> | undefined;
-    activePageId?: string | undefined;
     pages?: {
         id: string;
         name: string;
         scene: Record<string, unknown>;
     }[] | undefined;
+    scene?: Record<string, unknown> | undefined;
+    activePageId?: string | undefined;
 }>;
 export type WhiteboardPayload = z.infer<typeof WhiteboardPayloadSchema>;
 export declare const VerifyClaimSchema: z.ZodObject<{
@@ -2919,6 +3087,9 @@ export declare const VerifyClaimSchema: z.ZodObject<{
     capturedAt: z.ZodOptional<z.ZodString>;
     status: z.ZodEnum<["verified", "failed", "unverified"]>;
     rawOutput: z.ZodOptional<z.ZodString>;
+    outputSrc: z.ZodOptional<z.ZodString>;
+    detailXml: z.ZodOptional<z.ZodString>;
+    askText: z.ZodOptional<z.ZodString>;
     userVerdict: z.ZodDefault<z.ZodEnum<["pending", "pass", "reject", "waive"]>>;
     humanLockedRejected: z.ZodDefault<z.ZodBoolean>;
 }, "strip", z.ZodTypeAny, {
@@ -2934,6 +3105,9 @@ export declare const VerifyClaimSchema: z.ZodObject<{
     resultSummary?: string | undefined;
     command?: string | undefined;
     rawOutput?: string | undefined;
+    outputSrc?: string | undefined;
+    detailXml?: string | undefined;
+    askText?: string | undefined;
 }, {
     status: "verified" | "failed" | "unverified";
     id: string;
@@ -2945,6 +3119,9 @@ export declare const VerifyClaimSchema: z.ZodObject<{
     copiedScalars?: string[] | undefined;
     command?: string | undefined;
     rawOutput?: string | undefined;
+    outputSrc?: string | undefined;
+    detailXml?: string | undefined;
+    askText?: string | undefined;
     userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
     humanLockedRejected?: boolean | undefined;
 }>;
@@ -2971,10 +3148,46 @@ export declare const VerifyGapSchema: z.ZodObject<{
 export type VerifyGap = z.infer<typeof VerifyGapSchema>;
 export declare const VerifyPayloadSchema: z.ZodObject<{
     kind: z.ZodLiteral<"verify">;
+    xml: z.ZodOptional<z.ZodString>;
+    summaryXml: z.ZodOptional<z.ZodString>;
+    refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        targetKind: z.ZodString;
+        artifactId: z.ZodString;
+        subId: z.ZodOptional<z.ZodString>;
+        label: z.ZodOptional<z.ZodString>;
+        group: z.ZodOptional<z.ZodString>;
+        block: z.ZodOptional<z.ZodString>;
+        frame: z.ZodOptional<z.ZodString>;
+        to: z.ZodOptional<z.ZodString>;
+        shot: z.ZodOptional<z.ZodString>;
+        embed: z.ZodOptional<z.ZodBoolean>;
+    }, "strip", z.ZodTypeAny, {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }, {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }>, "many">>;
     approvedVariantHtml: z.ZodOptional<z.ZodString>;
     builtUrlOrHtml: z.ZodOptional<z.ZodString>;
     linkedArtifactIds: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
-    claims: z.ZodArray<z.ZodObject<{
+    claims: z.ZodDefault<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         judge: z.ZodDefault<z.ZodEnum<["agent", "human"]>>;
         claim: z.ZodString;
@@ -2985,6 +3198,9 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
         capturedAt: z.ZodOptional<z.ZodString>;
         status: z.ZodEnum<["verified", "failed", "unverified"]>;
         rawOutput: z.ZodOptional<z.ZodString>;
+        outputSrc: z.ZodOptional<z.ZodString>;
+        detailXml: z.ZodOptional<z.ZodString>;
+        askText: z.ZodOptional<z.ZodString>;
         userVerdict: z.ZodDefault<z.ZodEnum<["pending", "pass", "reject", "waive"]>>;
         humanLockedRejected: z.ZodDefault<z.ZodBoolean>;
     }, "strip", z.ZodTypeAny, {
@@ -3000,6 +3216,9 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
         resultSummary?: string | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
     }, {
         status: "verified" | "failed" | "unverified";
         id: string;
@@ -3011,9 +3230,12 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
         copiedScalars?: string[] | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
         userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
         humanLockedRejected?: boolean | undefined;
-    }>, "many">;
+    }>, "many">>;
     gaps: z.ZodDefault<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         title: z.ZodString;
@@ -3050,6 +3272,9 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
         resultSummary?: string | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
     }[];
     gaps: {
         id: string;
@@ -3059,11 +3284,42 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
         waived: boolean;
     }[];
     overallVerdict: "pending" | "pass" | "reject";
+    xml?: string | undefined;
+    refs?: {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }[] | undefined;
+    summaryXml?: string | undefined;
     approvedVariantHtml?: string | undefined;
     builtUrlOrHtml?: string | undefined;
 }, {
     kind: "verify";
-    claims: {
+    xml?: string | undefined;
+    refs?: {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }[] | undefined;
+    summaryXml?: string | undefined;
+    approvedVariantHtml?: string | undefined;
+    builtUrlOrHtml?: string | undefined;
+    linkedArtifactIds?: string[] | undefined;
+    claims?: {
         status: "verified" | "failed" | "unverified";
         id: string;
         claim: string;
@@ -3074,12 +3330,12 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
         copiedScalars?: string[] | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
         userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
         humanLockedRejected?: boolean | undefined;
-    }[];
-    approvedVariantHtml?: string | undefined;
-    builtUrlOrHtml?: string | undefined;
-    linkedArtifactIds?: string[] | undefined;
+    }[] | undefined;
     gaps?: {
         id: string;
         title: string;
@@ -3092,6 +3348,7 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
 export type VerifyPayload = z.infer<typeof VerifyPayloadSchema>;
 export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
     kind: z.ZodLiteral<"slides">;
+    xml: z.ZodOptional<z.ZodString>;
     aspectRatio: z.ZodDefault<z.ZodEnum<["16:9", "4:3"]>>;
     themePreset: z.ZodDefault<z.ZodEnum<["paper", "mono"]>>;
     theme: z.ZodDefault<z.ZodEnum<["auto", "light", "dark"]>>;
@@ -3107,7 +3364,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         id: string;
         title: string;
     }>, "many">>;
-    slides: z.ZodArray<z.ZodObject<{
+    slides: z.ZodDefault<z.ZodArray<z.ZodObject<{
         slideId: z.ZodString;
         layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
         title: z.ZodOptional<z.ZodString>;
@@ -3127,13 +3384,19 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             codeDiff: z.ZodOptional<z.ZodBoolean>;
             magicSteps: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
             embedTarget: z.ZodOptional<z.ZodObject<{
+                kind: z.ZodOptional<z.ZodString>;
                 artifactId: z.ZodString;
+                frame: z.ZodOptional<z.ZodString>;
                 subId: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }>>;
             step: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>;
@@ -3210,6 +3473,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -3246,6 +3511,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -3291,6 +3558,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -3335,6 +3604,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -3369,7 +3640,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
         notes?: string | undefined;
-    }>, "many">;
+    }>, "many">>;
 }, "strip", z.ZodTypeAny, {
     slides: {
         slideId: string;
@@ -3389,6 +3660,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -3430,8 +3703,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         id: string;
         title: string;
     }[];
+    xml?: string | undefined;
 }, {
-    slides: {
+    kind: "slides";
+    slides?: {
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
@@ -3445,6 +3720,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -3479,8 +3756,8 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
         notes?: string | undefined;
-    }[];
-    kind: "slides";
+    }[] | undefined;
+    xml?: string | undefined;
     aspectRatio?: "16:9" | "4:3" | undefined;
     themePreset?: "paper" | "mono" | undefined;
     theme?: "auto" | "light" | "dark" | undefined;
@@ -3492,14 +3769,57 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     }[] | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"artboard">;
-    prompt: z.ZodString;
+    prompt: z.ZodDefault<z.ZodString>;
     roundStatus: z.ZodDefault<z.ZodEnum<["draft", "submitted"]>>;
     sharedTokensCss: z.ZodOptional<z.ZodString>;
+    activePage: z.ZodOptional<z.ZodString>;
+    pages: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        name: string;
+    }, {
+        id: string;
+        name: string;
+    }>, "many">>;
+    notes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        kind: z.ZodDefault<z.ZodEnum<["title", "sticky", "condition"]>>;
+        page: z.ZodOptional<z.ZodString>;
+        x: z.ZodOptional<z.ZodNumber>;
+        y: z.ZodOptional<z.ZodNumber>;
+        text: z.ZodString;
+        description: z.ZodOptional<z.ZodString>;
+        color: z.ZodOptional<z.ZodString>;
+        beside: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        kind: "title" | "sticky" | "condition";
+        id: string;
+        text: string;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }, {
+        id: string;
+        text: string;
+        kind?: "title" | "sticky" | "condition" | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }>, "many">>;
     selectedVariantId: z.ZodOptional<z.ZodString>;
     variants: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         title: z.ZodString;
         summary: z.ZodOptional<z.ZodString>;
+        page: z.ZodOptional<z.ZodString>;
         recommended: z.ZodDefault<z.ZodBoolean>;
         deviceFrame: z.ZodDefault<z.ZodEnum<["desktop", "phone", "tablet", "component"]>>;
         w: z.ZodDefault<z.ZodNumber>;
@@ -3519,6 +3839,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         x?: number | undefined;
         y?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         props?: Record<string, unknown> | undefined;
     }, {
         html: string;
@@ -3529,6 +3850,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         w?: number | undefined;
         h?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         recommended?: boolean | undefined;
         deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
         props?: Record<string, unknown> | undefined;
@@ -3654,6 +3976,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         x?: number | undefined;
         y?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         props?: Record<string, unknown> | undefined;
     }[];
     edges: {
@@ -3680,11 +4003,26 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         selector: string;
         text?: string | undefined;
     }[];
+    notes?: {
+        kind: "title" | "sticky" | "condition";
+        id: string;
+        text: string;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }[] | undefined;
     selectedVariantId?: string | undefined;
     sharedTokensCss?: string | undefined;
+    activePage?: string | undefined;
+    pages?: {
+        id: string;
+        name: string;
+    }[] | undefined;
 }, {
     kind: "artboard";
-    prompt: string;
     variants: {
         html: string;
         id: string;
@@ -3694,10 +4032,22 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         w?: number | undefined;
         h?: number | undefined;
         summary?: string | undefined;
+        page?: string | undefined;
         recommended?: boolean | undefined;
         deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
         props?: Record<string, unknown> | undefined;
     }[];
+    notes?: {
+        id: string;
+        text: string;
+        kind?: "title" | "sticky" | "condition" | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+        color?: string | undefined;
+        page?: string | undefined;
+        description?: string | undefined;
+        beside?: string | undefined;
+    }[] | undefined;
     groups?: {
         id: string;
         title: string;
@@ -3710,8 +4060,14 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         capturedAt?: string | undefined;
     }[] | undefined;
     selectedVariantId?: string | undefined;
+    prompt?: string | undefined;
     roundStatus?: "draft" | "submitted" | undefined;
     sharedTokensCss?: string | undefined;
+    activePage?: string | undefined;
+    pages?: {
+        id: string;
+        name: string;
+    }[] | undefined;
     edges?: {
         id: string;
         from: string;
@@ -4083,10 +4439,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
@@ -4094,10 +4450,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
@@ -4153,10 +4509,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -4212,10 +4568,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -4275,10 +4631,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -4340,10 +4696,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -4377,19 +4733,55 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     activePageId?: string | undefined;
 }, {
     kind: "whiteboard";
-    scene?: Record<string, unknown> | undefined;
-    activePageId?: string | undefined;
     pages?: {
         id: string;
         name: string;
         scene: Record<string, unknown>;
     }[] | undefined;
+    scene?: Record<string, unknown> | undefined;
+    activePageId?: string | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"verify">;
+    xml: z.ZodOptional<z.ZodString>;
+    summaryXml: z.ZodOptional<z.ZodString>;
+    refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        targetKind: z.ZodString;
+        artifactId: z.ZodString;
+        subId: z.ZodOptional<z.ZodString>;
+        label: z.ZodOptional<z.ZodString>;
+        group: z.ZodOptional<z.ZodString>;
+        block: z.ZodOptional<z.ZodString>;
+        frame: z.ZodOptional<z.ZodString>;
+        to: z.ZodOptional<z.ZodString>;
+        shot: z.ZodOptional<z.ZodString>;
+        embed: z.ZodOptional<z.ZodBoolean>;
+    }, "strip", z.ZodTypeAny, {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }, {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }>, "many">>;
     approvedVariantHtml: z.ZodOptional<z.ZodString>;
     builtUrlOrHtml: z.ZodOptional<z.ZodString>;
     linkedArtifactIds: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
-    claims: z.ZodArray<z.ZodObject<{
+    claims: z.ZodDefault<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         judge: z.ZodDefault<z.ZodEnum<["agent", "human"]>>;
         claim: z.ZodString;
@@ -4400,6 +4792,9 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         capturedAt: z.ZodOptional<z.ZodString>;
         status: z.ZodEnum<["verified", "failed", "unverified"]>;
         rawOutput: z.ZodOptional<z.ZodString>;
+        outputSrc: z.ZodOptional<z.ZodString>;
+        detailXml: z.ZodOptional<z.ZodString>;
+        askText: z.ZodOptional<z.ZodString>;
         userVerdict: z.ZodDefault<z.ZodEnum<["pending", "pass", "reject", "waive"]>>;
         humanLockedRejected: z.ZodDefault<z.ZodBoolean>;
     }, "strip", z.ZodTypeAny, {
@@ -4415,6 +4810,9 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         resultSummary?: string | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
     }, {
         status: "verified" | "failed" | "unverified";
         id: string;
@@ -4426,9 +4824,12 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         copiedScalars?: string[] | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
         userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
         humanLockedRejected?: boolean | undefined;
-    }>, "many">;
+    }>, "many">>;
     gaps: z.ZodDefault<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         title: z.ZodString;
@@ -4465,6 +4866,9 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         resultSummary?: string | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
     }[];
     gaps: {
         id: string;
@@ -4474,11 +4878,42 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         waived: boolean;
     }[];
     overallVerdict: "pending" | "pass" | "reject";
+    xml?: string | undefined;
+    refs?: {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }[] | undefined;
+    summaryXml?: string | undefined;
     approvedVariantHtml?: string | undefined;
     builtUrlOrHtml?: string | undefined;
 }, {
     kind: "verify";
-    claims: {
+    xml?: string | undefined;
+    refs?: {
+        artifactId: string;
+        targetKind: string;
+        block?: string | undefined;
+        label?: string | undefined;
+        frame?: string | undefined;
+        subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
+    }[] | undefined;
+    summaryXml?: string | undefined;
+    approvedVariantHtml?: string | undefined;
+    builtUrlOrHtml?: string | undefined;
+    linkedArtifactIds?: string[] | undefined;
+    claims?: {
         status: "verified" | "failed" | "unverified";
         id: string;
         claim: string;
@@ -4489,12 +4924,12 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         copiedScalars?: string[] | undefined;
         command?: string | undefined;
         rawOutput?: string | undefined;
+        outputSrc?: string | undefined;
+        detailXml?: string | undefined;
+        askText?: string | undefined;
         userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
         humanLockedRejected?: boolean | undefined;
-    }[];
-    approvedVariantHtml?: string | undefined;
-    builtUrlOrHtml?: string | undefined;
-    linkedArtifactIds?: string[] | undefined;
+    }[] | undefined;
     gaps?: {
         id: string;
         title: string;
@@ -4505,6 +4940,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     overallVerdict?: "pending" | "pass" | "reject" | undefined;
 }>]>;
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
+export type ArtifactPayloadInput = z.input<typeof ArtifactPayloadSchema>;
 export declare const ArtifactSchema: z.ZodObject<{
     id: z.ZodString;
     sessionId: z.ZodString;
@@ -4614,6 +5050,7 @@ export declare const ArtifactSchema: z.ZodObject<{
     }>>;
     payload: z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
         kind: z.ZodLiteral<"slides">;
+        xml: z.ZodOptional<z.ZodString>;
         aspectRatio: z.ZodDefault<z.ZodEnum<["16:9", "4:3"]>>;
         themePreset: z.ZodDefault<z.ZodEnum<["paper", "mono"]>>;
         theme: z.ZodDefault<z.ZodEnum<["auto", "light", "dark"]>>;
@@ -4629,7 +5066,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             id: string;
             title: string;
         }>, "many">>;
-        slides: z.ZodArray<z.ZodObject<{
+        slides: z.ZodDefault<z.ZodArray<z.ZodObject<{
             slideId: z.ZodString;
             layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
             title: z.ZodOptional<z.ZodString>;
@@ -4649,13 +5086,19 @@ export declare const ArtifactSchema: z.ZodObject<{
                 codeDiff: z.ZodOptional<z.ZodBoolean>;
                 magicSteps: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
                 embedTarget: z.ZodOptional<z.ZodObject<{
+                    kind: z.ZodOptional<z.ZodString>;
                     artifactId: z.ZodString;
+                    frame: z.ZodOptional<z.ZodString>;
                     subId: z.ZodOptional<z.ZodString>;
                 }, "strip", z.ZodTypeAny, {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 }, {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 }>>;
                 step: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>;
@@ -4732,6 +5175,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -4768,6 +5213,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -4813,6 +5260,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -4857,6 +5306,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -4891,7 +5342,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             zoom?: number | undefined;
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
             notes?: string | undefined;
-        }>, "many">;
+        }>, "many">>;
     }, "strip", z.ZodTypeAny, {
         slides: {
             slideId: string;
@@ -4911,6 +5362,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -4952,8 +5405,10 @@ export declare const ArtifactSchema: z.ZodObject<{
             id: string;
             title: string;
         }[];
+        xml?: string | undefined;
     }, {
-        slides: {
+        kind: "slides";
+        slides?: {
             slideId: string;
             layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
             blocks: {
@@ -4967,6 +5422,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -5001,8 +5458,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             zoom?: number | undefined;
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
             notes?: string | undefined;
-        }[];
-        kind: "slides";
+        }[] | undefined;
+        xml?: string | undefined;
         aspectRatio?: "16:9" | "4:3" | undefined;
         themePreset?: "paper" | "mono" | undefined;
         theme?: "auto" | "light" | "dark" | undefined;
@@ -5014,14 +5471,57 @@ export declare const ArtifactSchema: z.ZodObject<{
         }[] | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"artboard">;
-        prompt: z.ZodString;
+        prompt: z.ZodDefault<z.ZodString>;
         roundStatus: z.ZodDefault<z.ZodEnum<["draft", "submitted"]>>;
         sharedTokensCss: z.ZodOptional<z.ZodString>;
+        activePage: z.ZodOptional<z.ZodString>;
+        pages: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            name: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            name: string;
+        }, {
+            id: string;
+            name: string;
+        }>, "many">>;
+        notes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            kind: z.ZodDefault<z.ZodEnum<["title", "sticky", "condition"]>>;
+            page: z.ZodOptional<z.ZodString>;
+            x: z.ZodOptional<z.ZodNumber>;
+            y: z.ZodOptional<z.ZodNumber>;
+            text: z.ZodString;
+            description: z.ZodOptional<z.ZodString>;
+            color: z.ZodOptional<z.ZodString>;
+            beside: z.ZodOptional<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            kind: "title" | "sticky" | "condition";
+            id: string;
+            text: string;
+            x?: number | undefined;
+            y?: number | undefined;
+            color?: string | undefined;
+            page?: string | undefined;
+            description?: string | undefined;
+            beside?: string | undefined;
+        }, {
+            id: string;
+            text: string;
+            kind?: "title" | "sticky" | "condition" | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
+            color?: string | undefined;
+            page?: string | undefined;
+            description?: string | undefined;
+            beside?: string | undefined;
+        }>, "many">>;
         selectedVariantId: z.ZodOptional<z.ZodString>;
         variants: z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             title: z.ZodString;
             summary: z.ZodOptional<z.ZodString>;
+            page: z.ZodOptional<z.ZodString>;
             recommended: z.ZodDefault<z.ZodBoolean>;
             deviceFrame: z.ZodDefault<z.ZodEnum<["desktop", "phone", "tablet", "component"]>>;
             w: z.ZodDefault<z.ZodNumber>;
@@ -5041,6 +5541,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             x?: number | undefined;
             y?: number | undefined;
             summary?: string | undefined;
+            page?: string | undefined;
             props?: Record<string, unknown> | undefined;
         }, {
             html: string;
@@ -5051,6 +5552,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             w?: number | undefined;
             h?: number | undefined;
             summary?: string | undefined;
+            page?: string | undefined;
             recommended?: boolean | undefined;
             deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
             props?: Record<string, unknown> | undefined;
@@ -5176,6 +5678,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             x?: number | undefined;
             y?: number | undefined;
             summary?: string | undefined;
+            page?: string | undefined;
             props?: Record<string, unknown> | undefined;
         }[];
         edges: {
@@ -5202,11 +5705,26 @@ export declare const ArtifactSchema: z.ZodObject<{
             selector: string;
             text?: string | undefined;
         }[];
+        notes?: {
+            kind: "title" | "sticky" | "condition";
+            id: string;
+            text: string;
+            x?: number | undefined;
+            y?: number | undefined;
+            color?: string | undefined;
+            page?: string | undefined;
+            description?: string | undefined;
+            beside?: string | undefined;
+        }[] | undefined;
         selectedVariantId?: string | undefined;
         sharedTokensCss?: string | undefined;
+        activePage?: string | undefined;
+        pages?: {
+            id: string;
+            name: string;
+        }[] | undefined;
     }, {
         kind: "artboard";
-        prompt: string;
         variants: {
             html: string;
             id: string;
@@ -5216,10 +5734,22 @@ export declare const ArtifactSchema: z.ZodObject<{
             w?: number | undefined;
             h?: number | undefined;
             summary?: string | undefined;
+            page?: string | undefined;
             recommended?: boolean | undefined;
             deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
             props?: Record<string, unknown> | undefined;
         }[];
+        notes?: {
+            id: string;
+            text: string;
+            kind?: "title" | "sticky" | "condition" | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
+            color?: string | undefined;
+            page?: string | undefined;
+            description?: string | undefined;
+            beside?: string | undefined;
+        }[] | undefined;
         groups?: {
             id: string;
             title: string;
@@ -5232,8 +5762,14 @@ export declare const ArtifactSchema: z.ZodObject<{
             capturedAt?: string | undefined;
         }[] | undefined;
         selectedVariantId?: string | undefined;
+        prompt?: string | undefined;
         roundStatus?: "draft" | "submitted" | undefined;
         sharedTokensCss?: string | undefined;
+        activePage?: string | undefined;
+        pages?: {
+            id: string;
+            name: string;
+        }[] | undefined;
         edges?: {
             id: string;
             from: string;
@@ -5605,10 +6141,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }, {
@@ -5616,10 +6152,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }>, "many">>;
@@ -5675,10 +6211,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
@@ -5734,10 +6270,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
@@ -5797,10 +6333,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
@@ -5862,10 +6398,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
@@ -5899,19 +6435,55 @@ export declare const ArtifactSchema: z.ZodObject<{
         activePageId?: string | undefined;
     }, {
         kind: "whiteboard";
-        scene?: Record<string, unknown> | undefined;
-        activePageId?: string | undefined;
         pages?: {
             id: string;
             name: string;
             scene: Record<string, unknown>;
         }[] | undefined;
+        scene?: Record<string, unknown> | undefined;
+        activePageId?: string | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"verify">;
+        xml: z.ZodOptional<z.ZodString>;
+        summaryXml: z.ZodOptional<z.ZodString>;
+        refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            targetKind: z.ZodString;
+            artifactId: z.ZodString;
+            subId: z.ZodOptional<z.ZodString>;
+            label: z.ZodOptional<z.ZodString>;
+            group: z.ZodOptional<z.ZodString>;
+            block: z.ZodOptional<z.ZodString>;
+            frame: z.ZodOptional<z.ZodString>;
+            to: z.ZodOptional<z.ZodString>;
+            shot: z.ZodOptional<z.ZodString>;
+            embed: z.ZodOptional<z.ZodBoolean>;
+        }, "strip", z.ZodTypeAny, {
+            artifactId: string;
+            targetKind: string;
+            block?: string | undefined;
+            label?: string | undefined;
+            frame?: string | undefined;
+            subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
+        }, {
+            artifactId: string;
+            targetKind: string;
+            block?: string | undefined;
+            label?: string | undefined;
+            frame?: string | undefined;
+            subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
+        }>, "many">>;
         approvedVariantHtml: z.ZodOptional<z.ZodString>;
         builtUrlOrHtml: z.ZodOptional<z.ZodString>;
         linkedArtifactIds: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
-        claims: z.ZodArray<z.ZodObject<{
+        claims: z.ZodDefault<z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             judge: z.ZodDefault<z.ZodEnum<["agent", "human"]>>;
             claim: z.ZodString;
@@ -5922,6 +6494,9 @@ export declare const ArtifactSchema: z.ZodObject<{
             capturedAt: z.ZodOptional<z.ZodString>;
             status: z.ZodEnum<["verified", "failed", "unverified"]>;
             rawOutput: z.ZodOptional<z.ZodString>;
+            outputSrc: z.ZodOptional<z.ZodString>;
+            detailXml: z.ZodOptional<z.ZodString>;
+            askText: z.ZodOptional<z.ZodString>;
             userVerdict: z.ZodDefault<z.ZodEnum<["pending", "pass", "reject", "waive"]>>;
             humanLockedRejected: z.ZodDefault<z.ZodBoolean>;
         }, "strip", z.ZodTypeAny, {
@@ -5937,6 +6512,9 @@ export declare const ArtifactSchema: z.ZodObject<{
             resultSummary?: string | undefined;
             command?: string | undefined;
             rawOutput?: string | undefined;
+            outputSrc?: string | undefined;
+            detailXml?: string | undefined;
+            askText?: string | undefined;
         }, {
             status: "verified" | "failed" | "unverified";
             id: string;
@@ -5948,9 +6526,12 @@ export declare const ArtifactSchema: z.ZodObject<{
             copiedScalars?: string[] | undefined;
             command?: string | undefined;
             rawOutput?: string | undefined;
+            outputSrc?: string | undefined;
+            detailXml?: string | undefined;
+            askText?: string | undefined;
             userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
             humanLockedRejected?: boolean | undefined;
-        }>, "many">;
+        }>, "many">>;
         gaps: z.ZodDefault<z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             title: z.ZodString;
@@ -5987,6 +6568,9 @@ export declare const ArtifactSchema: z.ZodObject<{
             resultSummary?: string | undefined;
             command?: string | undefined;
             rawOutput?: string | undefined;
+            outputSrc?: string | undefined;
+            detailXml?: string | undefined;
+            askText?: string | undefined;
         }[];
         gaps: {
             id: string;
@@ -5996,11 +6580,42 @@ export declare const ArtifactSchema: z.ZodObject<{
             waived: boolean;
         }[];
         overallVerdict: "pending" | "pass" | "reject";
+        xml?: string | undefined;
+        refs?: {
+            artifactId: string;
+            targetKind: string;
+            block?: string | undefined;
+            label?: string | undefined;
+            frame?: string | undefined;
+            subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
+        }[] | undefined;
+        summaryXml?: string | undefined;
         approvedVariantHtml?: string | undefined;
         builtUrlOrHtml?: string | undefined;
     }, {
         kind: "verify";
-        claims: {
+        xml?: string | undefined;
+        refs?: {
+            artifactId: string;
+            targetKind: string;
+            block?: string | undefined;
+            label?: string | undefined;
+            frame?: string | undefined;
+            subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
+        }[] | undefined;
+        summaryXml?: string | undefined;
+        approvedVariantHtml?: string | undefined;
+        builtUrlOrHtml?: string | undefined;
+        linkedArtifactIds?: string[] | undefined;
+        claims?: {
             status: "verified" | "failed" | "unverified";
             id: string;
             claim: string;
@@ -6011,12 +6626,12 @@ export declare const ArtifactSchema: z.ZodObject<{
             copiedScalars?: string[] | undefined;
             command?: string | undefined;
             rawOutput?: string | undefined;
+            outputSrc?: string | undefined;
+            detailXml?: string | undefined;
+            askText?: string | undefined;
             userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
             humanLockedRejected?: boolean | undefined;
-        }[];
-        approvedVariantHtml?: string | undefined;
-        builtUrlOrHtml?: string | undefined;
-        linkedArtifactIds?: string[] | undefined;
+        }[] | undefined;
         gaps?: {
             id: string;
             title: string;
@@ -6313,6 +6928,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -6354,6 +6971,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             id: string;
             title: string;
         }[];
+        xml?: string | undefined;
     } | {
         kind: "artboard";
         groups: {
@@ -6380,6 +6998,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             x?: number | undefined;
             y?: number | undefined;
             summary?: string | undefined;
+            page?: string | undefined;
             props?: Record<string, unknown> | undefined;
         }[];
         edges: {
@@ -6406,8 +7025,24 @@ export declare const ArtifactSchema: z.ZodObject<{
             selector: string;
             text?: string | undefined;
         }[];
+        notes?: {
+            kind: "title" | "sticky" | "condition";
+            id: string;
+            text: string;
+            x?: number | undefined;
+            y?: number | undefined;
+            color?: string | undefined;
+            page?: string | undefined;
+            description?: string | undefined;
+            beside?: string | undefined;
+        }[] | undefined;
         selectedVariantId?: string | undefined;
         sharedTokensCss?: string | undefined;
+        activePage?: string | undefined;
+        pages?: {
+            id: string;
+            name: string;
+        }[] | undefined;
     } | {
         html: string;
         kind: "html";
@@ -6509,10 +7144,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
@@ -6544,6 +7179,9 @@ export declare const ArtifactSchema: z.ZodObject<{
             resultSummary?: string | undefined;
             command?: string | undefined;
             rawOutput?: string | undefined;
+            outputSrc?: string | undefined;
+            detailXml?: string | undefined;
+            askText?: string | undefined;
         }[];
         gaps: {
             id: string;
@@ -6553,6 +7191,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             waived: boolean;
         }[];
         overallVerdict: "pending" | "pass" | "reject";
+        xml?: string | undefined;
+        refs?: {
+            artifactId: string;
+            targetKind: string;
+            block?: string | undefined;
+            label?: string | undefined;
+            frame?: string | undefined;
+            subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
+        }[] | undefined;
+        summaryXml?: string | undefined;
         approvedVariantHtml?: string | undefined;
         builtUrlOrHtml?: string | undefined;
     };
@@ -6614,7 +7266,8 @@ export declare const ArtifactSchema: z.ZodObject<{
     sessionId: string;
     rev: number;
     payload: {
-        slides: {
+        kind: "slides";
+        slides?: {
             slideId: string;
             layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
             blocks: {
@@ -6628,6 +7281,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 magicSteps?: string[] | undefined;
                 embedTarget?: {
                     artifactId: string;
+                    kind?: string | undefined;
+                    frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
                 step?: number | "with" | undefined;
@@ -6662,8 +7317,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             zoom?: number | undefined;
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
             notes?: string | undefined;
-        }[];
-        kind: "slides";
+        }[] | undefined;
+        xml?: string | undefined;
         aspectRatio?: "16:9" | "4:3" | undefined;
         themePreset?: "paper" | "mono" | undefined;
         theme?: "auto" | "light" | "dark" | undefined;
@@ -6675,7 +7330,6 @@ export declare const ArtifactSchema: z.ZodObject<{
         }[] | undefined;
     } | {
         kind: "artboard";
-        prompt: string;
         variants: {
             html: string;
             id: string;
@@ -6685,10 +7339,22 @@ export declare const ArtifactSchema: z.ZodObject<{
             w?: number | undefined;
             h?: number | undefined;
             summary?: string | undefined;
+            page?: string | undefined;
             recommended?: boolean | undefined;
             deviceFrame?: "desktop" | "phone" | "tablet" | "component" | undefined;
             props?: Record<string, unknown> | undefined;
         }[];
+        notes?: {
+            id: string;
+            text: string;
+            kind?: "title" | "sticky" | "condition" | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
+            color?: string | undefined;
+            page?: string | undefined;
+            description?: string | undefined;
+            beside?: string | undefined;
+        }[] | undefined;
         groups?: {
             id: string;
             title: string;
@@ -6701,8 +7367,14 @@ export declare const ArtifactSchema: z.ZodObject<{
             capturedAt?: string | undefined;
         }[] | undefined;
         selectedVariantId?: string | undefined;
+        prompt?: string | undefined;
         roundStatus?: "draft" | "submitted" | undefined;
         sharedTokensCss?: string | undefined;
+        activePage?: string | undefined;
+        pages?: {
+            id: string;
+            name: string;
+        }[] | undefined;
         edges?: {
             id: string;
             from: string;
@@ -6829,10 +7501,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 targetKind: string;
                 block?: string | undefined;
                 label?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
                 to?: string | undefined;
                 group?: string | undefined;
-                frame?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
@@ -6840,16 +7512,33 @@ export declare const ArtifactSchema: z.ZodObject<{
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     } | {
         kind: "whiteboard";
-        scene?: Record<string, unknown> | undefined;
-        activePageId?: string | undefined;
         pages?: {
             id: string;
             name: string;
             scene: Record<string, unknown>;
         }[] | undefined;
+        scene?: Record<string, unknown> | undefined;
+        activePageId?: string | undefined;
     } | {
         kind: "verify";
-        claims: {
+        xml?: string | undefined;
+        refs?: {
+            artifactId: string;
+            targetKind: string;
+            block?: string | undefined;
+            label?: string | undefined;
+            frame?: string | undefined;
+            subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
+        }[] | undefined;
+        summaryXml?: string | undefined;
+        approvedVariantHtml?: string | undefined;
+        builtUrlOrHtml?: string | undefined;
+        linkedArtifactIds?: string[] | undefined;
+        claims?: {
             status: "verified" | "failed" | "unverified";
             id: string;
             claim: string;
@@ -6860,12 +7549,12 @@ export declare const ArtifactSchema: z.ZodObject<{
             copiedScalars?: string[] | undefined;
             command?: string | undefined;
             rawOutput?: string | undefined;
+            outputSrc?: string | undefined;
+            detailXml?: string | undefined;
+            askText?: string | undefined;
             userVerdict?: "pending" | "pass" | "reject" | "waive" | undefined;
             humanLockedRejected?: boolean | undefined;
-        }[];
-        approvedVariantHtml?: string | undefined;
-        builtUrlOrHtml?: string | undefined;
-        linkedArtifactIds?: string[] | undefined;
+        }[] | undefined;
         gaps?: {
             id: string;
             title: string;
@@ -6979,13 +7668,19 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             codeDiff: z.ZodOptional<z.ZodBoolean>;
             magicSteps: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
             embedTarget: z.ZodOptional<z.ZodObject<{
+                kind: z.ZodOptional<z.ZodString>;
                 artifactId: z.ZodString;
+                frame: z.ZodOptional<z.ZodString>;
                 subId: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }>>;
             step: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>;
@@ -7062,6 +7757,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7098,6 +7795,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7143,6 +7842,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7187,6 +7888,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7241,6 +7944,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7288,6 +7993,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7347,13 +8054,19 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             codeDiff: z.ZodOptional<z.ZodBoolean>;
             magicSteps: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
             embedTarget: z.ZodOptional<z.ZodObject<{
+                kind: z.ZodOptional<z.ZodString>;
                 artifactId: z.ZodString;
+                frame: z.ZodOptional<z.ZodString>;
                 subId: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }, {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             }>>;
             step: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>;
@@ -7430,6 +8143,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7466,6 +8181,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7511,6 +8228,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7555,6 +8274,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7609,6 +8330,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7657,6 +8380,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             magicSteps?: string[] | undefined;
             embedTarget?: {
                 artifactId: string;
+                kind?: string | undefined;
+                frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
             step?: number | "with" | undefined;
@@ -7726,13 +8451,19 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         codeDiff: z.ZodOptional<z.ZodOptional<z.ZodBoolean>>;
         magicSteps: z.ZodOptional<z.ZodOptional<z.ZodArray<z.ZodString, "many">>>;
         embedTarget: z.ZodOptional<z.ZodOptional<z.ZodObject<{
+            kind: z.ZodOptional<z.ZodString>;
             artifactId: z.ZodString;
+            frame: z.ZodOptional<z.ZodString>;
             subId: z.ZodOptional<z.ZodString>;
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         }, {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         }>>>;
         step: z.ZodOptional<z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodLiteral<"with">]>>>;
@@ -7807,6 +8538,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -7843,6 +8576,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -7884,6 +8619,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -7925,6 +8662,8 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         magicSteps?: string[] | undefined;
         embedTarget?: {
             artifactId: string;
+            kind?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
         step?: number | "with" | undefined;
@@ -8089,10 +8828,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
@@ -8100,10 +8839,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
@@ -8159,10 +8898,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -8218,10 +8957,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -8279,10 +9018,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -8341,10 +9080,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -8468,10 +9207,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
@@ -8479,10 +9218,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
@@ -8538,10 +9277,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -8597,10 +9336,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -8658,10 +9397,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
@@ -8721,10 +9460,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             targetKind: string;
             block?: string | undefined;
             label?: string | undefined;
+            frame?: string | undefined;
             subId?: string | undefined;
             to?: string | undefined;
             group?: string | undefined;
-            frame?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;

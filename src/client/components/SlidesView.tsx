@@ -64,6 +64,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   const xmlInputRef = useRef<HTMLInputElement | null>(null);
   const [presenterMode, setPresenterMode] = useState<'off' | 'presenter' | 'audience'>('off');
   const [showNotes, setShowNotes] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
@@ -385,7 +386,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   return (
     <div className="adk-slides-shell">
       <div className="adk-slides-toolbar">
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap', flexShrink: 0 }}>
           <div className="adk-seg">
             <button
               type="button"
@@ -456,7 +457,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
           {activeSlide.free && <span className="adk-badge">Free layout</span>}
         </div>
 
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'nowrap', position: 'relative', flexShrink: 0 }}>
           <input
             ref={xmlInputRef}
             type="file"
@@ -470,31 +471,6 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               await onCommitEdit({ kind: 'slides_xml_replace', xml });
             }}
           />
-          <button
-            type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => xmlInputRef.current?.click()}
-            title="导入 Artideck deck.xml"
-          >
-            导入 XML
-          </button>
-          <button
-            type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => {
-              const blob = new Blob([currentXml], { type: 'application/xml' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `${artifact.title || 'deck'}.xml`;
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 500);
-            }}
-            title="导出 Artideck deck.xml"
-          >
-            <IconDownload size={12} />
-            XML
-          </button>
           <button
             type="button"
             className={`adk-btn adk-btn-sm ${showNotes || activeSlide.notes ? 'adk-btn-accent' : ''}`}
@@ -519,23 +495,89 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             <IconEyeOff size={12} />
             {activeSlide.hidden ? '显示' : '隐藏'}
           </button>
+
           <button
             type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => void exportSlidesToPptx(artifact.title, payload)}
-            title="导出 PowerPoint (.pptx)"
+            className={`adk-btn adk-btn-sm ${showExportMenu ? 'adk-btn-accent' : ''}`}
+            onClick={() => setShowExportMenu((v) => !v)}
+            title="导出与导入"
           >
             <IconDownload size={12} />
-            .pptx
+            导出 ▾
           </button>
-          <button
-            type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => exportSlidesToPdf(artifact.title, payload)}
-            title="导出 PDF"
-          >
-            PDF
-          </button>
+
+          {showExportMenu && (
+            <div
+              className="adk-doc-card"
+              style={{
+                position: 'absolute',
+                top: 32,
+                right: 152,
+                zIndex: 45,
+                padding: 4,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                minWidth: 164,
+              }}
+            >
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowExportMenu(false);
+                  void exportSlidesToPptx(artifact.title, payload);
+                }}
+              >
+                <IconDownload size={12} />
+                导出 PowerPoint (.pptx)
+              </button>
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowExportMenu(false);
+                  exportSlidesToPdf(artifact.title, payload);
+                }}
+              >
+                <IconDownload size={12} />
+                导出 PDF (打印)
+              </button>
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowExportMenu(false);
+                  const blob = new Blob([currentXml], { type: 'application/xml' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${artifact.title || 'deck'}.xml`;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 500);
+                }}
+              >
+                <IconDownload size={12} />
+                导出 deck.xml
+              </button>
+              <div style={{ height: 1, background: 'var(--adk-line-soft)', margin: '2px 4px' }} />
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowExportMenu(false);
+                  xmlInputRef.current?.click();
+                }}
+              >
+                导入 deck.xml
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             className="adk-btn adk-btn-sm"
@@ -908,44 +950,60 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             )}
 
             <div className="adk-filmstrip">
-              {payload.slides.map((s, idx) => (
-                <div
-                  key={s.slideId}
-                  className="adk-film-item"
-                  data-active={s.slideId === activeSlide.slideId}
-                  data-hidden={s.hidden}
-                  onClick={() => onSelectSlide(s.slideId)}
-                >
-                  <div className="adk-film-frame">
-                    <div
-                      style={{
-                        transform: 'scale(0.098)',
-                        transformOrigin: 'center center',
-                        pointerEvents: 'none',
-                      }}
-                    >
-                      <SlideStaticStage slide={s} payload={payload} stepIndex={99} autoWhiteboards={autoWhiteboards} />
-                    </div>
-                  </div>
-                  <div className="adk-film-label adk-tabular">
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {idx + 1} · {s.title || s.slideId}
-                    </span>
-                    {overflowSlides.has(s.slideId) && (
-                      <span
-                        title="内容溢出 1280×720"
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: '50%',
-                          background: 'var(--adk-warn)',
-                          flexShrink: 0,
-                        }}
-                      />
+              {payload.slides.map((s, idx) => {
+                const prevGroupId = idx > 0 ? payload.slides[idx - 1]?.groupId : undefined;
+                const showGroupDivider =
+                  Boolean(s.groupId) && s.groupId !== prevGroupId;
+                const grpTitle =
+                  showGroupDivider
+                    ? payload.groups.find((g) => g.id === s.groupId)?.title ?? s.groupId
+                    : null;
+
+                return (
+                  <React.Fragment key={s.slideId}>
+                    {grpTitle && (
+                      <div className="adk-film-group-divider" title={grpTitle}>
+                        <span>{grpTitle}</span>
+                      </div>
                     )}
-                  </div>
-                </div>
-              ))}
+                    <div
+                      className="adk-film-item"
+                      data-active={s.slideId === activeSlide.slideId}
+                      data-hidden={s.hidden}
+                      onClick={() => onSelectSlide(s.slideId)}
+                    >
+                      <div className="adk-film-frame">
+                        <div
+                          style={{
+                            transform: 'scale(0.098)',
+                            transformOrigin: 'center center',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          <SlideStaticStage slide={s} payload={payload} stepIndex={99} autoWhiteboards={autoWhiteboards} />
+                        </div>
+                      </div>
+                      <div className="adk-film-label adk-tabular">
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {idx + 1} · {s.title || s.slideId}
+                        </span>
+                        {overflowSlides.has(s.slideId) && (
+                          <span
+                            title="内容溢出 1280×720"
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              background: 'var(--adk-warn)',
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
             </div>
           </div>
         </div>

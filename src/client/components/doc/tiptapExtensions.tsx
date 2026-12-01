@@ -532,47 +532,18 @@ const DocAlertView: React.FC<NodeViewProps> = ({ node, updateAttributes, selecte
 const DocMermaidView: React.FC<NodeViewProps> = ({ node, updateAttributes, selected }) => {
   const code = String(node.attrs.code ?? '');
   const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(code);
-
-  useEffect(() => setDraft(code), [code]);
 
   return (
     <NodeViewWrapper
       as="div"
-      className={`adk-doc-rich-card ${selected ? 'is-selected' : ''}`}
+      className={selected ? 'is-selected' : undefined}
       data-block-id={blockId}
       contentEditable={false}
     >
-      <div className="adk-doc-rich-card-bar">
-        <span className="adk-doc-rich-card-title">Mermaid 图表</span>
-        <button
-          type="button"
-          className="adk-doc-rich-action"
-          onClick={() => {
-            if (editing) {
-              updateAttributes({ code: draft });
-              setEditing(false);
-            } else {
-              setEditing(true);
-            }
-          }}
-        >
-          {editing ? '完成编辑' : '编辑源码'}
-        </button>
-      </div>
-      {editing ? (
-        <div style={{ padding: 10 }}>
-          <textarea
-            className="adk-input"
-            style={{ width: '100%', minHeight: 140, fontFamily: 'var(--adk-font-mono)', fontSize: 12 }}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-        </div>
-      ) : (
-        <MermaidRenderer code={code} />
-      )}
+      <MermaidRenderer
+        code={code}
+        onSaveCode={(next) => updateAttributes({ code: next })}
+      />
     </NodeViewWrapper>
   );
 };
@@ -596,38 +567,52 @@ const DocChartView: React.FC<NodeViewProps> = ({ node, updateAttributes, selecte
   return (
     <NodeViewWrapper
       as="div"
-      className={`adk-doc-rich-card ${selected ? 'is-selected' : ''}`}
+      className={`adk-doc-rich-hover ${selected ? 'is-selected' : ''}`}
       data-block-id={blockId}
       contentEditable={false}
     >
-      <div className="adk-doc-rich-card-bar">
-        <span className="adk-doc-rich-card-title">数据图表</span>
-        <button
-          type="button"
-          className="adk-doc-rich-action"
-          onClick={() => {
-            if (editing) {
-              updateAttributes({ specJson: draft });
-              setEditing(false);
-            } else {
-              setEditing(true);
-            }
-          }}
-        >
-          {editing ? '应用 JSON' : '编辑配置'}
-        </button>
-      </div>
       {editing ? (
-        <div style={{ padding: 10 }}>
+        <div className="adk-doc-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <textarea
             className="adk-input"
-            style={{ width: '100%', minHeight: 160, fontFamily: 'var(--adk-font-mono)', fontSize: 12 }}
+            style={{ width: '100%', minHeight: 160, fontFamily: 'var(--adk-font-mono)', fontSize: 12, padding: 8 }}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+            <button
+              type="button"
+              className="adk-btn adk-btn-sm"
+              onClick={() => {
+                setDraft(specJson);
+                setEditing(false);
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="adk-btn adk-btn-primary adk-btn-sm"
+              onClick={() => {
+                updateAttributes({ specJson: draft });
+                setEditing(false);
+              }}
+            >
+              应用配置
+            </button>
+          </div>
         </div>
       ) : (
-        <ChartRenderer spec={parsedSpec} />
+        <>
+          <button
+            type="button"
+            className="adk-doc-rich-action adk-doc-rich-hover-btn"
+            onClick={() => setEditing(true)}
+          >
+            编辑配置
+          </button>
+          <ChartRenderer spec={parsedSpec} />
+        </>
       )}
     </NodeViewWrapper>
   );

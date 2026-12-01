@@ -34,6 +34,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
     computedStyle?: Record<string, string>;
   } | null>(null);
   const [expandedVariantId, setExpandedVariantId] = useState<string | null>(null);
+  const [showToolbarMenu, setShowToolbarMenu] = useState(false);
   const [tweakProp, setTweakProp] = useState('color');
   const [tweakVal, setTweakVal] = useState('');
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
@@ -161,30 +162,132 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
   const isFlowCanvas = !expandedVariantId && pageEdges.length > 0 && pageVariants.length > 0;
   const chosenCount = payload.selectedVariantId ? 1 : 0;
 
+  const groupedVariantIds = new Set(payload.groups.flatMap((g) => g.variantIds));
+  const activeGroups = payload.groups
+    .map((g) => ({
+      group: g,
+      variants: visibleVariants.filter((v) => g.variantIds.includes(v.id)),
+    }))
+    .filter((entry) => entry.variants.length > 0);
+  const ungroupedVariants = visibleVariants.filter((v) => !groupedVariantIds.has(v.id));
+
+  const renderVariantItem = (v: (typeof visibleVariants)[number]) => {
+    const isSelected = payload.selectedVariantId === v.id;
+    const isExpanded = expandedVariantId === v.id;
+    const wrappedHtml = injectIframeBridge(v.html, {
+      variantId: v.id,
+      props: v.props,
+      sharedTokensCss: payload.sharedTokensCss,
+    });
+    const commentCount = artifact.comments.filter(
+      (c) => c.status === 'open' && c.anchor.kind === 'element' && c.anchor.variantId === v.id,
+    ).length;
+
+    return (
+      <div key={v.id} className="adk-variant-outer">
+        {/* Artideck clean radio header row OUTSIDE & ABOVE card */}
+        <div className="adk-variant-radio-bar">
+          <button
+            type="button"
+            onClick={() => void onCommitEdit({ kind: 'artboard_select', variantId: v.id })}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              minWidth: 0,
+              background: 'transparent',
+              border: 0,
+              padding: 0,
+              cursor: 'pointer',
+              color: 'var(--adk-ink)',
+              textAlign: 'left',
+            }}
+          >
+            <span className="adk-radio-dot" data-checked={isSelected} />
+            <strong
+              style={{
+                fontSize: 13,
+                fontWeight: 600,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {v.title}
+            </strong>
+            {v.recommended && <span className="adk-badge adk-badge-accent">推荐</span>}
+            {v.deviceFrame === 'phone' && <span className="adk-badge">iOS</span>}
+            {commentCount > 0 && <span className="adk-badge adk-badge-warn">{commentCount} 批注</span>}
+          </button>
+
+          <button
+            type="button"
+            className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+            title={isExpanded ? '恢复网格视图' : '放大查看'}
+            onClick={() => setExpandedVariantId(isExpanded ? null : v.id)}
+          >
+            <IconExpand size={12} />
+          </button>
+        </div>
+
+        <div className="adk-variant-card" data-selected={isSelected}>
+          {v.summary && (
+            <div
+              style={{
+                padding: '7px 12px',
+                fontSize: 12,
+                color: 'var(--adk-ink-2)',
+                borderBottom: '1px solid var(--adk-border)',
+                background: 'var(--adk-surface-2)',
+              }}
+            >
+              {v.summary}
+            </div>
+          )}
+
+          <div
+            style={{
+              padding: v.deviceFrame === 'phone' ? 18 : 0,
+              display: 'flex',
+              justifyContent: 'center',
+              background: v.deviceFrame === 'phone' ? 'var(--adk-surface-subtle)' : '#ffffff',
+            }}
+          >
+            <iframe
+              ref={(el) => {
+                if (el) iframeRefs.current.set(v.id, el);
+                else iframeRefs.current.delete(v.id);
+              }}
+              title={v.title}
+              sandbox="allow-scripts"
+              srcDoc={wrappedHtml}
+              style={{
+                width: v.deviceFrame === 'phone' ? 402 : '100%',
+                height:
+                  v.deviceFrame === 'phone'
+                    ? 560
+                    : isExpanded
+                      ? Math.min(Math.max(v.h, 460), 740)
+                      : Math.min(Math.max(v.h, 320), 580),
+                border: v.deviceFrame === 'phone' ? '8px solid #27272a' : '0',
+                borderRadius: v.deviceFrame === 'phone' ? 32 : 0,
+                background: '#ffffff',
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       className="adk-scroll-area adk-dot-canvas"
-      style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+      style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
     >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 10,
-          padding: '10px 14px',
-          borderRadius: 11,
-          border: '1px solid var(--adk-border)',
-          background: 'var(--adk-surface)',
-          boxShadow: 'var(--adk-shadow-sm)',
-        }}
-      >
-        <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
-          <span style={{ color: 'var(--adk-muted)', marginRight: 6, fontWeight: 500 }}>Prompt</span>
-          <span style={{ fontWeight: 500 }}>{payload.prompt}</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      {/* Artideck Floating Top Frosted Pill Bar */}
+      <div className="adk-artboard-float-bar-wrap">
+        <div className="adk-artboard-float-bar" style={{ position: 'relative' }}>
           {payload.pages && payload.pages.length > 0 && (
             <div className="adk-seg">
               {payload.pages.map((pg) => (
@@ -200,32 +303,11 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
               ))}
             </div>
           )}
-          {payload.sharedTokensCss && (
-            <span className="adk-badge" title="已挂载 tokens.css 共享变量">
-              tokens.css
-            </span>
-          )}
-          <button
-            type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => {
-              const { kind: _k, ...canvas } = payload;
-              const blob = new Blob([JSON.stringify(canvas, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `${artifact.title || 'canvas'}.json`;
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 500);
-            }}
-            title="导出 Artideck canvas.json"
-          >
-            <IconDownload size={12} />
-            canvas.json
-          </button>
+
           <span className={`adk-badge ${payload.roundStatus === 'submitted' ? 'adk-badge-ok' : ''}`}>
-            {payload.roundStatus === 'submitted' ? '已提交轮次' : '方案选型中'}
+            {payload.roundStatus === 'submitted' ? '已提交' : '方案选型中'}
           </span>
+
           {payload.roundStatus === 'submitted' && (
             <button
               type="button"
@@ -235,30 +317,100 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
               撤回重选
             </button>
           )}
+
+          <button
+            type="button"
+            className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+            title="导出与令牌信息"
+            onClick={() => setShowToolbarMenu((v) => !v)}
+          >
+            ···
+          </button>
+
+          {showToolbarMenu && (
+            <div
+              className="adk-doc-card"
+              style={{
+                position: 'absolute',
+                top: 38,
+                right: 0,
+                zIndex: 45,
+                padding: 4,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                minWidth: 164,
+              }}
+            >
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowToolbarMenu(false);
+                  const { kind: _k, ...canvas } = payload;
+                  const blob = new Blob([JSON.stringify(canvas, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${artifact.title || 'canvas'}.json`;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 500);
+                }}
+              >
+                <IconDownload size={12} />
+                导出 canvas.json
+              </button>
+              {payload.sharedTokensCss && (
+                <div style={{ padding: '4px 8px', fontSize: 11, color: 'var(--adk-muted)' }}>
+                  已挂载 tokens.css 共享变量
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
+      {payload.prompt && (
+        <div style={{ fontSize: 13, color: 'var(--adk-ink-2)', lineHeight: 1.5, padding: '0 2px' }}>
+          {payload.prompt}
+        </div>
+      )}
+
       {pageNotes.length > 0 && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {pageNotes.map((n) => (
-            <div
-              key={n.id}
-              style={{
-                flex: n.kind === 'title' ? '1 1 100%' : '0 1 360px',
-                padding: '9px 12px',
-                borderRadius: 9,
-                border: '1px solid var(--adk-border)',
-                background: n.color || 'var(--adk-surface)',
-                color: n.color ? '#1f2937' : 'var(--adk-ink)',
-                fontSize: 12.5,
-              }}
-            >
-              <div style={{ fontWeight: n.kind === 'title' ? 650 : 500 }}>{n.text}</div>
-              {n.description && (
-                <div style={{ fontSize: 11.5, opacity: 0.78, marginTop: 3 }}>{n.description}</div>
-              )}
-            </div>
-          ))}
+          {pageNotes.map((n) =>
+            n.kind === 'title' ? (
+              <div key={n.id} style={{ flex: '1 1 100%', padding: '2px 2px 4px' }}>
+                <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--adk-ink)' }}>{n.text}</div>
+                {n.description && (
+                  <div style={{ fontSize: 12.5, color: 'var(--adk-muted)', marginTop: 3 }}>
+                    {n.description}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                key={n.id}
+                style={{
+                  flex: '0 1 320px',
+                  padding: '9px 12px',
+                  borderRadius: 9,
+                  border: '1px solid rgba(217, 119, 6, 0.25)',
+                  background: n.color || '#fef3c7',
+                  color: '#451a03',
+                  fontSize: 12,
+                  lineHeight: 1.5,
+                  boxShadow: 'var(--adk-shadow-sm)',
+                }}
+              >
+                <div style={{ fontWeight: 600 }}>{n.text}</div>
+                {n.description && (
+                  <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 3 }}>{n.description}</div>
+                )}
+              </div>
+            ),
+          )}
         </div>
       )}
 
@@ -538,111 +690,35 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
           );
         })()
       ) : (
-      <div
-        className="adk-artboard-grid"
-        style={expandedVariantId ? { gridTemplateColumns: '1fr' } : undefined}
-      >
-        {visibleVariants.map((v) => {
-          const isSelected = payload.selectedVariantId === v.id;
-          const isExpanded = expandedVariantId === v.id;
-          const wrappedHtml = injectIframeBridge(v.html, {
-            variantId: v.id,
-            props: v.props,
-            sharedTokensCss: payload.sharedTokensCss,
-          });
-          const commentCount = artifact.comments.filter(
-            (c) => c.status === 'open' && c.anchor.kind === 'element' && c.anchor.variantId === v.id,
-          ).length;
-
-          return (
-            <div key={v.id} className="adk-variant-card" data-selected={isSelected}>
-              <div className="adk-variant-head">
-                <div
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, cursor: 'pointer' }}
-                  onClick={() => void onCommitEdit({ kind: 'artboard_select', variantId: v.id })}
-                >
-                  <span className="adk-radio-dot" data-checked={isSelected} />
-                  <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {v.title}
-                  </strong>
-                  {v.recommended && <span className="adk-badge adk-badge-accent">Recommended</span>}
-                  {v.deviceFrame === 'phone' && <span className="adk-badge">iOS</span>}
-                  {commentCount > 0 && <span className="adk-badge adk-badge-warn">{commentCount} 批注</span>}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <button
-                    type="button"
-                    className={`adk-btn adk-btn-sm ${isSelected ? 'adk-btn-primary' : ''}`}
-                    onClick={() => void onCommitEdit({ kind: 'artboard_select', variantId: v.id })}
-                  >
-                    {isSelected ? (
-                      <>
-                        <IconCheck size={12} />
-                        已选
-                      </>
-                    ) : (
-                      '选择方案'
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
-                    title={isExpanded ? '恢复网格视图' : '放大查看'}
-                    onClick={() => setExpandedVariantId(isExpanded ? null : v.id)}
-                  >
-                    <IconExpand size={12} />
-                  </button>
-                </div>
-              </div>
-
-              {v.summary && (
-                <div
-                  style={{
-                    padding: '7px 12px',
-                    fontSize: 12,
-                    color: 'var(--adk-ink-2)',
-                    borderBottom: '1px solid var(--adk-border)',
-                    background: 'var(--adk-surface-2)',
-                  }}
-                >
-                  {v.summary}
-                </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+        {activeGroups.map(({ group, variants }) => (
+          <section key={group.id} className="adk-artboard-group">
+            <div className="adk-artboard-group-head">
+              <span className="adk-badge adk-badge-dark">{group.id}</span>
+              <strong style={{ fontSize: 14, color: 'var(--adk-ink)' }}>{group.title}</strong>
+              {group.verdict && (
+                <span className={`adk-badge ${group.verdict === 'pass' ? 'adk-badge-ok' : group.verdict === 'reject' ? 'adk-badge-warn' : ''}`}>
+                  {group.verdict}
+                </span>
               )}
-
-              <div
-                style={{
-                  padding: v.deviceFrame === 'phone' ? 18 : 0,
-                  display: 'flex',
-                  justifyContent: 'center',
-                  background: v.deviceFrame === 'phone' ? 'var(--adk-surface-subtle)' : '#ffffff',
-                }}
-              >
-                <iframe
-                  ref={(el) => {
-                    if (el) iframeRefs.current.set(v.id, el);
-                    else iframeRefs.current.delete(v.id);
-                  }}
-                  title={v.title}
-                  sandbox="allow-scripts"
-                  srcDoc={wrappedHtml}
-                  style={{
-                    width: v.deviceFrame === 'phone' ? 402 : '100%',
-                    height:
-                      v.deviceFrame === 'phone'
-                        ? 560
-                        : isExpanded
-                          ? Math.min(Math.max(v.h, 460), 740)
-                          : Math.min(Math.max(v.h, 320), 580),
-                    border: v.deviceFrame === 'phone' ? '8px solid #27272a' : '0',
-                    borderRadius: v.deviceFrame === 'phone' ? 32 : 0,
-                    background: '#ffffff',
-                  }}
-                />
-              </div>
             </div>
-          );
-        })}
+            <div
+              className="adk-artboard-grid"
+              style={expandedVariantId ? { gridTemplateColumns: '1fr' } : undefined}
+            >
+              {variants.map(renderVariantItem)}
+            </div>
+          </section>
+        ))}
+
+        {ungroupedVariants.length > 0 && (
+          <div
+            className="adk-artboard-grid"
+            style={expandedVariantId ? { gridTemplateColumns: '1fr' } : undefined}
+          >
+            {ungroupedVariants.map(renderVariantItem)}
+          </div>
+        )}
       </div>
       )}
 

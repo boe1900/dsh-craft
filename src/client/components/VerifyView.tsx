@@ -80,6 +80,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
   onOpenReferencedArtifact,
 }) => {
   const [viewMode, setViewMode] = useState<'report' | 'xml'>('report');
+  const [showActionMenu, setShowActionMenu] = useState(false);
   const [compareMode, setCompareMode] = useState<'side-by-side' | 'slider'>('side-by-side');
   const [sliderPct, setSliderPct] = useState(50);
   const currentXml = useMemo(
@@ -159,7 +160,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', position: 'relative' }}>
             <input
               ref={xmlInputRef}
               type="file"
@@ -173,47 +174,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                 await onCommitEdit({ kind: 'verify_xml_replace', xml });
               }}
             />
-            <button
-              type="button"
-              className="adk-btn adk-btn-sm"
-              onClick={() => xmlInputRef.current?.click()}
-            >
-              导入 XML
-            </button>
-            <button
-              type="button"
-              className="adk-btn adk-btn-sm"
-              onClick={() => {
-                const blob = new Blob([currentXml], { type: 'application/xml' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${artifact.title || 'verify'}.xml`;
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 500);
-              }}
-            >
-              <IconDownload size={12} />
-              XML
-            </button>
-            <div className="adk-seg">
-              <button
-                type="button"
-                className="adk-seg-btn"
-                data-active={viewMode === 'report'}
-                onClick={() => setViewMode('report')}
-              >
-                报告
-              </button>
-              <button
-                type="button"
-                className="adk-seg-btn"
-                data-active={viewMode === 'xml'}
-                onClick={() => setViewMode('xml')}
-              >
-                XML
-              </button>
-            </div>
+
             <div className="adk-seg">
               {(['pending', 'pass', 'reject'] as const).map((v) => (
                 <button
@@ -229,6 +190,73 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              className={`adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm ${showActionMenu ? 'adk-btn-accent' : ''}`}
+              title="导入 / 导出 / 源码"
+              onClick={() => setShowActionMenu((v) => !v)}
+            >
+              ···
+            </button>
+
+            {showActionMenu && (
+              <div
+                className="adk-doc-card"
+                style={{
+                  position: 'absolute',
+                  top: 32,
+                  right: 0,
+                  zIndex: 45,
+                  padding: 4,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                  minWidth: 152,
+                }}
+              >
+                <button
+                  type="button"
+                  className="adk-btn adk-btn-ghost adk-btn-sm"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setShowActionMenu(false);
+                    setViewMode(viewMode === 'xml' ? 'report' : 'xml');
+                  }}
+                >
+                  {viewMode === 'xml' ? '返回报告视图' : '查看 verify.xml'}
+                </button>
+                <button
+                  type="button"
+                  className="adk-btn adk-btn-ghost adk-btn-sm"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setShowActionMenu(false);
+                    xmlInputRef.current?.click();
+                  }}
+                >
+                  导入 verify.xml
+                </button>
+                <button
+                  type="button"
+                  className="adk-btn adk-btn-ghost adk-btn-sm"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setShowActionMenu(false);
+                    const blob = new Blob([currentXml], { type: 'application/xml' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${artifact.title || 'verify'}.xml`;
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 500);
+                  }}
+                >
+                  <IconDownload size={12} />
+                  导出 verify.xml
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

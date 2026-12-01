@@ -103,11 +103,18 @@ function parseFlowchart(code: string): {
   return nodes.size > 0 ? { direction, nodes, edges } : null;
 }
 
-export const MermaidRenderer: React.FC<{ code: string; caption?: string }> = ({ code, caption }) => {
+export const MermaidRenderer: React.FC<{
+  code: string;
+  caption?: string;
+  onSaveCode?: (nextCode: string) => void;
+}> = ({ code, caption, onSaveCode }) => {
   const [showSource, setShowSource] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [draft, setDraft] = useState(code);
   const seq = useMemo(() => parseSequenceDiagram(code), [code]);
   const flow = useMemo(() => (!seq ? parseFlowchart(code) : null), [code, seq]);
+
+  React.useEffect(() => setDraft(code), [code]);
 
   return (
     <div className="adk-doc-card adk-dot-canvas" style={{ padding: '12px 16px', overflow: 'hidden' }}>
@@ -343,6 +350,37 @@ export const MermaidRenderer: React.FC<{ code: string; caption?: string }> = ({ 
             </div>
           );
         })()
+      ) : onSaveCode ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <textarea
+            className="adk-input"
+            style={{ width: '100%', minHeight: 130, fontFamily: 'var(--adk-font-mono)', fontSize: 12, padding: 8 }}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+            <button
+              type="button"
+              className="adk-btn adk-btn-sm"
+              onClick={() => {
+                setDraft(code);
+                setShowSource(false);
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="adk-btn adk-btn-primary adk-btn-sm"
+              onClick={() => {
+                onSaveCode(draft);
+                setShowSource(false);
+              }}
+            >
+              保存图表
+            </button>
+          </div>
+        </div>
       ) : (
         <pre
           style={{

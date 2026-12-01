@@ -93,7 +93,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   };
 
   const [pinMode, setPinMode] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(!compact);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'comments' | 'tweaks'>('comments');
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
   const [selectedSlideId, setSelectedSlideId] = useState<string | null>(null);
@@ -101,16 +101,21 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
-  // Default to Parameters inspector when opening an HTML workbench with tweak controls.
+  // Default collapsed drawer across all canvases (Document, Slides, Artboard, Whiteboard, Verify)
+  // so every artifact opens in Artideck's clean full-width layout; auto-open Parameters on HTML when tweaks exist.
   useEffect(() => {
+    setPinMode(false);
     if (artifact?.payload.kind === 'html') {
       const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
       const openComments = artifact.comments.filter((c) => c.status === 'open').length;
       if (hasTweaks && openComments === 0) {
         setSidebarTab('tweaks');
+        setDrawerOpen(!compact);
+        return;
       }
     }
-  }, [artifact?.id, artifact?.payload.kind]);
+    setDrawerOpen(false);
+  }, [artifact?.id, artifact?.payload.kind, compact]);
 
   const handleRequestComment = (anchor: CommentAnchor) => {
     setPendingAnchor(anchor);

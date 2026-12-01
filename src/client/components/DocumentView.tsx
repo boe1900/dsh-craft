@@ -36,6 +36,22 @@ interface DocumentViewProps {
   onOpenReferencedArtifact?: (artifactId: string) => void;
 }
 
+const ToolIcon: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {children}
+  </svg>
+);
+
 export const DocumentView: React.FC<DocumentViewProps> = ({
   artifact,
   payload,
@@ -51,7 +67,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
   const [mode, setMode] = useState<'editor' | 'xml'>('editor');
   const [showOutline, setShowOutline] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [expandedResolved, setExpandedResolved] = useState<Set<string>>(new Set());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -324,7 +340,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 500);
-    setShowExportMenu(false);
+    setShowMoreMenu(false);
   };
 
   const currentBlockTypeValue = (): string => {
@@ -457,10 +473,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
   return (
     <div className="adk-doc-shell">
-      {/* Artideck Top Formatting Toolbar */}
+      {/* Artideck Single-Row Icon Toolbar */}
       <div className="adk-doc-toolbar">
         {mode === 'editor' && editor ? (
-          <div className="adk-doc-toolbar-group" style={{ flexWrap: 'wrap' }}>
+          <div className="adk-doc-toolbar-group" style={{ flexWrap: 'nowrap', flex: '1 1 auto', minWidth: 0 }}>
             <select
               className="adk-tool-select"
               aria-label="段落类型"
@@ -468,10 +484,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               onChange={(e) => applyBlockType(e.target.value)}
             >
               <option value="p">正文</option>
-              <option value="h1">Heading 1</option>
-              <option value="h2">Heading 2</option>
-              <option value="h3">Heading 3</option>
-              <option value="h4">Heading 4</option>
+              <option value="h1">标题 1</option>
+              <option value="h2">标题 2</option>
+              <option value="h3">标题 3</option>
+              <option value="h4">标题 4</option>
             </select>
 
             <span className="adk-tool-sep" />
@@ -483,7 +499,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               disabled={!editor.can().undo()}
               onClick={() => editor.chain().focus().undo().run()}
             >
-              ↩
+              <ToolIcon>
+                <path d="M4.5 6.5H10a3.5 3.5 0 1 1 0 7H7.5" />
+                <path d="M6.5 4 4 6.5 6.5 9" />
+              </ToolIcon>
             </button>
             <button
               type="button"
@@ -492,7 +511,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               disabled={!editor.can().redo()}
               onClick={() => editor.chain().focus().redo().run()}
             >
-              ↪
+              <ToolIcon>
+                <path d="M11.5 6.5H6a3.5 3.5 0 1 0 0 7h2.5" />
+                <path d="M9.5 4 12 6.5 9.5 9" />
+              </ToolIcon>
             </button>
 
             <span className="adk-tool-sep" />
@@ -504,7 +526,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('bold')}
               onClick={() => editor.chain().focus().toggleBold().run()}
             >
-              <strong>B</strong>
+              <strong style={{ fontSize: 12.5 }}>B</strong>
             </button>
             <button
               type="button"
@@ -513,7 +535,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('italic')}
               onClick={() => editor.chain().focus().toggleItalic().run()}
             >
-              <em>I</em>
+              <em style={{ fontSize: 12.5, fontFamily: 'Georgia, serif' }}>I</em>
             </button>
             <button
               type="button"
@@ -522,7 +544,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('underline')}
               onClick={() => editor.chain().focus().toggleMark('underline').run()}
             >
-              <span style={{ textDecoration: 'underline' }}>U</span>
+              <span style={{ textDecoration: 'underline', fontSize: 12.5 }}>U</span>
             </button>
             <button
               type="button"
@@ -531,7 +553,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('strike')}
               onClick={() => editor.chain().focus().toggleStrike().run()}
             >
-              <s>S</s>
+              <s style={{ fontSize: 12.5 }}>S</s>
             </button>
             <button
               type="button"
@@ -540,7 +562,11 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('code')}
               onClick={() => editor.chain().focus().toggleCode().run()}
             >
-              {'</>'}
+              <ToolIcon>
+                <path d="M5.5 5 2.5 8l3 3" />
+                <path d="m10.5 5 3 3-3 3" />
+                <path d="m9 4-2 8" />
+              </ToolIcon>
             </button>
             <button
               type="button"
@@ -549,7 +575,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('highlight')}
               onClick={() => editor.chain().focus().toggleMark('highlight').run()}
             >
-              标亮
+              <ToolIcon>
+                <path d="m9.5 3.5 3 3-6.5 6.5H3V10l6.5-6.5Z" />
+                <path d="M3 14h10" />
+              </ToolIcon>
             </button>
             <button
               type="button"
@@ -557,7 +586,11 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               title="清除文本格式"
               onClick={() => editor.chain().focus().unsetAllMarks().run()}
             >
-              清格式
+              <ToolIcon>
+                <path d="M5 4h7" />
+                <path d="M9 4 6.5 12" />
+                <path d="m11 10 3 3m0-3-3 3" />
+              </ToolIcon>
             </button>
 
             <span className="adk-tool-sep" />
@@ -569,7 +602,12 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('bulletList')}
               onClick={() => editor.chain().focus().toggleBulletList().run()}
             >
-              • 列表
+              <ToolIcon>
+                <circle cx="3.5" cy="4.5" r="0.8" fill="currentColor" stroke="none" />
+                <circle cx="3.5" cy="8" r="0.8" fill="currentColor" stroke="none" />
+                <circle cx="3.5" cy="11.5" r="0.8" fill="currentColor" stroke="none" />
+                <path d="M6.5 4.5h6.5M6.5 8h6.5M6.5 11.5h6.5" />
+              </ToolIcon>
             </button>
             <button
               type="button"
@@ -578,7 +616,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('orderedList')}
               onClick={() => editor.chain().focus().toggleOrderedList().run()}
             >
-              1. 编号
+              <ToolIcon>
+                <path d="M3 4.5h1v2M3 9.5h1.2l-1.2 2h1.3" />
+                <path d="M6.5 4.5h6.5M6.5 8h6.5M6.5 11.5h6.5" />
+              </ToolIcon>
             </button>
             <button
               type="button"
@@ -587,7 +628,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               data-active={editor.isActive('blockquote')}
               onClick={() => editor.chain().focus().toggleBlockquote().run()}
             >
-              ❝
+              <ToolIcon>
+                <path d="M4.5 6.5c0-1.4.8-2.2 2-2.5v2H5v2.5c0 1.2.8 2 1.8 2.2v1.3c-1.8-.3-2.3-1.6-2.3-3.5v-2Z" />
+                <path d="M10 6.5c0-1.4.8-2.2 2-2.5v2h-1.5v2.5c0 1.2.8 2 1.8 2.2v1.3c-1.8-.3-2.3-1.6-2.3-3.5v-2Z" />
+              </ToolIcon>
             </button>
 
             <span className="adk-tool-sep" />
@@ -598,7 +642,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               title="左对齐"
               onClick={() => setTextAlign('left')}
             >
-              左
+              <ToolIcon>
+                <path d="M2.5 4h11M2.5 7h7.5M2.5 10h11M2.5 13h7.5" />
+              </ToolIcon>
             </button>
             <button
               type="button"
@@ -606,7 +652,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               title="居中"
               onClick={() => setTextAlign('center')}
             >
-              中
+              <ToolIcon>
+                <path d="M2.5 4h11M4.2 7h7.6M2.5 10h11M4.2 13h7.6" />
+              </ToolIcon>
             </button>
             <button
               type="button"
@@ -614,7 +662,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               title="右对齐"
               onClick={() => setTextAlign('right')}
             >
-              右
+              <ToolIcon>
+                <path d="M2.5 4h11M6 7h7.5M2.5 10h11M6 13h7.5" />
+              </ToolIcon>
             </button>
 
             <span className="adk-tool-sep" />
@@ -627,15 +677,6 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
             </button>
             <button type="button" className="adk-tool-btn" title="插入数据图表" onClick={() => insertBlock('docChart')}>
               + Chart
-            </button>
-            <button type="button" className="adk-tool-btn" title="插入公式块" onClick={() => insertBlock('docMathBlock')}>
-              + 公式
-            </button>
-            <button type="button" className="adk-tool-btn" title="插入代码块" onClick={() => insertBlock('codeBlock')}>
-              + 代码
-            </button>
-            <button type="button" className="adk-tool-btn" title="插入分割线" onClick={() => insertBlock('horizontalRule')}>
-              + 分割线
             </button>
 
             {statusNotice && (
@@ -653,8 +694,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           </div>
         )}
 
-        {/* Right Actions: Outline, Import, Mount WB, Export, Mode Toggle */}
-        <div className="adk-doc-toolbar-group" style={{ position: 'relative' }}>
+        {/* Compact Right Actions: Overflow Menu + Mode Toggle */}
+        <div className="adk-doc-toolbar-group" style={{ position: 'relative', flexShrink: 0 }}>
           <input
             ref={xmlFileInputRef}
             type="file"
@@ -670,84 +711,142 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
             onChange={(e) => void handleWhiteboardUpload(e)}
           />
 
-          {liveHeadings.length > 0 && mode === 'editor' && (
-            <button
-              type="button"
-              className={`adk-btn adk-btn-sm ${showOutline ? 'adk-btn-accent' : ''}`}
-              onClick={() => setShowOutline((v) => !v)}
-            >
-              <IconDocument size={12} />
-              大纲 ({liveHeadings.length})
-            </button>
-          )}
-
           <button
             type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => xmlFileInputRef.current?.click()}
-            title="导入 Artideck doc.xml 文件"
+            className={`adk-tool-btn ${showMoreMenu ? 'adk-btn-accent' : ''}`}
+            title="插入更多块、大纲与导入导出"
+            onClick={() => {
+              setShowOutline(false);
+              setShowMoreMenu((v) => !v);
+            }}
           >
-            导入 XML
-          </button>
-          <button
-            type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => wbFileInputRef.current?.click()}
-            title="挂载 Excalidraw 白板 scene JSON"
-          >
-            挂载白板
-          </button>
-
-          <button
-            type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => setShowExportMenu((v) => !v)}
-          >
-            <IconDownload size={12} />
-            导出
+            <ToolIcon>
+              <circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
+            </ToolIcon>
           </button>
 
-          {showExportMenu && (
+          {showMoreMenu && (
             <div
               className="adk-doc-card"
               style={{
                 position: 'absolute',
                 top: 32,
-                right: 112,
+                right: 78,
                 zIndex: 45,
                 padding: 4,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 2,
-                minWidth: 132,
+                minWidth: 162,
               }}
             >
+              {mode === 'editor' && editor && (
+                <>
+                  <button
+                    type="button"
+                    className="adk-btn adk-btn-ghost adk-btn-sm"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      insertBlock('docMathBlock');
+                    }}
+                  >
+                    + 公式块 (LaTeX)
+                  </button>
+                  <button
+                    type="button"
+                    className="adk-btn adk-btn-ghost adk-btn-sm"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      insertBlock('codeBlock');
+                    }}
+                  >
+                    + 代码块
+                  </button>
+                  <button
+                    type="button"
+                    className="adk-btn adk-btn-ghost adk-btn-sm"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      insertBlock('horizontalRule');
+                    }}
+                  >
+                    + 分割线
+                  </button>
+                  <div style={{ height: 1, background: 'var(--adk-line-soft)', margin: '2px 4px' }} />
+                </>
+              )}
+              {liveHeadings.length > 0 && mode === 'editor' && (
+                <button
+                  type="button"
+                  className="adk-btn adk-btn-ghost adk-btn-sm"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowOutline((v) => !v);
+                  }}
+                >
+                  <IconDocument size={12} />
+                  大纲目录 ({liveHeadings.length})
+                </button>
+              )}
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
                 style={{ justifyContent: 'flex-start' }}
-                onClick={() =>
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  xmlFileInputRef.current?.click();
+                }}
+              >
+                导入 doc.xml
+              </button>
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  wbFileInputRef.current?.click();
+                }}
+              >
+                挂载白板 JSON
+              </button>
+              <div style={{ height: 1, background: 'var(--adk-line-soft)', margin: '2px 4px' }} />
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setShowMoreMenu(false);
                   triggerDownload(
                     `${artifact.title || 'doc'}.xml`,
                     editor ? tiptapJsonToDocXml(editor.getJSON()) : currentXml,
                     'application/xml',
-                  )
-                }
+                  );
+                }}
               >
+                <IconDownload size={12} />
                 导出 doc.xml
               </button>
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
                 style={{ justifyContent: 'flex-start' }}
-                onClick={() =>
+                onClick={() => {
+                  setShowMoreMenu(false);
                   triggerDownload(
                     `${artifact.title || 'doc'}.md`,
                     extractMarkdownFromBlocks(blocks),
                     'text/markdown',
-                  )
-                }
+                  );
+                }}
               >
+                <IconDownload size={12} />
                 导出 Markdown
               </button>
             </div>
@@ -767,6 +866,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 data-active={mode === m}
                 onClick={() => {
                   setSelectionPop(null);
+                  setShowMoreMenu(false);
                   if (m === 'xml' && editor) {
                     const liveXml = tiptapJsonToDocXml(editor.getJSON());
                     setXmlDraft(liveXml);

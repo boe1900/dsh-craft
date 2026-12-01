@@ -2,27 +2,49 @@ import type { Context } from '@deepseek-ai/cordis';
 
 export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式 Artifact 规范
 
-当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 \`artifact_create\` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。
+当用户需要制作演示文稿（Slides）、对比 UI/架构方案（Artboard）、交互式调试组件/模拟器（HTML Bench）、评审设计文档（Document）、绘制拓扑草图（Whiteboard）或展示核查报告（Verify）时，优先调用 \`artifact_create\` 渲染交互卡片，而不是输出大段 Markdown 文字墙。
 
-### 核心生成与增量更新约束
-1. **Slides（支持 Artideck \`deck.xml\` 与结构化 \`slides\`）**：
-   - 可直接传入 \`payload: { kind: "slides", xml: "<deck ...><theme .../><slide ...>...</slide></deck>" }\`（支持 \`<group>\`、\`<col>\`、\`<big>\`、\`<fact>\`、\`<magic><step><![CDATA[...]]></step></magic>\`、\`<embed whiteboard="..." frame="..." />\` 与 \`<notes>\`）或结构化 \`slides\` 数组，磁盘统一落盘为 \`slides/<id>/deck.xml\`。
-   - 后续修改必须调用 \`artifact_patch_slides\`，保留未改动页面的 \`slideId\`、\`blockId\`、用户拖拽产生的 \`free\` 像素坐标与 \`style\` Look 属性，禁止整套重建覆盖。
-   - 若 \`artifact_get\` 返回 \`W_SLIDE_OVERFLOW\` 诊断告警，主动精简文案、拆页或启用 \`zoom\` / \`fit: "shrink"\`。
-2. **Artboard 与 HTML Bench**：
-   - Artboard 支持多页 \`pages: [{ id, name }]\`、卡片分组 \`groups\`、流程连线 \`edges\`、便签 \`notes\` 与共享样式变量 \`sharedTokensCss\`（磁盘自动拆分为 \`canvas.json\`、\`variants/<id>.html\` 与 \`pages/tokens.css\`）；HTML Bench 落盘为 \`html/<id>/index.html\`，推荐通过 \`<script type="application/json" data-craft-tweaks>\` 或 \`tweakSchema\` 声明交互调参，关键交互容器标注 \`data-art-id="..."\`。
-3. **Document（仅使用 Artideck LiteXML 格式）**：
-   - 必须通过 \`payload: { kind: "document", xml: "<doc>...</doc>" }\` 创建文档（禁止仅传旧版 \`blocks\` 数组；严禁把表格写进 \`<p>| a | b |</p>\` 或在正文写纯文本 "Chart" 占位符）：
-     - 标题/正文/行内标记：\`<h1..h4 id="...">\`、\`<p id="...">\`（内嵌 \`<b>\`、\`<code>\`、\`<mark>\`、\`<math>\`、\`<footnote ref="1"/>\`）
-     - 内联决策与跨产物引用：\`<ask id="..." prompt="..." recommend="..."><option value="...">...</option></ask>\`、\`<ref artboard="..." />\`、\`<ref html="..." />\`、\`<ref verify="..." />\`、\`<ref whiteboard="..." frame="..." embed="true" />\`
-     - 富媒体块：\`<alert id="..." type="note|tip|warning|danger"><p>...</p></alert>\`、\`<mermaid id="...">\`、\`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...]}]]></chart>\`、\`<steps id="..."><step id="..." title="...">\`、\`<table id="..."><tr><th>...</th></tr><tr><td>...</td></tr></table>\`、\`<details id="..." summary="...">\`、\`<codeblock id="..." lang="ts">\`、\`<footnote-section id="..."><def ref="1">...</def></footnote-section>\`
-   - 若引用 Excalidraw 白板（\`<ref whiteboard="..." embed="true" />\`），既可以先用 \`artifact_create\` 创建独立 \`whiteboard\` 产物（如 \`id: "pulsewatch-topology"\`，文档会自动解析并内嵌渲染对应 \`frame\`），也可以挂载于 \`payload.embeddedWhiteboards\`；增量修改调用 \`artifact_patch_doc\` 并保持 \`blockId\` 不变。
-4. **Whiteboard（Excalidraw 多页白板）**：
-   - 当系统拓扑、数据流、架构状态还在推演或用户需要直观绘制草图时，使用 \`payload: { kind: "whiteboard", pages: [{ id: "main", name: "主画布", scene: { type: "excalidraw", version: 2, elements: [...] } }] }\`（或直接传 \`scene\`）。
-   - 支持多个 \`frame\` 分区（如 \`f-pipeline\`）及多页 \`pages\`，文档可通过 \`<ref whiteboard="<id>" frame="<frameId>" embed="true" />\` 自动内嵌任意画框；增量修改调用 \`artifact_patch_whiteboard\`。
-5. **Verify（支持 Artideck \`verify.xml\` + 反幻觉约束）**：
-   - 可传入 \`payload: { kind: "verify", xml: "<verify ...><claim ...><output>...</output></claim><gap .../></verify>" }\` 或结构化 \`claims\`/\`gaps\`（磁盘自动拆分为 \`verify.xml\` 与 \`evidence/<claimId>.txt\`）。\`judge: "agent"\` 的核查项必须附带真实命令输出的 \`rawOutput\`、\`from\` 与 \`capturedAt\`；\`copiedScalars\` 中的每个数字/结论必须逐字存在于 \`rawOutput\` 中，无法验证的项目诚实填入 \`gaps\`，严禁伪造验证通过。
-6. **人类编辑保护与批注闭环**：收到 \`[Craft 反馈]\` 或工具提示 \`E_UNCONSUMED_HUMAN_EDITS\` / \`W_HUMAN_EDIT_OVERWRITTEN\` / \`E_REJECT_OPEN\` 时，必须先调用 \`artifact_get\` 读取用户最新编辑与 \`snapshotRev\`，再做局部更新并通过 \`replyToComments\` 或 \`artifact_resolve_comments\` 回复关闭对应 \`commentId\`。`;
+### 1. Document（必须使用 Artideck LiteXML \`doc.xml\`）
+- **结构强制要求**：\`payload: { kind: "document", xml: "<doc>...</doc>" }\`。严禁只传旧版 \`blocks\` 数组；严禁把表格写成 \`<p>| a | b |</p>\`；严禁在正文写纯文本 \`"Chart"\` 占位符！
+- **高表现力范式**：开篇 \`<h1>\` + 导语 \`<p>\` + 顶置 \`<alert type="note">\`（内放 \`<ref .../>\` 与关键 \`<ask>\`）→ 分节 \`<h2>/<h3>\` → 穿插 \`<mermaid>\`、\`<chart>\`、\`<steps>\`、\`<table>\`、\`<details>\`、\`<math>\`、\`<footnote-section>\`。
+- **关键标签速查**：
+  - 行内格式：\`<b>\`、\`<i>\`、\`<u>\`、\`<s>\`、\`<code>\`、\`<mark>\`、\`<a href="...">\`、\`<math>P_{99}</math>\`、\`<footnote ref="1"/>\`
+  - 行内决策与引用：\`<ask id="alert-policy" prompt="选择默认策略" recommend="adaptive"><option value="fixed">固定冷却</option><option value="adaptive">自适应冷却</option></ask>\`、\`<ref whiteboard="arch-map" frame="f-main" embed="true">架构拓扑</ref>\`、\`<ref artboard="screens" group="policy" />\`
+  - 数据图表（务必合法 JSON 放入 CDATA）：\`<chart id="c1"><![CDATA[{"version":1,"type":"bar","x":"region","series":[{"field":"p99","label":"P99 (ms)"}],"data":[{"region":"Tokyo","p99":148},{"region":"Virginia","p99":214}]}]]></chart>\`
+  - XML 转义：文本中的 \`<\`、\`&\` 需转义为 \`&lt;\`、\`&amp;\`，或在 \`<codeblock>\` / \`<chart>\` 内使用 \`<![CDATA[...]]>\`。
+
+### 2. Slides（推荐直接用 Artideck \`deck.xml\`）
+- **结构与节奏**：遵循 \`cover\` → \`fact\`（\`<big>\` + \`<fact>\`）→ \`two-cols\`（左痛点/右方案或左叙事/右 \`<embed whiteboard="..." frame="..."/>\`）→ \`code\`（\`<magic><step><![CDATA[...]]></step></magic>\`）→ \`quote\` → \`end\`；每列不超过 4 条要点，每条简洁有力，口播词写入 \`<notes>\`。
+- **标准模板**：
+  \`\`\`xml
+  <deck title="方案评审" lang="zh"><theme name="paper" appearance="light" accent="#0f766e" transition="view"/>
+    <slide id="cover" layout="cover"><kicker>ARCHITECTURE</kicker><h1>核心标题</h1><subtitle>一句话副标题</subtitle><notes>开场词</notes></slide>
+    <group id="core" title="核心对比">
+      <slide id="metrics" layout="fact"><big value="148 ms" unit="P99 实测延迟"/><fact value="-52%" label="误报率"/><fact value="99.98%" label="送达率"/></slide>
+      <slide id="split" layout="two-cols"><h2>架构演进</h2><col><h3>旧方案</h3><ul steps="true"><li>单点轮询</li><li>误报率高</li></ul></col><col><embed whiteboard="arch-map" frame="f-main"/></col></slide>
+    </group>
+  </deck>
+  \`\`\`
+- 后续局部更新调用 \`artifact_patch_slides\`，保留 \`slideId\`、\`blockId\` 与用户拖拽产生的 \`free\` / \`style\`；若收到 \`W_SLIDE_OVERFLOW\` 告警，立即精简文案或拆页。
+
+### 3. Whiteboard（Excalidraw 多页白板）
+- 使用 \`payload: { kind: "whiteboard", pages: [{ id: "main", name: "核心流程", scene: { type: "excalidraw", version: 2, elements: [...] } }] }\`。
+- **防重叠坐标守则（务必遵守）**：
+  - 先用 \`frame\` 分区（如 \`id: "f-main"\`, \`x: 40, y: 40, width: 920, height: 320, name: "主流程"\`）；
+  - 内部节点盒子统一尺寸 \`width: 180, height: 84\`，水平步进 \`x += 250\`（留足 70px 箭头通道），纵向间隔 \`y += 140\`，禁止节点重叠！
+  - 每个矩形节点内部放居中的 \`text\` 元素（\`x: box.x + 16, y: box.y + 24, width: 148, containerId: box.id\`），节点间用 \`type: "arrow"\`（\`points: [[0,0],[70,0]]\`，配 \`startBinding\`/\`endBinding\`）连接；
+  - 推荐高对比配色：主节点 \`backgroundColor: "#d1fae5", strokeColor: "#0f766e"\`、告警/判定菱形 \`type: "diamond", backgroundColor: "#fef3c7", strokeColor: "#d97706"\`、异常终端 \`backgroundColor: "#fee2e2", strokeColor: "#dc2626"\`。
+
+### 4. Artboard 与 HTML Bench
+- **Artboard**：使用 \`sharedTokensCss\` 定义 CSS 变量（\`--surface\`, \`--accent\`, \`--border\`），并通过 \`pages: [{ id: "design", name: "设计方案" }, { id: "flow", name: "流转图" }]\`、\`groups\`（选型 \`mode: "choose"\` 配 \`recommendedVariantId\`）、\`notes\`（\`kind: "sticky"\` 黄色便利贴与 \`"title"\` 横幅）及 \`edges\` / \`conditions\`（流程连线与条件节点）组织复杂界面与状态流转。
+- **HTML Bench**：完整可交互单页 \`index.html\`，通过 \`<script type="application/json" data-craft-tweaks>\` 或 \`tweakSchema\` 声明实时滑块/开关/配色调参控件，交互容器标注 \`data-art-id="..."\`。
+
+### 5. Verify（\`verify.xml\` + 反幻觉约束）
+- 推荐使用 \`payload: { kind: "verify", xml: "<verify title=\\"...\\"><p>...</p><claim id=\\"c1\\" judge=\\"agent\\" from=\\"...\\" capturedAt=\\"...\\"><title>...</title><result><code>4 passed</code></result><table>...</table><output>...</output></claim><gap id=\\"g1\\"><title>...</title><why>...</why><needs>...</needs></gap><ref artboard=\\"...\\" /></verify>" }\`。
+- \`judge: "agent"\` 项的 \`result\`/\`copiedScalars\` 中每个数字和结论必须逐字存在于真实命令输出 \`rawOutput\` 中；未实测项诚实写入 \`<gap>\`，严禁伪造验证通过。
+
+### 6. 人类编辑保护与批注闭环
+- 收到 \`[Craft 反馈]\` 或 \`E_UNCONSUMED_HUMAN_EDITS\` / \`W_HUMAN_EDIT_OVERWRITTEN\` / \`E_REJECT_OPEN\` 时，必须先调用 \`artifact_get\` 获取最新状态与 \`snapshotRev\`，再局部更新并通过 \`replyToComments\` / \`artifact_resolve_comments\` 回复关闭对应批注。`;
 
 export function registerCraftPrompt(ctx: Context): void {
   const sp = (ctx as unknown as {

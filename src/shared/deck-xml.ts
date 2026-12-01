@@ -93,7 +93,19 @@ function parseSlideElement(
         continue;
       }
       if (tag === 'p') {
-        const text = extractPlainText(child.children).trim();
+        const iconNode = child.children.find(
+          (c): c is XmlNode => typeof c !== 'string' && c.tag === 'icon',
+        );
+        const iconName = iconNode?.attrs.name ?? '';
+        const iconPrefix =
+          iconName.includes('check') || iconName.includes('shield')
+            ? '✓ '
+            : iconName.includes('alert') || iconName.includes('warn')
+              ? '⚠ '
+              : iconName
+                ? '✦ '
+                : '';
+        const text = `${iconPrefix}${extractPlainText(child.children).trim()}`.trim();
         const refNode = child.children.find(
           (c): c is XmlNode => typeof c !== 'string' && c.tag === 'ref',
         );
@@ -140,6 +152,7 @@ function parseSlideElement(
           blockId: nextId('met'),
           type: 'metric',
           content: label ? `${val}\n${label}` : val,
+          ...(tag === 'big' ? { style: { size: 56 } } : {}),
           slot,
         });
         continue;

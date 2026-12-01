@@ -327,20 +327,21 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     }
     if (block.type === 'metric') {
       const [val = '', ...rest] = block.content.split('\n');
+      const isHero = (block.style?.size ?? 0) >= 50;
       return (
         <div
           style={{
-            padding: '16px 20px',
+            padding: isHero ? '6px 0 14px' : '16px 20px',
             borderRadius: 10,
-            borderLeft: `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
-            background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)',
+            borderLeft: isHero ? undefined : `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
+            background: isHero ? undefined : isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)',
           }}
         >
-          <div style={{ fontSize: 34, fontWeight: 700, color: payload.accentColor || 'var(--adk-accent)' }}>
+          <div style={{ fontSize: isHero ? 56 : 34, fontWeight: 700, color: payload.accentColor || 'var(--adk-accent)' }}>
             {val}
           </div>
           {rest.length > 0 && (
-            <div style={{ fontSize: 16, opacity: 0.78, marginTop: 4 }}>{rest.join(' ')}</div>
+            <div style={{ fontSize: isHero ? 20 : 16, opacity: 0.78, marginTop: 4 }}>{rest.join(' ')}</div>
           )}
         </div>
       );
@@ -587,8 +588,8 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         </div>
       ) : viewMode === 'grid' ? (
         <div className="adk-scroll-area">
-          <div className="adk-slide-grid">
-            {payload.slides.map((s, idx) => (
+          {(() => {
+            const renderGridCard = (s: Slide, idx: number) => (
               <div
                 key={s.slideId}
                 className="adk-slide-grid-card"
@@ -655,8 +656,44 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                   </div>
                 </div>
               </div>
-            ))}
-          </div>
+            );
+
+            if (payload.groups.length === 0) {
+              return <div className="adk-slide-grid">{payload.slides.map(renderGridCard)}</div>;
+            }
+
+            const rendered = new Set<string>();
+            const sections: React.ReactNode[] = [];
+            payload.slides.forEach((s, idx) => {
+              if (rendered.has(s.slideId)) return;
+              if (s.groupId) {
+                const grp = payload.groups.find((g) => g.id === s.groupId);
+                const grpSlides = payload.slides
+                  .map((gs, gIdx) => ({ gs, gIdx }))
+                  .filter(({ gs }) => gs.groupId === s.groupId);
+                grpSlides.forEach(({ gs }) => rendered.add(gs.slideId));
+                sections.push(
+                  <div key={`grp-${s.groupId}`}>
+                    <div className="adk-slide-group-header">
+                      <span>{grp?.title ?? s.groupId}</span>
+                      <span className="adk-badge adk-tabular">{grpSlides.length}</span>
+                    </div>
+                    <div className="adk-slide-grid">
+                      {grpSlides.map(({ gs, gIdx }) => renderGridCard(gs, gIdx))}
+                    </div>
+                  </div>,
+                );
+              } else {
+                rendered.add(s.slideId);
+                sections.push(
+                  <div key={`single-${s.slideId}`} className="adk-slide-grid" style={{ marginBottom: 12 }}>
+                    {renderGridCard(s, idx)}
+                  </div>,
+                );
+              }
+            });
+            return <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{sections}</div>;
+          })()}
         </div>
       ) : (
         <div className="adk-slides-workspace">
@@ -701,6 +738,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                 ref={canvasRef}
                 className="adk-slide-canvas"
                 data-theme={isDark ? 'dark' : 'light'}
+                data-theme-preset={payload.themePreset}
                 style={{
                   transform: `scale(${scale * (activeSlide.zoom ?? 1)})`,
                   cursor: pinMode ? 'crosshair' : 'default',
@@ -720,88 +758,120 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                   });
                 }}
               >
-                {activeSlide.blocks.map((block, bIdx) => {
-                  const selected = selectedBlockId === block.blockId;
-                  const blockPins = artifact.comments.filter(
-                    (c) =>
-                      c.status === 'open' &&
-                      c.anchor.kind === 'slide_block' &&
-                      c.anchor.slideId === activeSlide.slideId &&
-                      c.anchor.blockIds.includes(block.blockId),
-                  );
-                  const st = block.style ?? {};
-                  return (
-                    <div
-                      key={block.blockId}
-                      id={`adk-blk-${block.blockId}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectBlock(block.blockId);
-                        if (pinMode) {
-                          onRequestComment({
-                            kind: 'slide_block',
-                            slideId: activeSlide.slideId,
-                            blockIds: [block.blockId],
-                            quote: block.content.slice(0, 120),
-                          });
-                        }
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        if (pinMode) return;
-                        setEditingBlockId(block.blockId);
-                        setDraftText(
-                          block.type === 'bullets' && block.items
-                            ? block.items.join('\n')
-                            : block.content,
-                        );
-                      }}
-                      onMouseDown={(e) => {
-                        if (pinMode || editingBlockId === block.blockId) return;
-                        dragRef.current = {
-                          blockId: block.blockId,
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          origX: st.x ?? 72,
-                          origY: st.y ?? 64 + bIdx * 96,
-                        };
-                      }}
-                      style={{
-                        position: activeSlide.free && st.x !== undefined ? 'absolute' : 'relative',
-                        left: activeSlide.free ? st.x : undefined,
-                        top: activeSlide.free ? st.y : undefined,
-                        width:
-                          activeSlide.free && st.w
-                            ? st.w === 'fill'
-                              ? 1208 - (st.x ?? 72)
-                              : st.w
-                            : undefined,
-                        outline: selected
-                          ? '2px solid var(--adk-accent)'
-                          : '1px dashed transparent',
-                        outlineOffset: 4,
-                        borderRadius: st.radius ?? 6,
-                        padding: st.pad ?? 4,
-                        opacity: st.opacity !== undefined ? st.opacity / 100 : undefined,
-                        textAlign: st.align,
-                        fontWeight: st.weight,
-                        lineHeight: st.leading,
-                        letterSpacing: st.tracking ? `${st.tracking}px` : undefined,
-                        border: st.border ? `1px ${st.border} currentColor` : undefined,
-                      }}
-                    >
-                      {renderBlockContent(block)}
-                      {blockPins.length > 0 && (
-                        <span
-                          className="adk-badge adk-badge-warn"
-                          style={{ position: 'absolute', top: -12, right: -6 }}
-                        >
-                          {blockPins.length} 批注
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                {(() => {
+                  const renderEditableBlock = (block: SlideBlock, bIdx: number) => {
+                    const selected = selectedBlockId === block.blockId;
+                    const blockPins = artifact.comments.filter(
+                      (c) =>
+                        c.status === 'open' &&
+                        c.anchor.kind === 'slide_block' &&
+                        c.anchor.slideId === activeSlide.slideId &&
+                        c.anchor.blockIds.includes(block.blockId),
+                    );
+                    const st = block.style ?? {};
+                    return (
+                      <div
+                        key={block.blockId}
+                        id={`adk-blk-${block.blockId}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectBlock(block.blockId);
+                          if (pinMode) {
+                            onRequestComment({
+                              kind: 'slide_block',
+                              slideId: activeSlide.slideId,
+                              blockIds: [block.blockId],
+                              quote: block.content.slice(0, 120),
+                            });
+                          }
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          if (pinMode) return;
+                          setEditingBlockId(block.blockId);
+                          setDraftText(
+                            block.type === 'bullets' && block.items
+                              ? block.items.join('\n')
+                              : block.content,
+                          );
+                        }}
+                        onMouseDown={(e) => {
+                          if (pinMode || editingBlockId === block.blockId) return;
+                          dragRef.current = {
+                            blockId: block.blockId,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            origX: st.x ?? 72,
+                            origY: st.y ?? 64 + bIdx * 96,
+                          };
+                        }}
+                        style={{
+                          position: activeSlide.free && st.x !== undefined ? 'absolute' : 'relative',
+                          left: activeSlide.free ? st.x : undefined,
+                          top: activeSlide.free ? st.y : undefined,
+                          width:
+                            activeSlide.free && st.w
+                              ? st.w === 'fill'
+                                ? 1208 - (st.x ?? 72)
+                                : st.w
+                              : undefined,
+                          outline: selected
+                            ? '2px solid var(--adk-accent)'
+                            : '1px dashed transparent',
+                          outlineOffset: 4,
+                          borderRadius: st.radius ?? 6,
+                          padding: st.pad ?? 4,
+                          opacity: st.opacity !== undefined ? st.opacity / 100 : undefined,
+                          textAlign: st.align,
+                          fontWeight: st.weight,
+                          lineHeight: st.leading,
+                          letterSpacing: st.tracking ? `${st.tracking}px` : undefined,
+                          border: st.border ? `1px ${st.border} currentColor` : undefined,
+                        }}
+                      >
+                        {renderBlockContent(block)}
+                        {blockPins.length > 0 && (
+                          <span
+                            className="adk-badge adk-badge-warn"
+                            style={{ position: 'absolute', top: -12, right: -6 }}
+                          >
+                            {blockPins.length} 批注
+                          </span>
+                        )}
+                      </div>
+                    );
+                  };
+
+                  if (!activeSlide.free && activeSlide.layout === 'two_column') {
+                    const headers = activeSlide.blocks.filter((b) => b.slot === 'header');
+                    const lefts = activeSlide.blocks.filter((b) => b.slot === 'left' || b.slot === 'main');
+                    const rights = activeSlide.blocks.filter((b) => b.slot === 'right');
+                    return (
+                      <>
+                        {headers.map((b, i) => renderEditableBlock(b, i))}
+                        <div className="adk-slide-two-col">
+                          <div className="adk-slide-col">{lefts.map((b, i) => renderEditableBlock(b, i))}</div>
+                          <div className="adk-slide-col">{rights.map((b, i) => renderEditableBlock(b, i))}</div>
+                        </div>
+                      </>
+                    );
+                  }
+                  if (!activeSlide.free && activeSlide.layout === 'fact') {
+                    const hero = activeSlide.blocks.filter((b) => b.type !== 'metric' || (b.style?.size ?? 0) >= 50);
+                    const subs = activeSlide.blocks.filter((b) => b.type === 'metric' && (b.style?.size ?? 0) < 50);
+                    return (
+                      <>
+                        {hero.map((b, i) => renderEditableBlock(b, i))}
+                        {subs.length > 0 && (
+                          <div className="adk-slide-fact-grid">
+                            {subs.map((b, i) => renderEditableBlock(b, i))}
+                          </div>
+                        )}
+                      </>
+                    );
+                  }
+                  return activeSlide.blocks.map((b, i) => renderEditableBlock(b, i));
+                })()}
               </div>
             </div>
 

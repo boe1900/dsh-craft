@@ -142,7 +142,23 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
   const visibleVariants = expandedVariantId
     ? pageVariants.filter((v) => v.id === expandedVariantId)
     : pageVariants;
-  const pageNotes = (payload.notes ?? []).filter((n) => !activePage || !n.page || n.page === activePage);
+  const pageNotes = (payload.notes ?? []).filter(
+    (n) => (!activePage || !n.page || n.page === activePage) && n.kind !== 'condition',
+  );
+  const pageConditions = [
+    ...payload.conditions,
+    ...(payload.notes ?? [])
+      .filter((n) => n.kind === 'condition' && (!activePage || !n.page || n.page === activePage))
+      .map((n) => ({ id: n.id, text: n.text, x: n.x, y: n.y })),
+  ];
+  const pageNodeIds = new Set([
+    ...pageVariants.map((v) => v.id),
+    ...pageConditions.map((c) => c.id),
+  ]);
+  const pageEdges = payload.edges.filter(
+    (e) => pageNodeIds.has(e.from) || pageNodeIds.has(e.to),
+  );
+  const isFlowCanvas = !expandedVariantId && pageEdges.length > 0 && pageVariants.length > 0;
   const chosenCount = payload.selectedVariantId ? 1 : 0;
 
   return (
@@ -321,6 +337,207 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
         </div>
       )}
 
+      {isFlowCanvas ? (
+        (() => {
+          const FLOW_SCALE = 0.52;
+          const NODE_W_DEFAULT = 300;
+          const NODE_H_DEFAULT = 190;
+          const COND_W = 200;
+          const COND_H = 56;
+          type NodeBox = {
+            id: string;
+            kind: 'variant' | 'condition';
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            title: string;
+            html?: string;
+            variant?: (typeof visibleVariants)[number];
+          };
+
+          const boxes = new Map<string, NodeBox>();
+          visibleVariants.forEach((v, idx) => {
+            const sx = v.x !== undefined ? v.x * FLOW_SCALE : 32 + idx * 360;
+            const sy = v.y !== undefined ? v.y * FLOW_SCALE : 40;
+            const sw = Math.min(Math.max(Math.round((v.w || 640) * FLOW_SCALE), 260), 380);
+            const sh = Math.min(Math.max(Math.round((v.h || 400) * FLOW_SCALE), 170), 260);
+            boxes.set(v.id, {
+              id: v.id,
+              kind: 'variant',
+              x: sx,
+              y: sy,
+              w: sw,
+              h: sh,
+              title: v.title,
+              html: v.html,
+              variant: v,
+            });
+          });
+          pageConditions.forEach((c, idx) => {
+            const sx = c.x !== undefined ? c.x * FLOW_SCALE : 32 + idx * 240;
+            const sy = c.y !== undefined ? c.y * FLOW_SCALE : 90;
+            boxes.set(c.id, {
+              id: c.id,
+              kind: 'condition',
+              x: sx,
+              y: sy,
+              w: COND_W,
+              h: COND_H,
+              title: c.text,
+            });
+          });
+
+          const allBoxes = [...boxes.values()];
+          const minX = Math.min(0, ...allBoxes.map((b) => b.x)) - 24;
+          const minY = Math.min(0, ...allBoxes.map((b) => b.y)) - 24;
+          const maxX = Math.max(820, ...allBoxes.map((b) => b.x + b.w)) + 48;
+          const maxY = Math.max(440, ...allBoxes.map((b) => b.y + b.h)) + 48;
+          const canvasW = maxX - minX;
+          const canvasH = maxY - minY;
+
+          return (
+            <div className="adk-flow-stage adk-dot-canvas" style={{ padding: 16 }}>
+              <div style={{ position: 'relative', width: canvasW, height: canvasH, margin: '0 auto' }}>
+                <svg
+                  width={canvasW}
+                  height={canvasH}
+                  style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+                >
+                  <defs>
+                    <marker id="adk-flow-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+                      <path d="M0,1 L8,4.5 L0,8 Z" fill="var(--adk-accent)" />
+                    </marker>
+                  </defs>
+                  {pageEdges.map((edge, eIdx) => {
+                    const fromBox = boxes.get(edge.from);
+                    const toBox = boxes.get(edge.to);
+                    if (!fromBox || !toBox) return null;
+                    const x1 = fromBox.x - minX + fromBox.w;
+                    const y1 = fromBox.y - minY + fromBox.h / 2;
+                    const x2 = toBox.x - minX;
+                    const y2 = toBox.y - minY + toBox.h / 2;
+                    const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+                    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+                    const midX = (x1 + x2) / 2;
+                    const midY = (y1 + y2) / 2;
+                    return (
+                      <g key={edge.id || eIdx}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="var(--adk-accent)"
+                          strokeWidth={1.8}
+                          markerEnd="url(#adk-flow-arrow)"
+                        />
+                        {edge.label && (
+                          <g transform={`translate(${midX}, ${midY})`}>
+                            <rect
+                              x={-Math.min(120, edge.label.length * 6 + 12)}
+                              y={-11}
+                              width={Math.min(240, edge.label.length * 12 + 24)}
+                              height={22}
+                              rx={11}
+                              fill="var(--adk-surface)"
+                              stroke="var(--adk-border-strong)"
+                            />
+                            <text
+                              textAnchor="middle"
+                              dominantBaseline="central"
+                              fontSize={11}
+                              fontWeight={500}
+                              fill="var(--adk-ink)"
+                            >
+                              {edge.label}
+                            </text>
+                          </g>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                {allBoxes.map((box) => {
+                  if (box.kind === 'condition') {
+                    return (
+                      <div
+                        key={box.id}
+                        style={{
+                          position: 'absolute',
+                          left: box.x - minX,
+                          top: box.y - minY,
+                          width: box.w,
+                          minHeight: box.h,
+                          padding: '10px 14px',
+                          borderRadius: 999,
+                          border: '1.5px solid #d97706',
+                          background: '#fef3c7',
+                          color: '#78350f',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          textAlign: 'center',
+                          boxShadow: '0 6px 18px rgba(0,0,0,0.08)',
+                        }}
+                      >
+                        ◆ {box.title}
+                      </div>
+                    );
+                  }
+                  const v = box.variant!;
+                  const wrappedHtml = injectIframeBridge(v.html, {
+                    variantId: v.id,
+                    props: v.props,
+                    sharedTokensCss: payload.sharedTokensCss,
+                  });
+                  return (
+                    <div
+                      key={box.id}
+                      className="adk-variant-card"
+                      style={{
+                        position: 'absolute',
+                        left: box.x - minX,
+                        top: box.y - minY,
+                        width: box.w,
+                      }}
+                    >
+                      <div className="adk-variant-head" style={{ padding: '6px 10px' }}>
+                        <strong style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {v.title}
+                        </strong>
+                        <button
+                          type="button"
+                          className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+                          onClick={() => setExpandedVariantId(v.id)}
+                          title="放大查看"
+                        >
+                          <IconExpand size={11} />
+                        </button>
+                      </div>
+                      <iframe
+                        title={v.title}
+                        sandbox="allow-scripts"
+                        srcDoc={wrappedHtml}
+                        style={{
+                          width: v.w || NODE_W_DEFAULT * 2,
+                          height: v.h || NODE_H_DEFAULT * 2,
+                          transform: `scale(${box.w / (v.w || NODE_W_DEFAULT * 2)})`,
+                          transformOrigin: 'top left',
+                          border: 0,
+                          background: '#fff',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()
+      ) : (
       <div
         className="adk-artboard-grid"
         style={expandedVariantId ? { gridTemplateColumns: '1fr' } : undefined}
@@ -427,6 +644,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
           );
         })}
       </div>
+      )}
 
       <div className="adk-floating-dock-wrap">
         <div className="adk-floating-dock adk-tabular">

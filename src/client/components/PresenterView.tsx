@@ -49,137 +49,181 @@ export const SlideStaticStage: React.FC<{
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-color-scheme: dark)').matches);
 
+  const renderStaticBlock = (block: Slide['blocks'][number]) => {
+    const visible = typeof block.step === 'number' ? stepIndex >= block.step : true;
+    if (!visible) return null;
+
+    const baseStyle: React.CSSProperties = {
+      fontSize: block.style?.size ? `${block.style.size}px` : undefined,
+      fontWeight: block.style?.weight,
+      lineHeight: block.style?.leading,
+      letterSpacing: block.style?.tracking ? `${block.style.tracking}px` : undefined,
+      textAlign: block.style?.align,
+      padding: block.style?.pad ? `${block.style.pad}px` : undefined,
+      borderRadius: block.style?.radius ? `${block.style.radius}px` : undefined,
+      opacity: block.style?.opacity !== undefined ? block.style.opacity / 100 : undefined,
+      ...(slide.free && block.style?.x !== undefined
+        ? {
+            position: 'absolute',
+            left: block.style.x,
+            top: block.style.y ?? 0,
+            width: block.style.w === 'fill' ? 1208 - block.style.x : block.style.w,
+            height: block.style.h,
+          }
+        : {}),
+    };
+
+    if (block.type === 'label') {
+      return (
+        <div
+          key={block.blockId}
+          style={{
+            fontSize: 16,
+            fontWeight: 600,
+            letterSpacing: '0.12em',
+            color: payload.accentColor || '#0f766e',
+            ...baseStyle,
+          }}
+        >
+          {block.content}
+        </div>
+      );
+    }
+    if (block.type === 'title') {
+      return (
+        <h1 key={block.blockId} style={{ margin: 0, fontSize: 48, ...baseStyle }}>
+          {block.content}
+        </h1>
+      );
+    }
+    if (block.type === 'subtitle') {
+      return (
+        <p key={block.blockId} style={{ margin: 0, fontSize: 24, opacity: 0.8, ...baseStyle }}>
+          {block.content}
+        </p>
+      );
+    }
+    if (block.type === 'bullets' && block.items) {
+      const shown = block.steps ? block.items.slice(0, stepIndex) : block.items;
+      return (
+        <ul key={block.blockId} style={{ margin: 0, paddingLeft: 28, fontSize: 24, lineHeight: 1.55, ...baseStyle }}>
+          {shown.map((it, i) => (
+            <li key={i}>{it}</li>
+          ))}
+        </ul>
+      );
+    }
+    if (block.type === 'code' || block.type === 'magic_move') {
+      const code =
+        block.type === 'magic_move' && block.magicSteps?.length
+          ? block.magicSteps[Math.min(stepIndex - 1, block.magicSteps.length - 1)]
+          : block.content;
+      return (
+        <pre
+          key={block.blockId}
+          style={{
+            margin: 0,
+            padding: 20,
+            borderRadius: 10,
+            background: isDark ? '#0d1017' : '#f1f5f9',
+            fontSize: 18,
+            overflow: 'hidden',
+            ...baseStyle,
+          }}
+        >
+          <code>{code}</code>
+        </pre>
+      );
+    }
+    if (block.type === 'artifact_embed' && block.embedTarget) {
+      const wbScene = autoWhiteboards?.[block.embedTarget.artifactId] as
+        | Record<string, unknown>
+        | undefined;
+      if (wbScene) {
+        return (
+          <div key={block.blockId} style={{ borderRadius: 12, overflow: 'hidden', ...baseStyle }}>
+            <ExcalidrawRenderer
+              scene={wbScene}
+              frameId={block.embedTarget.frame}
+              title={block.content}
+            />
+          </div>
+        );
+      }
+    }
+    if (block.type === 'metric') {
+      const [val = '', ...rest] = block.content.split('\n');
+      const isHero = (block.style?.size ?? 0) >= 50;
+      return (
+        <div
+          key={block.blockId}
+          style={{
+            padding: isHero ? '8px 0 18px' : '16px 20px',
+            borderRadius: 12,
+            borderLeft: isHero ? undefined : `3px solid ${payload.accentColor || '#0f766e'}`,
+            background: isHero
+              ? undefined
+              : isDark
+                ? 'rgba(255,255,255,0.05)'
+                : 'rgba(15,118,110,0.06)',
+            ...baseStyle,
+          }}
+        >
+          <div style={{ fontSize: isHero ? 64 : 36, fontWeight: 700, color: payload.accentColor || '#0f766e' }}>
+            {val}
+          </div>
+          {rest.length > 0 && (
+            <div style={{ fontSize: isHero ? 22 : 17, opacity: 0.78, marginTop: 4 }}>{rest.join(' ')}</div>
+          )}
+        </div>
+      );
+    }
+    return (
+      <div key={block.blockId} style={{ fontSize: 22, lineHeight: 1.5, whiteSpace: 'pre-wrap', ...baseStyle }}>
+        {block.content}
+      </div>
+    );
+  };
+
+  const renderArrangedBlocks = () => {
+    if (!slide.free && slide.layout === 'two_column') {
+      const headers = slide.blocks.filter((b) => b.slot === 'header');
+      const lefts = slide.blocks.filter((b) => b.slot === 'left' || b.slot === 'main');
+      const rights = slide.blocks.filter((b) => b.slot === 'right');
+      return (
+        <>
+          {headers.map(renderStaticBlock)}
+          <div className="adk-slide-two-col">
+            <div className="adk-slide-col">{lefts.map(renderStaticBlock)}</div>
+            <div className="adk-slide-col">{rights.map(renderStaticBlock)}</div>
+          </div>
+        </>
+      );
+    }
+    if (!slide.free && slide.layout === 'fact') {
+      const hero = slide.blocks.filter((b) => b.type !== 'metric' || (b.style?.size ?? 0) >= 50);
+      const subs = slide.blocks.filter((b) => b.type === 'metric' && (b.style?.size ?? 0) < 50);
+      return (
+        <>
+          {hero.map(renderStaticBlock)}
+          {subs.length > 0 && <div className="adk-slide-fact-grid">{subs.map(renderStaticBlock)}</div>}
+        </>
+      );
+    }
+    return slide.blocks.map(renderStaticBlock);
+  };
+
   return (
     <div
       className="adk-slide-canvas"
       data-theme={isDark ? 'dark' : 'light'}
+      data-theme-preset={payload.themePreset}
       style={{
         position: 'relative',
         transform: slide.zoom ? `scale(${slide.zoom})` : undefined,
       }}
     >
-      {slide.blocks.map((block) => {
-        const visible =
-          typeof block.step === 'number' ? stepIndex >= block.step : true;
-        if (!visible) return null;
-
-        const baseStyle: React.CSSProperties = {
-          fontSize: block.style?.size ? `${block.style.size}px` : undefined,
-          fontWeight: block.style?.weight,
-          lineHeight: block.style?.leading,
-          letterSpacing: block.style?.tracking ? `${block.style.tracking}px` : undefined,
-          textAlign: block.style?.align,
-          padding: block.style?.pad ? `${block.style.pad}px` : undefined,
-          borderRadius: block.style?.radius ? `${block.style.radius}px` : undefined,
-          opacity: block.style?.opacity !== undefined ? block.style.opacity / 100 : undefined,
-          ...(slide.free && block.style?.x !== undefined
-            ? {
-                position: 'absolute',
-                left: block.style.x,
-                top: block.style.y ?? 0,
-                width: block.style.w === 'fill' ? 1208 - block.style.x : block.style.w,
-                height: block.style.h,
-              }
-            : {}),
-        };
-
-        if (block.type === 'title') {
-          return (
-            <h1 key={block.blockId} style={{ margin: 0, fontSize: 48, ...baseStyle }}>
-              {block.content}
-            </h1>
-          );
-        }
-        if (block.type === 'subtitle') {
-          return (
-            <p key={block.blockId} style={{ margin: 0, fontSize: 24, opacity: 0.8, ...baseStyle }}>
-              {block.content}
-            </p>
-          );
-        }
-        if (block.type === 'bullets' && block.items) {
-          const shown = block.steps ? block.items.slice(0, stepIndex) : block.items;
-          return (
-            <ul key={block.blockId} style={{ margin: 0, paddingLeft: 28, fontSize: 24, lineHeight: 1.55, ...baseStyle }}>
-              {shown.map((it, i) => (
-                <li key={i}>{it}</li>
-              ))}
-            </ul>
-          );
-        }
-        if (block.type === 'code' || block.type === 'magic_move') {
-          const code =
-            block.type === 'magic_move' && block.magicSteps?.length
-              ? block.magicSteps[Math.min(stepIndex - 1, block.magicSteps.length - 1)]
-              : block.content;
-          return (
-            <pre
-              key={block.blockId}
-              style={{
-                margin: 0,
-                padding: 20,
-                borderRadius: 10,
-                background: isDark ? '#0d1017' : '#f1f5f9',
-                fontSize: 18,
-                overflow: 'hidden',
-                ...baseStyle,
-              }}
-            >
-              <code>{code}</code>
-            </pre>
-          );
-        }
-        if (block.type === 'artifact_embed' && block.embedTarget) {
-          const wbScene = autoWhiteboards?.[block.embedTarget.artifactId] as
-            | Record<string, unknown>
-            | undefined;
-          if (wbScene) {
-            return (
-              <div
-                key={block.blockId}
-                style={{
-                  borderRadius: 12,
-                  overflow: 'hidden',
-                  ...baseStyle,
-                }}
-              >
-                <ExcalidrawRenderer
-                  scene={wbScene}
-                  frameId={block.embedTarget.frame}
-                  title={block.content}
-                />
-              </div>
-            );
-          }
-        }
-        if (block.type === 'metric') {
-          const [val = '', ...rest] = block.content.split('\n');
-          return (
-            <div
-              key={block.blockId}
-              style={{
-                padding: '16px 20px',
-                borderRadius: 12,
-                borderLeft: `4px solid ${payload.accentColor || '#0f766e'}`,
-                background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,118,110,0.06)',
-                ...baseStyle,
-              }}
-            >
-              <div style={{ fontSize: 38, fontWeight: 700, color: payload.accentColor || '#0f766e' }}>
-                {val}
-              </div>
-              {rest.length > 0 && (
-                <div style={{ fontSize: 18, opacity: 0.78, marginTop: 4 }}>{rest.join(' ')}</div>
-              )}
-            </div>
-          );
-        }
-        return (
-          <div key={block.blockId} style={{ fontSize: 22, lineHeight: 1.5, whiteSpace: 'pre-wrap', ...baseStyle }}>
-            {block.content}
-          </div>
-        );
-      })}
+      {renderArrangedBlocks()}
 
       {inkStrokes && inkStrokes.length > 0 && (
         <svg

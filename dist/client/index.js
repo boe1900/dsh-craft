@@ -1636,144 +1636,198 @@ function getSlideMaxSteps(slide) {
 }
 const SlideStaticStage = ({ slide, payload, stepIndex, autoWhiteboards, laser, inkStrokes })=>{
     const isDark = payload.theme === 'dark' || payload.theme === 'auto' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    const renderStaticBlock = (block)=>{
+        const visible = typeof block.step === 'number' ? stepIndex >= block.step : true;
+        if (!visible) return null;
+        const baseStyle = {
+            fontSize: block.style?.size ? `${block.style.size}px` : undefined,
+            fontWeight: block.style?.weight,
+            lineHeight: block.style?.leading,
+            letterSpacing: block.style?.tracking ? `${block.style.tracking}px` : undefined,
+            textAlign: block.style?.align,
+            padding: block.style?.pad ? `${block.style.pad}px` : undefined,
+            borderRadius: block.style?.radius ? `${block.style.radius}px` : undefined,
+            opacity: block.style?.opacity !== undefined ? block.style.opacity / 100 : undefined,
+            ...slide.free && block.style?.x !== undefined ? {
+                position: 'absolute',
+                left: block.style.x,
+                top: block.style.y ?? 0,
+                width: block.style.w === 'fill' ? 1208 - block.style.x : block.style.w,
+                height: block.style.h
+            } : {}
+        };
+        if (block.type === 'label') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    fontSize: 16,
+                    fontWeight: 600,
+                    letterSpacing: '0.12em',
+                    color: payload.accentColor || '#0f766e',
+                    ...baseStyle
+                },
+                children: block.content
+            }, block.blockId);
+        }
+        if (block.type === 'title') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h1", {
+                style: {
+                    margin: 0,
+                    fontSize: 48,
+                    ...baseStyle
+                },
+                children: block.content
+            }, block.blockId);
+        }
+        if (block.type === 'subtitle') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                style: {
+                    margin: 0,
+                    fontSize: 24,
+                    opacity: 0.8,
+                    ...baseStyle
+                },
+                children: block.content
+            }, block.blockId);
+        }
+        if (block.type === 'bullets' && block.items) {
+            const shown = block.steps ? block.items.slice(0, stepIndex) : block.items;
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
+                style: {
+                    margin: 0,
+                    paddingLeft: 28,
+                    fontSize: 24,
+                    lineHeight: 1.55,
+                    ...baseStyle
+                },
+                children: shown.map((it, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
+                        children: it
+                    }, i))
+            }, block.blockId);
+        }
+        if (block.type === 'code' || block.type === 'magic_move') {
+            const code = block.type === 'magic_move' && block.magicSteps?.length ? block.magicSteps[Math.min(stepIndex - 1, block.magicSteps.length - 1)] : block.content;
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
+                style: {
+                    margin: 0,
+                    padding: 20,
+                    borderRadius: 10,
+                    background: isDark ? '#0d1017' : '#f1f5f9',
+                    fontSize: 18,
+                    overflow: 'hidden',
+                    ...baseStyle
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                    children: code
+                })
+            }, block.blockId);
+        }
+        if (block.type === 'artifact_embed' && block.embedTarget) {
+            const wbScene = autoWhiteboards?.[block.embedTarget.artifactId];
+            if (wbScene) {
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        borderRadius: 12,
+                        overflow: 'hidden',
+                        ...baseStyle
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                        scene: wbScene,
+                        frameId: block.embedTarget.frame,
+                        title: block.content
+                    })
+                }, block.blockId);
+            }
+        }
+        if (block.type === 'metric') {
+            const [val = '', ...rest] = block.content.split('\n');
+            const isHero = (block.style?.size ?? 0) >= 50;
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    padding: isHero ? '8px 0 18px' : '16px 20px',
+                    borderRadius: 12,
+                    borderLeft: isHero ? undefined : `3px solid ${payload.accentColor || '#0f766e'}`,
+                    background: isHero ? undefined : isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,118,110,0.06)',
+                    ...baseStyle
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            fontSize: isHero ? 64 : 36,
+                            fontWeight: 700,
+                            color: payload.accentColor || '#0f766e'
+                        },
+                        children: val
+                    }),
+                    rest.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            fontSize: isHero ? 22 : 17,
+                            opacity: 0.78,
+                            marginTop: 4
+                        },
+                        children: rest.join(' ')
+                    })
+                ]
+            }, block.blockId);
+        }
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            style: {
+                fontSize: 22,
+                lineHeight: 1.5,
+                whiteSpace: 'pre-wrap',
+                ...baseStyle
+            },
+            children: block.content
+        }, block.blockId);
+    };
+    const renderArrangedBlocks = ()=>{
+        if (!slide.free && slide.layout === 'two_column') {
+            const headers = slide.blocks.filter((b)=>b.slot === 'header');
+            const lefts = slide.blocks.filter((b)=>b.slot === 'left' || b.slot === 'main');
+            const rights = slide.blocks.filter((b)=>b.slot === 'right');
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                children: [
+                    headers.map(renderStaticBlock),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-slide-two-col",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-slide-col",
+                                children: lefts.map(renderStaticBlock)
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-slide-col",
+                                children: rights.map(renderStaticBlock)
+                            })
+                        ]
+                    })
+                ]
+            });
+        }
+        if (!slide.free && slide.layout === 'fact') {
+            const hero = slide.blocks.filter((b)=>b.type !== 'metric' || (b.style?.size ?? 0) >= 50);
+            const subs = slide.blocks.filter((b)=>b.type === 'metric' && (b.style?.size ?? 0) < 50);
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                children: [
+                    hero.map(renderStaticBlock),
+                    subs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-slide-fact-grid",
+                        children: subs.map(renderStaticBlock)
+                    })
+                ]
+            });
+        }
+        return slide.blocks.map(renderStaticBlock);
+    };
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-slide-canvas",
         "data-theme": isDark ? 'dark' : 'light',
+        "data-theme-preset": payload.themePreset,
         style: {
             position: 'relative',
             transform: slide.zoom ? `scale(${slide.zoom})` : undefined
         },
         children: [
-            slide.blocks.map((block)=>{
-                const visible = typeof block.step === 'number' ? stepIndex >= block.step : true;
-                if (!visible) return null;
-                const baseStyle = {
-                    fontSize: block.style?.size ? `${block.style.size}px` : undefined,
-                    fontWeight: block.style?.weight,
-                    lineHeight: block.style?.leading,
-                    letterSpacing: block.style?.tracking ? `${block.style.tracking}px` : undefined,
-                    textAlign: block.style?.align,
-                    padding: block.style?.pad ? `${block.style.pad}px` : undefined,
-                    borderRadius: block.style?.radius ? `${block.style.radius}px` : undefined,
-                    opacity: block.style?.opacity !== undefined ? block.style.opacity / 100 : undefined,
-                    ...slide.free && block.style?.x !== undefined ? {
-                        position: 'absolute',
-                        left: block.style.x,
-                        top: block.style.y ?? 0,
-                        width: block.style.w === 'fill' ? 1208 - block.style.x : block.style.w,
-                        height: block.style.h
-                    } : {}
-                };
-                if (block.type === 'title') {
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h1", {
-                        style: {
-                            margin: 0,
-                            fontSize: 48,
-                            ...baseStyle
-                        },
-                        children: block.content
-                    }, block.blockId);
-                }
-                if (block.type === 'subtitle') {
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
-                        style: {
-                            margin: 0,
-                            fontSize: 24,
-                            opacity: 0.8,
-                            ...baseStyle
-                        },
-                        children: block.content
-                    }, block.blockId);
-                }
-                if (block.type === 'bullets' && block.items) {
-                    const shown = block.steps ? block.items.slice(0, stepIndex) : block.items;
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
-                        style: {
-                            margin: 0,
-                            paddingLeft: 28,
-                            fontSize: 24,
-                            lineHeight: 1.55,
-                            ...baseStyle
-                        },
-                        children: shown.map((it, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
-                                children: it
-                            }, i))
-                    }, block.blockId);
-                }
-                if (block.type === 'code' || block.type === 'magic_move') {
-                    const code = block.type === 'magic_move' && block.magicSteps?.length ? block.magicSteps[Math.min(stepIndex - 1, block.magicSteps.length - 1)] : block.content;
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                        style: {
-                            margin: 0,
-                            padding: 20,
-                            borderRadius: 10,
-                            background: isDark ? '#0d1017' : '#f1f5f9',
-                            fontSize: 18,
-                            overflow: 'hidden',
-                            ...baseStyle
-                        },
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                            children: code
-                        })
-                    }, block.blockId);
-                }
-                if (block.type === 'artifact_embed' && block.embedTarget) {
-                    const wbScene = autoWhiteboards?.[block.embedTarget.artifactId];
-                    if (wbScene) {
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            style: {
-                                borderRadius: 12,
-                                overflow: 'hidden',
-                                ...baseStyle
-                            },
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                                scene: wbScene,
-                                frameId: block.embedTarget.frame,
-                                title: block.content
-                            })
-                        }, block.blockId);
-                    }
-                }
-                if (block.type === 'metric') {
-                    const [val = '', ...rest] = block.content.split('\n');
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            padding: '16px 20px',
-                            borderRadius: 12,
-                            borderLeft: `4px solid ${payload.accentColor || '#0f766e'}`,
-                            background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,118,110,0.06)',
-                            ...baseStyle
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    fontSize: 38,
-                                    fontWeight: 700,
-                                    color: payload.accentColor || '#0f766e'
-                                },
-                                children: val
-                            }),
-                            rest.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    fontSize: 18,
-                                    opacity: 0.78,
-                                    marginTop: 4
-                                },
-                                children: rest.join(' ')
-                            })
-                        ]
-                    }, block.blockId);
-                }
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                    style: {
-                        fontSize: 22,
-                        lineHeight: 1.5,
-                        whiteSpace: 'pre-wrap',
-                        ...baseStyle
-                    },
-                    children: block.content
-                }, block.blockId);
-            }),
+            renderArrangedBlocks(),
             inkStrokes && inkStrokes.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
                 viewBox: "0 0 1280 720",
                 style: {
@@ -7782,7 +7836,22 @@ const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComme
     const activePage = payload.activePage ?? payload.pages?.[0]?.id;
     const pageVariants = activePage ? payload.variants.filter((v)=>!v.page || v.page === activePage) : payload.variants;
     const visibleVariants = expandedVariantId ? pageVariants.filter((v)=>v.id === expandedVariantId) : pageVariants;
-    const pageNotes = (payload.notes ?? []).filter((n)=>!activePage || !n.page || n.page === activePage);
+    const pageNotes = (payload.notes ?? []).filter((n)=>(!activePage || !n.page || n.page === activePage) && n.kind !== 'condition');
+    const pageConditions = [
+        ...payload.conditions,
+        ...(payload.notes ?? []).filter((n)=>n.kind === 'condition' && (!activePage || !n.page || n.page === activePage)).map((n)=>({
+                id: n.id,
+                text: n.text,
+                x: n.x,
+                y: n.y
+            }))
+    ];
+    const pageNodeIds = new Set([
+        ...pageVariants.map((v)=>v.id),
+        ...pageConditions.map((c)=>c.id)
+    ]);
+    const pageEdges = payload.edges.filter((e)=>pageNodeIds.has(e.from) || pageNodeIds.has(e.to));
+    const isFlowCanvas = !expandedVariantId && pageEdges.length > 0 && pageVariants.length > 0;
     const chosenCount = payload.selectedVariantId ? 1 : 0;
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-scroll-area adk-dot-canvas",
@@ -8042,7 +8111,226 @@ const ArtboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComme
                     })
                 ]
             }),
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            isFlowCanvas ? (()=>{
+                const FLOW_SCALE = 0.52;
+                const NODE_W_DEFAULT = 300;
+                const NODE_H_DEFAULT = 190;
+                const COND_W = 200;
+                const COND_H = 56;
+                const boxes = new Map();
+                visibleVariants.forEach((v, idx)=>{
+                    const sx = v.x !== undefined ? v.x * FLOW_SCALE : 32 + idx * 360;
+                    const sy = v.y !== undefined ? v.y * FLOW_SCALE : 40;
+                    const sw = Math.min(Math.max(Math.round((v.w || 640) * FLOW_SCALE), 260), 380);
+                    const sh = Math.min(Math.max(Math.round((v.h || 400) * FLOW_SCALE), 170), 260);
+                    boxes.set(v.id, {
+                        id: v.id,
+                        kind: 'variant',
+                        x: sx,
+                        y: sy,
+                        w: sw,
+                        h: sh,
+                        title: v.title,
+                        html: v.html,
+                        variant: v
+                    });
+                });
+                pageConditions.forEach((c, idx)=>{
+                    const sx = c.x !== undefined ? c.x * FLOW_SCALE : 32 + idx * 240;
+                    const sy = c.y !== undefined ? c.y * FLOW_SCALE : 90;
+                    boxes.set(c.id, {
+                        id: c.id,
+                        kind: 'condition',
+                        x: sx,
+                        y: sy,
+                        w: COND_W,
+                        h: COND_H,
+                        title: c.text
+                    });
+                });
+                const allBoxes = [
+                    ...boxes.values()
+                ];
+                const minX = Math.min(0, ...allBoxes.map((b)=>b.x)) - 24;
+                const minY = Math.min(0, ...allBoxes.map((b)=>b.y)) - 24;
+                const maxX = Math.max(820, ...allBoxes.map((b)=>b.x + b.w)) + 48;
+                const maxY = Math.max(440, ...allBoxes.map((b)=>b.y + b.h)) + 48;
+                const canvasW = maxX - minX;
+                const canvasH = maxY - minY;
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    className: "adk-flow-stage adk-dot-canvas",
+                    style: {
+                        padding: 16
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            position: 'relative',
+                            width: canvasW,
+                            height: canvasH,
+                            margin: '0 auto'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                                width: canvasW,
+                                height: canvasH,
+                                style: {
+                                    position: 'absolute',
+                                    inset: 0,
+                                    pointerEvents: 'none'
+                                },
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                                            id: "adk-flow-arrow",
+                                            markerWidth: "9",
+                                            markerHeight: "9",
+                                            refX: "8",
+                                            refY: "4.5",
+                                            orient: "auto",
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                                d: "M0,1 L8,4.5 L0,8 Z",
+                                                fill: "var(--adk-accent)"
+                                            })
+                                        })
+                                    }),
+                                    pageEdges.map((edge, eIdx)=>{
+                                        const fromBox = boxes.get(edge.from);
+                                        const toBox = boxes.get(edge.to);
+                                        if (!fromBox || !toBox) return null;
+                                        const x1 = fromBox.x - minX + fromBox.w;
+                                        const y1 = fromBox.y - minY + fromBox.h / 2;
+                                        const x2 = toBox.x - minX;
+                                        const y2 = toBox.y - minY + toBox.h / 2;
+                                        const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+                                        const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+                                        const midX = (x1 + x2) / 2;
+                                        const midY = (y1 + y2) / 2;
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                                    d: d,
+                                                    fill: "none",
+                                                    stroke: "var(--adk-accent)",
+                                                    strokeWidth: 1.8,
+                                                    markerEnd: "url(#adk-flow-arrow)"
+                                                }),
+                                                edge.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                                    transform: `translate(${midX}, ${midY})`,
+                                                    children: [
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                                            x: -Math.min(120, edge.label.length * 6 + 12),
+                                                            y: -11,
+                                                            width: Math.min(240, edge.label.length * 12 + 24),
+                                                            height: 22,
+                                                            rx: 11,
+                                                            fill: "var(--adk-surface)",
+                                                            stroke: "var(--adk-border-strong)"
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                                            textAnchor: "middle",
+                                                            dominantBaseline: "central",
+                                                            fontSize: 11,
+                                                            fontWeight: 500,
+                                                            fill: "var(--adk-ink)",
+                                                            children: edge.label
+                                                        })
+                                                    ]
+                                                })
+                                            ]
+                                        }, edge.id || eIdx);
+                                    })
+                                ]
+                            }),
+                            allBoxes.map((box)=>{
+                                if (box.kind === 'condition') {
+                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        style: {
+                                            position: 'absolute',
+                                            left: box.x - minX,
+                                            top: box.y - minY,
+                                            width: box.w,
+                                            minHeight: box.h,
+                                            padding: '10px 14px',
+                                            borderRadius: 999,
+                                            border: '1.5px solid #d97706',
+                                            background: '#fef3c7',
+                                            color: '#78350f',
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            textAlign: 'center',
+                                            boxShadow: '0 6px 18px rgba(0,0,0,0.08)'
+                                        },
+                                        children: [
+                                            "◆ ",
+                                            box.title
+                                        ]
+                                    }, box.id);
+                                }
+                                const v = box.variant;
+                                const wrappedHtml = injectIframeBridge(v.html, {
+                                    variantId: v.id,
+                                    props: v.props,
+                                    sharedTokensCss: payload.sharedTokensCss
+                                });
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-variant-card",
+                                    style: {
+                                        position: 'absolute',
+                                        left: box.x - minX,
+                                        top: box.y - minY,
+                                        width: box.w
+                                    },
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            className: "adk-variant-head",
+                                            style: {
+                                                padding: '6px 10px'
+                                            },
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                                    style: {
+                                                        fontSize: 12,
+                                                        overflow: 'hidden',
+                                                        textOverflow: 'ellipsis',
+                                                        whiteSpace: 'nowrap'
+                                                    },
+                                                    children: v.title
+                                                }),
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                    type: "button",
+                                                    className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
+                                                    onClick: ()=>setExpandedVariantId(v.id),
+                                                    title: "放大查看",
+                                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
+                                                        size: 11
+                                                    })
+                                                })
+                                            ]
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
+                                            title: v.title,
+                                            sandbox: "allow-scripts",
+                                            srcDoc: wrappedHtml,
+                                            style: {
+                                                width: v.w || NODE_W_DEFAULT * 2,
+                                                height: v.h || NODE_H_DEFAULT * 2,
+                                                transform: `scale(${box.w / (v.w || NODE_W_DEFAULT * 2)})`,
+                                                transformOrigin: 'top left',
+                                                border: 0,
+                                                background: '#fff',
+                                                pointerEvents: 'none'
+                                            }
+                                        })
+                                    ]
+                                }, box.id);
+                            })
+                        ]
+                    })
+                });
+            })() : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-artboard-grid",
                 style: expandedVariantId ? {
                     gridTemplateColumns: '1fr'
@@ -36564,7 +36852,10 @@ function parseSlideElement(el, slideIdx, groupId) {
                 continue;
             }
             if (tag === 'p') {
-                const text = extractPlainText(child.children).trim();
+                const iconNode = child.children.find((c)=>typeof c !== 'string' && c.tag === 'icon');
+                const iconName = iconNode?.attrs.name ?? '';
+                const iconPrefix = iconName.includes('check') || iconName.includes('shield') ? '✓ ' : iconName.includes('alert') || iconName.includes('warn') ? '⚠ ' : iconName ? '✦ ' : '';
+                const text = `${iconPrefix}${extractPlainText(child.children).trim()}`.trim();
                 const refNode = child.children.find((c)=>typeof c !== 'string' && c.tag === 'ref');
                 const parsedRef = refNode ? parseRefAttrs(refNode) : null;
                 if (text) {
@@ -36610,6 +36901,11 @@ function parseSlideElement(el, slideIdx, groupId) {
                     blockId: nextId('met'),
                     type: 'metric',
                     content: label ? `${val}\n${label}` : val,
+                    ...tag === 'big' ? {
+                        style: {
+                            size: 56
+                        }
+                    } : {},
                     slot
                 });
                 continue;
@@ -44764,17 +45060,18 @@ const SlidesView = ({ artifact, payload, pinMode, autoWhiteboards, selectedSlide
         }
         if (block.type === 'metric') {
             const [val = '', ...rest] = block.content.split('\n');
+            const isHero = (block.style?.size ?? 0) >= 50;
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 style: {
-                    padding: '16px 20px',
+                    padding: isHero ? '6px 0 14px' : '16px 20px',
                     borderRadius: 10,
-                    borderLeft: `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
-                    background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)'
+                    borderLeft: isHero ? undefined : `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
+                    background: isHero ? undefined : isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)'
                 },
                 children: [
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                         style: {
-                            fontSize: 34,
+                            fontSize: isHero ? 56 : 34,
                             fontWeight: 700,
                             color: payload.accentColor || 'var(--adk-accent)'
                         },
@@ -44782,7 +45079,7 @@ const SlidesView = ({ artifact, payload, pinMode, autoWhiteboards, selectedSlide
                     }),
                     rest.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                         style: {
-                            fontSize: 16,
+                            fontSize: isHero ? 20 : 16,
                             opacity: 0.78,
                             marginTop: 4
                         },
@@ -45119,9 +45416,8 @@ const SlidesView = ({ artifact, payload, pinMode, autoWhiteboards, selectedSlide
                 })
             }) : viewMode === 'grid' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-scroll-area",
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                    className: "adk-slide-grid",
-                    children: payload.slides.map((s, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                children: (()=>{
+                    const renderGridCard = (s, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                             className: "adk-slide-grid-card",
                             "data-active": s.slideId === activeSlide.slideId,
                             "data-hidden": s.hidden,
@@ -45218,8 +45514,64 @@ const SlidesView = ({ artifact, payload, pinMode, autoWhiteboards, selectedSlide
                                     ]
                                 })
                             ]
-                        }, s.slideId))
-                })
+                        }, s.slideId);
+                    if (payload.groups.length === 0) {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            className: "adk-slide-grid",
+                            children: payload.slides.map(renderGridCard)
+                        });
+                    }
+                    const rendered = new Set();
+                    const sections = [];
+                    payload.slides.forEach((s, idx)=>{
+                        if (rendered.has(s.slideId)) return;
+                        if (s.groupId) {
+                            const grp = payload.groups.find((g)=>g.id === s.groupId);
+                            const grpSlides = payload.slides.map((gs, gIdx)=>({
+                                    gs,
+                                    gIdx
+                                })).filter(({ gs })=>gs.groupId === s.groupId);
+                            grpSlides.forEach(({ gs })=>rendered.add(gs.slideId));
+                            sections.push(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        className: "adk-slide-group-header",
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                children: grp?.title ?? s.groupId
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                className: "adk-badge adk-tabular",
+                                                children: grpSlides.length
+                                            })
+                                        ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        className: "adk-slide-grid",
+                                        children: grpSlides.map(({ gs, gIdx })=>renderGridCard(gs, gIdx))
+                                    })
+                                ]
+                            }, `grp-${s.groupId}`));
+                        } else {
+                            rendered.add(s.slideId);
+                            sections.push(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-slide-grid",
+                                style: {
+                                    marginBottom: 12
+                                },
+                                children: renderGridCard(s, idx)
+                            }, `single-${s.slideId}`));
+                        }
+                    });
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 10
+                        },
+                        children: sections
+                    });
+                })()
             }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-slides-workspace",
                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -45270,6 +45622,7 @@ const SlidesView = ({ artifact, payload, pinMode, autoWhiteboards, selectedSlide
                                 ref: canvasRef,
                                 className: "adk-slide-canvas",
                                 "data-theme": isDark ? 'dark' : 'light',
+                                "data-theme-preset": payload.themePreset,
                                 style: {
                                     transform: `scale(${scale * (activeSlide.zoom ?? 1)})`,
                                     cursor: pinMode ? 'crosshair' : 'default'
@@ -45290,75 +45643,114 @@ const SlidesView = ({ artifact, payload, pinMode, autoWhiteboards, selectedSlide
                                         yRatio: Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 1)
                                     });
                                 },
-                                children: activeSlide.blocks.map((block, bIdx)=>{
-                                    const selected = selectedBlockId === block.blockId;
-                                    const blockPins = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'slide_block' && c.anchor.slideId === activeSlide.slideId && c.anchor.blockIds.includes(block.blockId));
-                                    const st = block.style ?? {};
-                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                        id: `adk-blk-${block.blockId}`,
-                                        onClick: (e)=>{
-                                            e.stopPropagation();
-                                            onSelectBlock(block.blockId);
-                                            if (pinMode) {
-                                                onRequestComment({
-                                                    kind: 'slide_block',
-                                                    slideId: activeSlide.slideId,
-                                                    blockIds: [
-                                                        block.blockId
-                                                    ],
-                                                    quote: block.content.slice(0, 120)
-                                                });
-                                            }
-                                        },
-                                        onDoubleClick: (e)=>{
-                                            e.stopPropagation();
-                                            if (pinMode) return;
-                                            setEditingBlockId(block.blockId);
-                                            setDraftText(block.type === 'bullets' && block.items ? block.items.join('\n') : block.content);
-                                        },
-                                        onMouseDown: (e)=>{
-                                            if (pinMode || editingBlockId === block.blockId) return;
-                                            dragRef.current = {
-                                                blockId: block.blockId,
-                                                startX: e.clientX,
-                                                startY: e.clientY,
-                                                origX: st.x ?? 72,
-                                                origY: st.y ?? 64 + bIdx * 96
-                                            };
-                                        },
-                                        style: {
-                                            position: activeSlide.free && st.x !== undefined ? 'absolute' : 'relative',
-                                            left: activeSlide.free ? st.x : undefined,
-                                            top: activeSlide.free ? st.y : undefined,
-                                            width: activeSlide.free && st.w ? st.w === 'fill' ? 1208 - (st.x ?? 72) : st.w : undefined,
-                                            outline: selected ? '2px solid var(--adk-accent)' : '1px dashed transparent',
-                                            outlineOffset: 4,
-                                            borderRadius: st.radius ?? 6,
-                                            padding: st.pad ?? 4,
-                                            opacity: st.opacity !== undefined ? st.opacity / 100 : undefined,
-                                            textAlign: st.align,
-                                            fontWeight: st.weight,
-                                            lineHeight: st.leading,
-                                            letterSpacing: st.tracking ? `${st.tracking}px` : undefined,
-                                            border: st.border ? `1px ${st.border} currentColor` : undefined
-                                        },
-                                        children: [
-                                            renderBlockContent(block),
-                                            blockPins.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                className: "adk-badge adk-badge-warn",
-                                                style: {
-                                                    position: 'absolute',
-                                                    top: -12,
-                                                    right: -6
-                                                },
-                                                children: [
-                                                    blockPins.length,
-                                                    " 批注"
-                                                ]
-                                            })
-                                        ]
-                                    }, block.blockId);
-                                })
+                                children: (()=>{
+                                    const renderEditableBlock = (block, bIdx)=>{
+                                        const selected = selectedBlockId === block.blockId;
+                                        const blockPins = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'slide_block' && c.anchor.slideId === activeSlide.slideId && c.anchor.blockIds.includes(block.blockId));
+                                        const st = block.style ?? {};
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            id: `adk-blk-${block.blockId}`,
+                                            onClick: (e)=>{
+                                                e.stopPropagation();
+                                                onSelectBlock(block.blockId);
+                                                if (pinMode) {
+                                                    onRequestComment({
+                                                        kind: 'slide_block',
+                                                        slideId: activeSlide.slideId,
+                                                        blockIds: [
+                                                            block.blockId
+                                                        ],
+                                                        quote: block.content.slice(0, 120)
+                                                    });
+                                                }
+                                            },
+                                            onDoubleClick: (e)=>{
+                                                e.stopPropagation();
+                                                if (pinMode) return;
+                                                setEditingBlockId(block.blockId);
+                                                setDraftText(block.type === 'bullets' && block.items ? block.items.join('\n') : block.content);
+                                            },
+                                            onMouseDown: (e)=>{
+                                                if (pinMode || editingBlockId === block.blockId) return;
+                                                dragRef.current = {
+                                                    blockId: block.blockId,
+                                                    startX: e.clientX,
+                                                    startY: e.clientY,
+                                                    origX: st.x ?? 72,
+                                                    origY: st.y ?? 64 + bIdx * 96
+                                                };
+                                            },
+                                            style: {
+                                                position: activeSlide.free && st.x !== undefined ? 'absolute' : 'relative',
+                                                left: activeSlide.free ? st.x : undefined,
+                                                top: activeSlide.free ? st.y : undefined,
+                                                width: activeSlide.free && st.w ? st.w === 'fill' ? 1208 - (st.x ?? 72) : st.w : undefined,
+                                                outline: selected ? '2px solid var(--adk-accent)' : '1px dashed transparent',
+                                                outlineOffset: 4,
+                                                borderRadius: st.radius ?? 6,
+                                                padding: st.pad ?? 4,
+                                                opacity: st.opacity !== undefined ? st.opacity / 100 : undefined,
+                                                textAlign: st.align,
+                                                fontWeight: st.weight,
+                                                lineHeight: st.leading,
+                                                letterSpacing: st.tracking ? `${st.tracking}px` : undefined,
+                                                border: st.border ? `1px ${st.border} currentColor` : undefined
+                                            },
+                                            children: [
+                                                renderBlockContent(block),
+                                                blockPins.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                                    className: "adk-badge adk-badge-warn",
+                                                    style: {
+                                                        position: 'absolute',
+                                                        top: -12,
+                                                        right: -6
+                                                    },
+                                                    children: [
+                                                        blockPins.length,
+                                                        " 批注"
+                                                    ]
+                                                })
+                                            ]
+                                        }, block.blockId);
+                                    };
+                                    if (!activeSlide.free && activeSlide.layout === 'two_column') {
+                                        const headers = activeSlide.blocks.filter((b)=>b.slot === 'header');
+                                        const lefts = activeSlide.blocks.filter((b)=>b.slot === 'left' || b.slot === 'main');
+                                        const rights = activeSlide.blocks.filter((b)=>b.slot === 'right');
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                                            children: [
+                                                headers.map((b, i)=>renderEditableBlock(b, i)),
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                    className: "adk-slide-two-col",
+                                                    children: [
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                            className: "adk-slide-col",
+                                                            children: lefts.map((b, i)=>renderEditableBlock(b, i))
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                            className: "adk-slide-col",
+                                                            children: rights.map((b, i)=>renderEditableBlock(b, i))
+                                                        })
+                                                    ]
+                                                })
+                                            ]
+                                        });
+                                    }
+                                    if (!activeSlide.free && activeSlide.layout === 'fact') {
+                                        const hero = activeSlide.blocks.filter((b)=>b.type !== 'metric' || (b.style?.size ?? 0) >= 50);
+                                        const subs = activeSlide.blocks.filter((b)=>b.type === 'metric' && (b.style?.size ?? 0) < 50);
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                                            children: [
+                                                hero.map((b, i)=>renderEditableBlock(b, i)),
+                                                subs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                    className: "adk-slide-fact-grid",
+                                                    children: subs.map((b, i)=>renderEditableBlock(b, i))
+                                                })
+                                            ]
+                                        });
+                                    }
+                                    return activeSlide.blocks.map((b, i)=>renderEditableBlock(b, i));
+                                })()
                             })
                         }),
                         showNotes && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -50789,7 +51181,8 @@ html.dark {
 
 .adk-slide-canvas[data-theme='dark'] {
   background:
-    radial-gradient(circle at 86% 12%, rgba(224, 120, 78, 0.12), transparent 46%),
+    radial-gradient(circle at 12% 16%, rgba(124, 58, 237, 0.16), transparent 44%),
+    radial-gradient(circle at 86% 12%, rgba(20, 184, 166, 0.14), transparent 46%),
     linear-gradient(180deg, #17191e 0%, #111317 100%);
   color: #f4f4f5;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -50801,6 +51194,53 @@ html.dark {
     linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
   color: #18181b;
   border: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+.adk-slide-canvas[data-theme='light'][data-theme-preset='paper'] {
+  background:
+    radial-gradient(circle at 10% 18%, rgba(168, 85, 247, 0.14), transparent 46%),
+    radial-gradient(circle at 85% 18%, rgba(251, 191, 36, 0.12), transparent 42%),
+    radial-gradient(circle at 75% 88%, rgba(20, 184, 166, 0.12), transparent 45%),
+    linear-gradient(135deg, #fdfbff 0%, #ffffff 55%, #f8fdfa 100%);
+}
+
+.adk-slide-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 38px;
+  align-items: start;
+}
+
+.adk-slide-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.adk-slide-fact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 20px;
+}
+
+.adk-slide-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--adk-ink-2);
+  margin: 14px 0 8px;
+}
+
+.adk-flow-stage {
+  position: relative;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--adk-border);
+  background: var(--adk-surface-2);
+  min-height: 460px;
 }
 
 .adk-filmstrip {

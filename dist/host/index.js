@@ -15,6 +15,8 @@ function formatAnchor(anchor) {
             return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
         case 'block':
             return `doc block ${anchor.blockId}`;
+        case 'whiteboard_node':
+            return anchor.elementId ? `whiteboard page ${anchor.pageId}, element ${anchor.elementId}` : `whiteboard page ${anchor.pageId} (${anchor.x ?? 0}, ${anchor.y ?? 0})`;
         case 'verify_item':
             return `verify item ${anchor.itemId}`;
     }
@@ -138,7 +140,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document（Artideck LiteXML 格式）**：\n   - 支持直接传入 Artideck `doc.xml` 字符串（`payload: { kind: "document", xml: "<doc>...</doc>", blocks: [] }`）或结构化 `blocks`，推荐使用原生 LiteXML 标签以获得最佳阅读、图表与决策交互体验：\n     - 标题/正文/行内标记：`<h1..h4 id="...">`、`<p id="...">`（内嵌 `<b>`、`<code>`、`<mark>`、`<math>`、`<footnote ref="1"/>`）\n     - 内联决策与跨产物引用：`<ask id="..." recommend="..."><option value="...">...</option></ask>`、`<ref artboard="..." />`、`<ref html="..." />`、`<ref verify="..." />`、`<ref whiteboard="..." frame="..." embed="true" />`\n     - 富媒体块：`<alert id="..." type="note|tip|important|warning|caution">`、`<mermaid id="...">`、`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...],"refs":[...]}]]></chart>`、`<steps id="..."><step id="..." title="...">`、`<table id="...">`、`<details id="..." summary="...">`、`<codeblock id="..." lang="ts">`、`<footnote-section id="..."><def ref="1">...</def></footnote-section>`\n   - 若引用 Excalidraw 白板（`<ref whiteboard="..." embed="true" />`），可将白板 JSON 挂载于 `payload.embeddedWhiteboards[whiteboardId]` 以便直接在文档中内嵌渲染；增量修改调用 `artifact_patch_doc` 并保持 `blockId` 不变。\n4. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n5. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document（Artideck LiteXML 格式）**：\n   - 支持直接传入 Artideck `doc.xml` 字符串（`payload: { kind: "document", xml: "<doc>...</doc>", blocks: [] }`）或结构化 `blocks`，推荐使用原生 LiteXML 标签以获得最佳阅读、图表与决策交互体验：\n     - 标题/正文/行内标记：`<h1..h4 id="...">`、`<p id="...">`（内嵌 `<b>`、`<code>`、`<mark>`、`<math>`、`<footnote ref="1"/>`）\n     - 内联决策与跨产物引用：`<ask id="..." recommend="..."><option value="...">...</option></ask>`、`<ref artboard="..." />`、`<ref html="..." />`、`<ref verify="..." />`、`<ref whiteboard="..." frame="..." embed="true" />`\n     - 富媒体块：`<alert id="..." type="note|tip|important|warning|caution">`、`<mermaid id="...">`、`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...],"refs":[...]}]]></chart>`、`<steps id="..."><step id="..." title="...">`、`<table id="...">`、`<details id="..." summary="...">`、`<codeblock id="..." lang="ts">`、`<footnote-section id="..."><def ref="1">...</def></footnote-section>`\n   - 若引用 Excalidraw 白板（`<ref whiteboard="..." embed="true" />`），既可以先用 `artifact_create` 创建独立 `whiteboard` 产物（如 `id: "pulsewatch-topology"`，文档会自动解析并内嵌渲染对应 `frame`），也可以挂载于 `payload.embeddedWhiteboards`；增量修改调用 `artifact_patch_doc` 并保持 `blockId` 不变。\n4. **Whiteboard（Excalidraw 多页白板）**：\n   - 当系统拓扑、数据流、架构状态还在推演或用户需要直观绘制草图时，使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "主画布", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`（或直接传 `scene`）。\n   - 支持多个 `frame` 分区（如 `f-pipeline`）及多页 `pages`，文档可通过 `<ref whiteboard="<id>" frame="<frameId>" embed="true" />` 自动内嵌任意画框；增量修改调用 `artifact_patch_whiteboard`。\n5. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n6. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -670,6 +672,7 @@ z["enum"]([
     'artboard',
     'html',
     'document',
+    'whiteboard',
     'verify'
 ]);
 const CommentAnchorSchema = z.discriminatedUnion('kind', [
@@ -697,6 +700,14 @@ const CommentAnchorSchema = z.discriminatedUnion('kind', [
     z.object({
         kind: z.literal('block'),
         blockId: z.string(),
+        quote: z.string().max(240).optional()
+    }),
+    z.object({
+        kind: z.literal('whiteboard_node'),
+        pageId: z.string(),
+        elementId: z.string().optional(),
+        x: z.number().optional(),
+        y: z.number().optional(),
         quote: z.string().max(240).optional()
     }),
     z.object({
@@ -742,6 +753,7 @@ const HumanChangeEntrySchema = z.object({
         'slide_block',
         'slide_order',
         'doc_block',
+        'whiteboard_scene',
         'artboard_tweak',
         'html_tweak'
     ]),
@@ -1159,6 +1171,17 @@ const DocumentPayloadSchema = z.object({
     blocks: z.array(DocBlockSchema).default([]),
     embeddedWhiteboards: z.record(z.string(), z.unknown()).optional()
 });
+const WhiteboardPageSchema = z.object({
+    id: StableIdSchema,
+    name: z.string(),
+    scene: z.record(z.string(), z.unknown())
+});
+const WhiteboardPayloadSchema = z.object({
+    kind: z.literal('whiteboard'),
+    activePageId: z.string().optional(),
+    pages: z.array(WhiteboardPageSchema).default([]),
+    scene: z.record(z.string(), z.unknown()).optional()
+});
 const VerifyClaimSchema = z.object({
     id: StableIdSchema,
     judge: z["enum"]([
@@ -1210,6 +1233,7 @@ const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
     ArtboardPayloadSchema,
     HtmlBenchPayloadSchema,
     DocumentPayloadSchema,
+    WhiteboardPayloadSchema,
     VerifyPayloadSchema
 ]);
 const ArtifactSchema = z.object({
@@ -1506,8 +1530,10 @@ function runStaticDiagnostics(artifact, lookup) {
                     'artboard',
                     'html',
                     'document',
+                    'whiteboard',
                     'verify'
                 ].includes(ref.targetKind)) continue;
+                if ('whiteboard' === ref.targetKind && p.embeddedWhiteboards && p.embeddedWhiteboards[ref.artifactId]) continue;
                 const target = lookup(ref.artifactId);
                 if (target) {
                     if (ref.subId && !hasSubTarget(target, ref.subId)) issues.push({
@@ -1526,6 +1552,18 @@ function runStaticDiagnostics(artifact, lookup) {
                 });
             }
         }
+    } else if ('whiteboard' === p.kind) {
+        const pageIds = new Set();
+        for (const page of p.pages){
+            if (pageIds.has(page.id)) issues.push({
+                code: 'E_DUPLICATE_ID',
+                severity: 'error',
+                source: 'static',
+                location: page.id,
+                message: `Duplicate whiteboard page id "${page.id}".`
+            });
+            pageIds.add(page.id);
+        }
     } else if ('verify' === p.kind) {
         const { issues: claimIssues } = validateVerifyClaims(p.claims);
         issues.push(...claimIssues);
@@ -1541,6 +1579,12 @@ function hasSubTarget(target, subId) {
             return p.variants.some((v)=>v.id === subId) || p.groups.some((g)=>g.id === subId);
         case 'document':
             return p.blocks.some((b)=>b.blockId === subId);
+        case 'whiteboard':
+            return p.pages.some((pg)=>{
+                if (pg.id === subId) return true;
+                const els = pg.scene.elements;
+                return Array.isArray(els) && els.some((e)=>e.id === subId && !e.isDeleted);
+            });
         case 'verify':
             return p.claims.some((c)=>c.id === subId);
         case 'html':
@@ -1748,6 +1792,27 @@ class ArtifactStore {
                     ...next.payload,
                     blocks,
                     xml
+                }
+            };
+        }
+        if ('whiteboard' === next.payload.kind) {
+            const pages = next.payload.pages.length > 0 ? next.payload.pages : [
+                {
+                    id: 'main',
+                    name: '主画布',
+                    scene: next.payload.scene ?? {
+                        type: 'excalidraw',
+                        version: 2,
+                        elements: []
+                    }
+                }
+            ];
+            next = {
+                ...next,
+                payload: {
+                    ...next.payload,
+                    pages,
+                    activePageId: next.payload.activePageId ?? pages[0].id
                 }
             };
         }
@@ -2042,6 +2107,53 @@ class ArtifactStore {
             warnings: saved.diagnostics.staticIssues
         };
     }
+    async patchWhiteboard(input) {
+        const current = await this.require(input.artifactId);
+        if ('whiteboard' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not whiteboard.`);
+        const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
+        if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
+        const pagesMap = new Map(current.payload.pages.map((p)=>[
+                p.id,
+                p
+            ]));
+        const overwriteWarnings = [];
+        for (const delId of input.deletePageIds ?? [])pagesMap.delete(delId);
+        for (const pg of input.upsertPages ?? []){
+            const humanEdited = current.pendingHumanChanges.find((c)=>'whiteboard_scene' === c.targetType && c.targetId === pg.id);
+            if (humanEdited) overwriteWarnings.push({
+                code: 'W_HUMAN_EDIT_OVERWRITTEN',
+                severity: 'warning',
+                source: 'static',
+                location: pg.id,
+                message: `Whiteboard page "${pg.id}" had human canvas edits updated by agent patch.`
+            });
+            pagesMap.set(pg.id, pg);
+        }
+        const pages = [
+            ...pagesMap.values()
+        ];
+        const activePageId = input.activePageId ?? current.payload.activePageId ?? pages[0]?.id;
+        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        const next = this.finalizeAgentArtifact({
+            ...current,
+            rev: current.rev + 1,
+            lastEditedBy: 'agent',
+            updatedAt: new Date().toISOString(),
+            payload: {
+                ...current.payload,
+                kind: 'whiteboard',
+                pages,
+                activePageId
+            },
+            comments: updatedComments
+        });
+        if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
+        const saved = await this.writeAtomic(next);
+        return {
+            artifact: saved,
+            warnings: saved.diagnostics.staticIssues
+        };
+    }
     async patchVerify(input) {
         const current = await this.require(input.artifactId);
         if ('verify' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not verify.`);
@@ -2239,7 +2351,45 @@ class ArtifactStore {
                 [m.whiteboardId]: m.scene
             }
         };
-        else if ('html_control_state' === m.kind && 'html' === current.payload.kind) nextPayload = {
+        else if ('whiteboard_select_page' === m.kind && 'whiteboard' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            activePageId: m.pageId
+        };
+        else if ('whiteboard_add_page' === m.kind && 'whiteboard' === current.payload.kind) {
+            if (current.payload.pages.some((p)=>p.id === m.pageId)) throw new Error(`Whiteboard page "${m.pageId}" already exists.`);
+            nextPayload = {
+                ...current.payload,
+                activePageId: m.pageId,
+                pages: [
+                    ...current.payload.pages,
+                    {
+                        id: m.pageId,
+                        name: m.name,
+                        scene: {
+                            type: 'excalidraw',
+                            version: 2,
+                            elements: []
+                        }
+                    }
+                ]
+            };
+        } else if ('whiteboard_scene_update' === m.kind && 'whiteboard' === current.payload.kind) {
+            recordChange('whiteboard_scene', m.pageId, 'scene', void 0, true);
+            nextPayload = {
+                ...current.payload,
+                pages: current.payload.pages.map((p)=>p.id === m.pageId ? {
+                        ...p,
+                        scene: m.scene
+                    } : p)
+            };
+        } else if ('whiteboard_import_files' === m.kind && 'whiteboard' === current.payload.kind) {
+            recordChange('whiteboard_scene', current.id, 'pages', void 0, m.pages.map((p)=>p.id));
+            nextPayload = {
+                ...current.payload,
+                activePageId: m.pages[0]?.id ?? current.payload.activePageId,
+                pages: m.pages
+            };
+        } else if ('html_control_state' === m.kind && 'html' === current.payload.kind) nextPayload = {
             ...current.payload,
             controlState: {
                 ...current.payload.controlState,
@@ -2517,7 +2667,15 @@ function markOrphanedComments(artifact) {
             } else alive = false;
         } else if ('block' === a.kind && 'document' === artifact.payload.kind) alive = artifact.payload.blocks.some((b)=>b.blockId === a.blockId);
         else if ('element' === a.kind && 'artboard' === artifact.payload.kind) alive = artifact.payload.variants.some((v)=>v.id === a.variantId);
-        else if ('verify_item' === a.kind && 'verify' === artifact.payload.kind) alive = artifact.payload.claims.some((c)=>c.id === a.itemId) || artifact.payload.gaps.some((g)=>g.id === a.itemId);
+        else if ('whiteboard_node' === a.kind && 'whiteboard' === artifact.payload.kind) {
+            const pg = artifact.payload.pages.find((p)=>p.id === a.pageId);
+            if (pg) {
+                if (a.elementId) {
+                    const els = Array.isArray(pg.scene.elements) ? pg.scene.elements : [];
+                    alive = els.some((e)=>e.id === a.elementId && !e.isDeleted);
+                }
+            } else alive = false;
+        } else if ('verify_item' === a.kind && 'verify' === artifact.payload.kind) alive = artifact.payload.claims.some((c)=>c.id === a.itemId) || artifact.payload.gaps.some((g)=>g.id === a.itemId);
         return alive ? pin : {
             ...pin,
             orphan: true
@@ -2527,7 +2685,7 @@ function markOrphanedComments(artifact) {
 function summarizeArtifactMeta(artifact, warnings = []) {
     const openComments = artifact.comments.filter((c)=>'open' === c.status).length;
     let itemCount = 0;
-    itemCount = 'slides' === artifact.payload.kind ? artifact.payload.slides.length : 'artboard' === artifact.payload.kind ? artifact.payload.variants.length : 'document' === artifact.payload.kind ? artifact.payload.blocks.length : 'verify' === artifact.payload.kind ? artifact.payload.claims.length : 1;
+    itemCount = 'slides' === artifact.payload.kind ? artifact.payload.slides.length : 'artboard' === artifact.payload.kind ? artifact.payload.variants.length : 'document' === artifact.payload.kind ? artifact.payload.blocks.length : 'whiteboard' === artifact.payload.kind ? artifact.payload.pages.length : 'verify' === artifact.payload.kind ? artifact.payload.claims.length : 1;
     return {
         artifactId: artifact.id,
         kind: artifact.payload.kind,
@@ -2581,6 +2739,19 @@ const PatchVerifyArgsSchema = z.object({
     replyToComments: z.array(CommentReplyInputSchema).optional(),
     snapshotRev: z.number().int().optional()
 });
+const PatchWhiteboardArgsSchema = z.object({
+    artifactId: z.string().min(1),
+    upsertPages: z.array(z.object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        scene: z.record(z.string(), z.unknown())
+    })).optional(),
+    deletePageIds: z.array(z.string()).optional(),
+    activePageId: z.string().optional(),
+    replyToComments: z.array(CommentReplyInputSchema).optional(),
+    snapshotRev: z.number().int().optional(),
+    overwriteReason: z.string().optional()
+});
 const ResolveCommentsArgsSchema = z.object({
     artifactId: z.string().min(1),
     snapshotRev: z.number().int().optional(),
@@ -2595,7 +2766,7 @@ function registerCraftTools(ctx, resolveStore) {
     const toolDefs = [
         defineTool({
             name: 'artifact_create',
-            description: 'Create an interactive Craft artifact (slides, artboard, html, document, or verify) and render its card in the conversation.',
+            description: 'Create an interactive Craft artifact (slides, artboard, html, document, whiteboard, or verify) and render its card in the conversation.',
             parameters: {
                 id: {
                     type: 'string',
@@ -2609,7 +2780,7 @@ function registerCraftTools(ctx, resolveStore) {
                 payload: {
                     type: 'json',
                     required: true,
-                    description: 'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "verify"'
+                    description: 'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "whiteboard" | "verify"'
                 }
             },
             output: {
@@ -2847,6 +3018,68 @@ function registerCraftTools(ctx, resolveStore) {
                 const parsed = PatchDocArgsSchema.parse(args);
                 const store = await resolveStore(exec);
                 const { artifact, warnings } = await store.patchDoc(parsed);
+                return {
+                    ...summarizeArtifactMeta(artifact, warnings),
+                    warnings
+                };
+            }
+        }),
+        defineTool({
+            name: 'artifact_patch_whiteboard',
+            description: 'Incrementally update a multi-page Excalidraw Whiteboard (upsertPages, deletePageIds, activePageId) while preserving human canvas edits and comments.',
+            parameters: {
+                artifactId: {
+                    type: 'string',
+                    required: true
+                },
+                upsertPages: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                deletePageIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    }
+                },
+                activePageId: {
+                    type: 'string'
+                },
+                replyToComments: {
+                    type: 'array',
+                    items: {
+                        type: 'json'
+                    }
+                },
+                snapshotRev: {
+                    type: 'integer'
+                },
+                overwriteReason: {
+                    type: 'string'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>{
+                    const v = value;
+                    return [
+                        {
+                            type: 'text',
+                            text: `Patched whiteboard "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
+                        }
+                    ];
+                },
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const parsed = PatchWhiteboardArgsSchema.parse(args);
+                const store = await resolveStore(exec);
+                const { artifact, warnings } = await store.patchWhiteboard(parsed);
                 return {
                     ...summarizeArtifactMeta(artifact, warnings),
                     warnings

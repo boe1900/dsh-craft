@@ -81,6 +81,22 @@ export declare class ArtifactStore {
         artifact: Artifact;
         warnings: DiagnosticItem[];
     }>;
+    patchWhiteboard(input: {
+        artifactId: string;
+        upsertPages?: Array<{
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }>;
+        deletePageIds?: string[];
+        activePageId?: string;
+        replyToComments?: CommentReplyInput[];
+        snapshotRev?: number;
+        overwriteReason?: string;
+    }): Promise<{
+        artifact: Artifact;
+        warnings: DiagnosticItem[];
+    }>;
     patchVerify(input: {
         artifactId: string;
         upsertClaims?: VerifyClaim[];

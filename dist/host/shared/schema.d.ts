@@ -1,7 +1,7 @@
 import { z } from 'zod';
 /** Supported stable identifier pattern across artifacts, slides, blocks, and comments. */
 export declare const StableIdSchema: z.ZodString;
-export declare const ArtifactTypeSchema: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+export declare const ArtifactTypeSchema: z.ZodEnum<["slides", "artboard", "html", "document", "whiteboard", "verify"]>;
 export type ArtifactType = z.infer<typeof ArtifactTypeSchema>;
 export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
     kind: z.ZodLiteral<"slide_block">;
@@ -78,6 +78,27 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: "block";
     blockId: string;
     quote?: string | undefined;
+}>, z.ZodObject<{
+    kind: z.ZodLiteral<"whiteboard_node">;
+    pageId: z.ZodString;
+    elementId: z.ZodOptional<z.ZodString>;
+    x: z.ZodOptional<z.ZodNumber>;
+    y: z.ZodOptional<z.ZodNumber>;
+    quote: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    kind: "whiteboard_node";
+    pageId: string;
+    quote?: string | undefined;
+    elementId?: string | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
+}, {
+    kind: "whiteboard_node";
+    pageId: string;
+    quote?: string | undefined;
+    elementId?: string | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"verify_item">;
     itemId: z.ZodString;
@@ -185,6 +206,27 @@ export declare const CommentPinSchema: z.ZodObject<{
         blockId: string;
         quote?: string | undefined;
     }>, z.ZodObject<{
+        kind: z.ZodLiteral<"whiteboard_node">;
+        pageId: z.ZodString;
+        elementId: z.ZodOptional<z.ZodString>;
+        x: z.ZodOptional<z.ZodNumber>;
+        y: z.ZodOptional<z.ZodNumber>;
+        quote: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        kind: "whiteboard_node";
+        pageId: string;
+        quote?: string | undefined;
+        elementId?: string | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+    }, {
+        kind: "whiteboard_node";
+        pageId: string;
+        quote?: string | undefined;
+        elementId?: string | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+    }>, z.ZodObject<{
         kind: z.ZodLiteral<"verify_item">;
         itemId: z.ZodString;
     }, "strip", z.ZodTypeAny, {
@@ -247,6 +289,13 @@ export declare const CommentPinSchema: z.ZodObject<{
         blockId: string;
         quote?: string | undefined;
     } | {
+        kind: "whiteboard_node";
+        pageId: string;
+        quote?: string | undefined;
+        elementId?: string | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+    } | {
         kind: "verify_item";
         itemId: string;
     };
@@ -289,6 +338,13 @@ export declare const CommentPinSchema: z.ZodObject<{
         blockId: string;
         quote?: string | undefined;
     } | {
+        kind: "whiteboard_node";
+        pageId: string;
+        quote?: string | undefined;
+        elementId?: string | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
+    } | {
         kind: "verify_item";
         itemId: string;
     };
@@ -307,7 +363,7 @@ export declare const CommentPinSchema: z.ZodObject<{
 export type CommentPin = z.infer<typeof CommentPinSchema>;
 export declare const HumanChangeEntrySchema: z.ZodObject<{
     seq: z.ZodNumber;
-    targetType: z.ZodEnum<["slide", "slide_block", "slide_order", "doc_block", "artboard_tweak", "html_tweak"]>;
+    targetType: z.ZodEnum<["slide", "slide_block", "slide_order", "doc_block", "whiteboard_scene", "artboard_tweak", "html_tweak"]>;
     targetId: z.ZodString;
     field: z.ZodString;
     previousValue: z.ZodOptional<z.ZodUnknown>;
@@ -315,7 +371,7 @@ export declare const HumanChangeEntrySchema: z.ZodObject<{
     editedAt: z.ZodString;
 }, "strip", z.ZodTypeAny, {
     seq: number;
-    targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+    targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
     targetId: string;
     field: string;
     editedAt: string;
@@ -323,7 +379,7 @@ export declare const HumanChangeEntrySchema: z.ZodObject<{
     currentValue?: unknown;
 }, {
     seq: number;
-    targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+    targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
     targetId: string;
     field: string;
     editedAt: string;
@@ -2793,6 +2849,57 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
     embeddedWhiteboards?: Record<string, unknown> | undefined;
 }>;
 export type DocumentPayload = z.infer<typeof DocumentPayloadSchema>;
+export declare const WhiteboardPageSchema: z.ZodObject<{
+    id: z.ZodString;
+    name: z.ZodString;
+    scene: z.ZodRecord<z.ZodString, z.ZodUnknown>;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    name: string;
+    scene: Record<string, unknown>;
+}, {
+    id: string;
+    name: string;
+    scene: Record<string, unknown>;
+}>;
+export type WhiteboardPage = z.infer<typeof WhiteboardPageSchema>;
+export declare const WhiteboardPayloadSchema: z.ZodObject<{
+    kind: z.ZodLiteral<"whiteboard">;
+    activePageId: z.ZodOptional<z.ZodString>;
+    pages: z.ZodDefault<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+        scene: z.ZodRecord<z.ZodString, z.ZodUnknown>;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }, {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }>, "many">>;
+    scene: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+}, "strip", z.ZodTypeAny, {
+    kind: "whiteboard";
+    pages: {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }[];
+    scene?: Record<string, unknown> | undefined;
+    activePageId?: string | undefined;
+}, {
+    kind: "whiteboard";
+    scene?: Record<string, unknown> | undefined;
+    activePageId?: string | undefined;
+    pages?: {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }[] | undefined;
+}>;
+export type WhiteboardPayload = z.infer<typeof WhiteboardPayloadSchema>;
 export declare const VerifyClaimSchema: z.ZodObject<{
     id: z.ZodString;
     judge: z.ZodDefault<z.ZodEnum<["agent", "human"]>>;
@@ -4230,6 +4337,41 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     xml?: string | undefined;
     embeddedWhiteboards?: Record<string, unknown> | undefined;
 }>, z.ZodObject<{
+    kind: z.ZodLiteral<"whiteboard">;
+    activePageId: z.ZodOptional<z.ZodString>;
+    pages: z.ZodDefault<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+        scene: z.ZodRecord<z.ZodString, z.ZodUnknown>;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }, {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }>, "many">>;
+    scene: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+}, "strip", z.ZodTypeAny, {
+    kind: "whiteboard";
+    pages: {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }[];
+    scene?: Record<string, unknown> | undefined;
+    activePageId?: string | undefined;
+}, {
+    kind: "whiteboard";
+    scene?: Record<string, unknown> | undefined;
+    activePageId?: string | undefined;
+    pages?: {
+        id: string;
+        name: string;
+        scene: Record<string, unknown>;
+    }[] | undefined;
+}>, z.ZodObject<{
     kind: z.ZodLiteral<"verify">;
     approvedVariantHtml: z.ZodOptional<z.ZodString>;
     builtUrlOrHtml: z.ZodOptional<z.ZodString>;
@@ -4361,7 +4503,7 @@ export declare const ArtifactSchema: z.ZodObject<{
     agentAckedSeq: z.ZodDefault<z.ZodNumber>;
     pendingHumanChanges: z.ZodDefault<z.ZodArray<z.ZodObject<{
         seq: z.ZodNumber;
-        targetType: z.ZodEnum<["slide", "slide_block", "slide_order", "doc_block", "artboard_tweak", "html_tweak"]>;
+        targetType: z.ZodEnum<["slide", "slide_block", "slide_order", "doc_block", "whiteboard_scene", "artboard_tweak", "html_tweak"]>;
         targetId: z.ZodString;
         field: z.ZodString;
         previousValue: z.ZodOptional<z.ZodUnknown>;
@@ -4369,7 +4511,7 @@ export declare const ArtifactSchema: z.ZodObject<{
         editedAt: z.ZodString;
     }, "strip", z.ZodTypeAny, {
         seq: number;
-        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
         targetId: string;
         field: string;
         editedAt: string;
@@ -4377,7 +4519,7 @@ export declare const ArtifactSchema: z.ZodObject<{
         currentValue?: unknown;
     }, {
         seq: number;
-        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
         targetId: string;
         field: string;
         editedAt: string;
@@ -5712,6 +5854,41 @@ export declare const ArtifactSchema: z.ZodObject<{
         xml?: string | undefined;
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     }>, z.ZodObject<{
+        kind: z.ZodLiteral<"whiteboard">;
+        activePageId: z.ZodOptional<z.ZodString>;
+        pages: z.ZodDefault<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            name: z.ZodString;
+            scene: z.ZodRecord<z.ZodString, z.ZodUnknown>;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }, {
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }>, "many">>;
+        scene: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+    }, "strip", z.ZodTypeAny, {
+        kind: "whiteboard";
+        pages: {
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }[];
+        scene?: Record<string, unknown> | undefined;
+        activePageId?: string | undefined;
+    }, {
+        kind: "whiteboard";
+        scene?: Record<string, unknown> | undefined;
+        activePageId?: string | undefined;
+        pages?: {
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }[] | undefined;
+    }>, z.ZodObject<{
         kind: z.ZodLiteral<"verify">;
         approvedVariantHtml: z.ZodOptional<z.ZodString>;
         builtUrlOrHtml: z.ZodOptional<z.ZodString>;
@@ -5910,6 +6087,27 @@ export declare const ArtifactSchema: z.ZodObject<{
             blockId: string;
             quote?: string | undefined;
         }>, z.ZodObject<{
+            kind: z.ZodLiteral<"whiteboard_node">;
+            pageId: z.ZodString;
+            elementId: z.ZodOptional<z.ZodString>;
+            x: z.ZodOptional<z.ZodNumber>;
+            y: z.ZodOptional<z.ZodNumber>;
+            quote: z.ZodOptional<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            kind: "whiteboard_node";
+            pageId: string;
+            quote?: string | undefined;
+            elementId?: string | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
+        }, {
+            kind: "whiteboard_node";
+            pageId: string;
+            quote?: string | undefined;
+            elementId?: string | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
+        }>, z.ZodObject<{
             kind: z.ZodLiteral<"verify_item">;
             itemId: z.ZodString;
         }, "strip", z.ZodTypeAny, {
@@ -5972,6 +6170,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             blockId: string;
             quote?: string | undefined;
         } | {
+            kind: "whiteboard_node";
+            pageId: string;
+            quote?: string | undefined;
+            elementId?: string | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
+        } | {
             kind: "verify_item";
             itemId: string;
         };
@@ -6014,6 +6219,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             blockId: string;
             quote?: string | undefined;
         } | {
+            kind: "whiteboard_node";
+            pageId: string;
+            quote?: string | undefined;
+            elementId?: string | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
+        } | {
             kind: "verify_item";
             itemId: string;
         };
@@ -6040,7 +6252,7 @@ export declare const ArtifactSchema: z.ZodObject<{
     agentAckedSeq: number;
     pendingHumanChanges: {
         seq: number;
-        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
         targetId: string;
         field: string;
         editedAt: string;
@@ -6289,6 +6501,15 @@ export declare const ArtifactSchema: z.ZodObject<{
         xml?: string | undefined;
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     } | {
+        kind: "whiteboard";
+        pages: {
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }[];
+        scene?: Record<string, unknown> | undefined;
+        activePageId?: string | undefined;
+    } | {
         kind: "verify";
         linkedArtifactIds: string[];
         claims: {
@@ -6345,6 +6566,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+        } | {
+            kind: "whiteboard_node";
+            pageId: string;
+            quote?: string | undefined;
+            elementId?: string | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
         } | {
             kind: "verify_item";
             itemId: string;
@@ -6591,6 +6819,15 @@ export declare const ArtifactSchema: z.ZodObject<{
         xml?: string | undefined;
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     } | {
+        kind: "whiteboard";
+        scene?: Record<string, unknown> | undefined;
+        activePageId?: string | undefined;
+        pages?: {
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }[] | undefined;
+    } | {
         kind: "verify";
         claims: {
             status: "verified" | "failed" | "unverified";
@@ -6623,7 +6860,7 @@ export declare const ArtifactSchema: z.ZodObject<{
     agentAckedSeq?: number | undefined;
     pendingHumanChanges?: {
         seq: number;
-        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+        targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
         targetId: string;
         field: string;
         editedAt: string;
@@ -6675,6 +6912,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+        } | {
+            kind: "whiteboard_node";
+            pageId: string;
+            quote?: string | undefined;
+            elementId?: string | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
         } | {
             kind: "verify_item";
             itemId: string;

@@ -163,6 +163,7 @@ const CRAFT_TOOLS = [
     'artifact_patch_slides',
     'artifact_update_html',
     'artifact_patch_doc',
+    'artifact_patch_whiteboard',
     'artifact_patch_verify',
     'artifact_resolve_comments'
 ];
@@ -240,6 +241,28 @@ const IconDocument = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_na
             }),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
                 d: "M9.5 2.4v3h3M5.3 7.8h5.4M5.3 10.4h4.2"
+            })
+        ]
+    });
+const IconWhiteboard = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+        ...baseSvg(size, className),
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                x: "2.2",
+                y: "2.5",
+                width: "4.6",
+                height: "4.2",
+                rx: "1"
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                x: "9.2",
+                y: "9.3",
+                width: "4.6",
+                height: "4.2",
+                rx: "1"
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                d: "M6.8 4.6h2.2a1.8 1.8 0 0 1 1.8 1.8v2.9"
             })
         ]
     });
@@ -432,6 +455,10 @@ function KindGlyph({ kind, size = 14 }) {
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDocument, {
                 size: size
             });
+        case 'whiteboard':
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconWhiteboard, {
+                size: size
+            });
         case 'verify':
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconVerify, {
                 size: size
@@ -452,6 +479,8 @@ function kindDisplayName(kind) {
             return 'HTML';
         case 'document':
             return 'Document';
+        case 'whiteboard':
+            return 'Whiteboard';
         case 'verify':
             return 'Verify';
         default:
@@ -5249,6 +5278,7 @@ const ArtifactTypeSchema = enumType([
     'artboard',
     'html',
     'document',
+    'whiteboard',
     'verify'
 ]);
 // ============================================================================
@@ -5279,6 +5309,14 @@ const CommentAnchorSchema = discriminatedUnionType('kind', [
     objectType({
         kind: literalType('block'),
         blockId: stringType(),
+        quote: stringType().max(240).optional()
+    }),
+    objectType({
+        kind: literalType('whiteboard_node'),
+        pageId: stringType(),
+        elementId: stringType().optional(),
+        x: numberType().optional(),
+        y: numberType().optional(),
         quote: stringType().max(240).optional()
     }),
     objectType({
@@ -5327,6 +5365,7 @@ const HumanChangeEntrySchema = objectType({
         'slide_block',
         'slide_order',
         'doc_block',
+        'whiteboard_scene',
         'artboard_tweak',
         'html_tweak'
     ]),
@@ -5757,6 +5796,20 @@ const DocumentPayloadSchema = objectType({
     embeddedWhiteboards: recordType(stringType(), unknownType()).optional()
 });
 // ============================================================================
+// 4b. Whiteboard Payload (Excalidraw Multi-Page Scene)
+// ============================================================================
+const WhiteboardPageSchema = objectType({
+    id: StableIdSchema,
+    name: stringType(),
+    scene: recordType(stringType(), unknownType())
+});
+const WhiteboardPayloadSchema = objectType({
+    kind: literalType('whiteboard'),
+    activePageId: stringType().optional(),
+    pages: arrayType(WhiteboardPageSchema).default([]),
+    scene: recordType(stringType(), unknownType()).optional()
+});
+// ============================================================================
 // 5. Verify Payload
 // ============================================================================
 const VerifyClaimSchema = objectType({
@@ -5813,6 +5866,7 @@ const ArtifactPayloadSchema = discriminatedUnionType('kind', [
     ArtboardPayloadSchema,
     HtmlBenchPayloadSchema,
     DocumentPayloadSchema,
+    WhiteboardPayloadSchema,
     VerifyPayloadSchema
 ]);
 const ArtifactSchema = objectType({
@@ -31085,7 +31139,253 @@ function extractMarkdownFromBlocks(blocks) {
     }).filter(Boolean).join('\n\n');
 }
 
+;// CONCATENATED MODULE: ./src/client/components/ExcalidrawSvg.tsx
+
+
+function extractExcalidrawElements(scene, frameId) {
+    const raw = (Array.isArray(scene?.elements) ? scene.elements : []).filter((e)=>!e.isDeleted);
+    if (!frameId) return raw;
+    const targetFrame = raw.find((e)=>e.id === frameId && e.type === 'frame');
+    if (!targetFrame) return raw;
+    return raw.filter((e)=>e.id === targetFrame.id || e.frameId === targetFrame.id);
+}
+function computeExcalidrawBounds(elements) {
+    if (elements.length === 0) {
+        return {
+            vbX: 0,
+            vbY: 0,
+            vbW: 800,
+            vbH: 480
+        };
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of elements){
+        const w = el.width ?? 0;
+        const h = el.height ?? 0;
+        minX = Math.min(minX, el.x);
+        minY = Math.min(minY, el.y);
+        maxX = Math.max(maxX, el.x + Math.max(w, 0));
+        maxY = Math.max(maxY, el.y + Math.max(h, 0));
+        if (el.points) {
+            for (const [px, py] of el.points){
+                minX = Math.min(minX, el.x + px);
+                minY = Math.min(minY, el.y + py);
+                maxX = Math.max(maxX, el.x + px);
+                maxY = Math.max(maxY, el.y + py);
+            }
+        }
+    }
+    const pad = 28;
+    const vbX = (Number.isFinite(minX) ? minX : 0) - pad;
+    const vbY = (Number.isFinite(minY) ? minY : 0) - pad;
+    const vbW = Math.max(240, (Number.isFinite(maxX) ? maxX - minX : 600) + pad * 2);
+    const vbH = Math.max(160, (Number.isFinite(maxY) ? maxY - minY : 320) + pad * 2);
+    return {
+        vbX,
+        vbY,
+        vbW,
+        vbH
+    };
+}
+function extractRichTextLines(rt) {
+    const out = [];
+    const blocks = rt?.root?.children ?? [];
+    for (const blk of blocks){
+        if (blk.type === 'list' && blk.children) {
+            blk.children.forEach((li, idx)=>{
+                const text = (li.children ?? []).map((t)=>t.text ?? '').join('');
+                if (text) out.push(`${idx + 1}. ${text}`);
+            });
+        } else if (blk.children) {
+            const text = blk.children.map((t)=>t.text ?? '').join('');
+            if (text) out.push(text);
+        }
+    }
+    return out;
+}
+const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', onElementMouseDown, onElementDoubleClick })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                    id: markerId,
+                    viewBox: "0 0 10 10",
+                    refX: "8",
+                    refY: "5",
+                    markerWidth: "6",
+                    markerHeight: "6",
+                    orient: "auto-start-reverse",
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                        d: "M 0 1.5 L 8.5 5 L 0 8.5 z",
+                        fill: "#334155"
+                    })
+                })
+            }),
+            elements.map((el)=>{
+                const w = el.width ?? 0;
+                const h = el.height ?? 0;
+                const stroke = el.strokeColor && el.strokeColor !== 'transparent' ? el.strokeColor : '#1e1e1e';
+                const fill = el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
+                const sw = el.strokeWidth ?? 1.8;
+                const dash = el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
+                const isSelected = selectedId === el.id;
+                const wrapHandlers = (node)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                        opacity: el.opacity !== undefined ? el.opacity / 100 : 1,
+                        style: onElementMouseDown ? {
+                            cursor: 'grab'
+                        } : undefined,
+                        onMouseDown: onElementMouseDown ? (e)=>onElementMouseDown(e, el) : undefined,
+                        onDoubleClick: onElementDoubleClick ? (e)=>onElementDoubleClick(e, el) : undefined,
+                        children: [
+                            node,
+                            isSelected && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x - 4,
+                                y: el.y - 4,
+                                width: Math.max(w, 16) + 8,
+                                height: Math.max(h, 16) + 8,
+                                rx: 6,
+                                fill: "none",
+                                stroke: "var(--adk-accent)",
+                                strokeWidth: 1.6,
+                                strokeDasharray: "4 3",
+                                pointerEvents: "none"
+                            })
+                        ]
+                    }, el.id);
+                if (el.type === 'frame') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                rx: 10,
+                                fill: "none",
+                                stroke: "var(--adk-border-strong)",
+                                strokeWidth: 1.5
+                            }),
+                            el.name && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                x: el.x + 8,
+                                y: el.y - 8,
+                                fontSize: 14,
+                                fontWeight: 600,
+                                fill: "var(--adk-ink-2)",
+                                children: el.name
+                            })
+                        ]
+                    }));
+                }
+                if (el.type === 'rectangle') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                        x: el.x,
+                        y: el.y,
+                        width: w,
+                        height: h,
+                        rx: 10,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw,
+                        strokeDasharray: dash
+                    }));
+                }
+                if (el.type === 'diamond') {
+                    const cx = el.x + w / 2;
+                    const cy = el.y + h / 2;
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polygon", {
+                        points: `${cx},${el.y} ${el.x + w},${cy} ${cx},${el.y + h} ${el.x},${cy}`,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw
+                    }));
+                }
+                if (el.type === 'ellipse') {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ellipse", {
+                        cx: el.x + w / 2,
+                        cy: el.y + h / 2,
+                        rx: w / 2,
+                        ry: h / 2,
+                        fill: fill,
+                        stroke: stroke,
+                        strokeWidth: sw
+                    }));
+                }
+                if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
+                    const pts = el.points.map(([px, py])=>`${el.x + px},${el.y + py}`).join(' ');
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
+                        points: pts,
+                        fill: "none",
+                        stroke: stroke,
+                        strokeWidth: sw,
+                        strokeDasharray: dash,
+                        markerEnd: el.type === 'arrow' && el.endArrowhead !== null ? `url(#${markerId})` : undefined
+                    }));
+                }
+                if (el.type === 'text' && el.text) {
+                    const lines = el.text.split('\n');
+                    const fs = el.fontSize ?? 16;
+                    const lh = fs * 1.25;
+                    const totalH = lines.length * lh;
+                    const startY = el.y + (h > totalH ? (h - totalH) / 2 : 0) + fs;
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                        x: el.x + w / 2,
+                        textAnchor: "middle",
+                        fontSize: fs,
+                        fontWeight: el.containerId ? 600 : 500,
+                        fill: stroke,
+                        children: lines.map((line, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tspan", {
+                                x: el.x + w / 2,
+                                y: startY + i * lh,
+                                children: line
+                            }, i))
+                    }));
+                }
+                if (el.type === 'richtext' && el.richText) {
+                    const rtLines = extractRichTextLines(el.richText);
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                rx: 10,
+                                fill: el.backgroundColor ?? '#ffffff',
+                                stroke: "var(--adk-border-strong)",
+                                strokeWidth: 1.5
+                            }),
+                            rtLines.map((ln, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                    x: el.x + 14,
+                                    y: el.y + 24 + idx * 20,
+                                    fontSize: 13.5,
+                                    fill: "#18181b",
+                                    children: ln
+                                }, idx))
+                        ]
+                    }));
+                }
+                if (el.type === 'svg' && el.svg) {
+                    return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
+                        x: el.x,
+                        y: el.y,
+                        width: w,
+                        height: h,
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            dangerouslySetInnerHTML: {
+                                __html: el.svg
+                            }
+                        })
+                    }));
+                }
+                return null;
+            })
+        ]
+    });
+
 ;// CONCATENATED MODULE: ./src/client/components/DocRichRenderers.tsx
+
 
 
 
@@ -31957,27 +32257,18 @@ const MermaidRenderer = ({ code })=>{
         ]
     });
 };
-function renderLexicalRichTextPlainLines(rt) {
-    const out = [];
-    const blocks = rt?.root?.children ?? [];
-    for (const blk of blocks){
-        if (blk.type === 'list' && blk.children) {
-            blk.children.forEach((li, idx)=>{
-                const text = (li.children ?? []).map((t)=>t.text ?? '').join('');
-                if (text) out.push(`${idx + 1}. ${text}`);
-            });
-        } else if (blk.children) {
-            const text = blk.children.map((t)=>t.text ?? '').join('');
-            if (text) out.push(text);
-        }
-    }
-    return out;
-}
-const ExcalidrawRenderer = ({ scene, frameId, title })=>{
+// ============================================================================
+// 4. Excalidraw Whiteboard SVG Renderer (shared layers via ExcalidrawSvg.tsx)
+// ============================================================================
+const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull })=>{
     const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
-    const elements = (Array.isArray(scene.elements) ? scene.elements : []).filter((e)=>!e.isDeleted);
-    const targetFrame = frameId ? elements.find((e)=>e.id === frameId && e.type === 'frame') : undefined;
-    const visible = targetFrame ? elements.filter((e)=>e.id === targetFrame.id || e.frameId === targetFrame.id) : elements;
+    const visible = (0,external_react_namespaceObject.useMemo)(()=>extractExcalidrawElements(scene, frameId), [
+        scene,
+        frameId
+    ]);
+    const { vbX, vbY, vbW, vbH } = (0,external_react_namespaceObject.useMemo)(()=>computeExcalidrawBounds(visible), [
+        visible
+    ]);
     if (visible.length === 0) {
         return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
             className: "adk-doc-card",
@@ -31989,191 +32280,6 @@ const ExcalidrawRenderer = ({ scene, frameId, title })=>{
             children: "白板内容为空"
         });
     }
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const el of visible){
-        const w = el.width ?? 0;
-        const h = el.height ?? 0;
-        minX = Math.min(minX, el.x);
-        minY = Math.min(minY, el.y);
-        maxX = Math.max(maxX, el.x + Math.max(w, 0));
-        maxY = Math.max(maxY, el.y + Math.max(h, 0));
-        if (el.points) {
-            for (const [px, py] of el.points){
-                minX = Math.min(minX, el.x + px);
-                minY = Math.min(minY, el.y + py);
-                maxX = Math.max(maxX, el.x + px);
-                maxY = Math.max(maxY, el.y + py);
-            }
-        }
-    }
-    const pad = 20;
-    const vbX = (Number.isFinite(minX) ? minX : 0) - pad;
-    const vbY = (Number.isFinite(minY) ? minY : 0) - pad;
-    const vbW = Math.max(200, (Number.isFinite(maxX) ? maxX - minX : 600) + pad * 2);
-    const vbH = Math.max(120, (Number.isFinite(maxY) ? maxY - minY : 300) + pad * 2);
-    const renderSvgContent = (maxH)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
-            viewBox: `${vbX} ${vbY} ${vbW} ${vbH}`,
-            style: {
-                width: '100%',
-                maxHeight: maxH,
-                height: 'auto',
-                display: 'block'
-            },
-            children: [
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
-                        id: "adk-ex-arrow",
-                        viewBox: "0 0 10 10",
-                        refX: "8",
-                        refY: "5",
-                        markerWidth: "6",
-                        markerHeight: "6",
-                        orient: "auto-start-reverse",
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
-                            d: "M 0 1.5 L 8.5 5 L 0 8.5 z",
-                            fill: "#334155"
-                        })
-                    })
-                }),
-                visible.map((el)=>{
-                    const w = el.width ?? 0;
-                    const h = el.height ?? 0;
-                    const stroke = el.strokeColor && el.strokeColor !== 'transparent' ? el.strokeColor : '#1e1e1e';
-                    const fill = el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
-                    const sw = el.strokeWidth ?? 1.8;
-                    const dash = el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
-                    if (el.type === 'frame') {
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                    x: el.x,
-                                    y: el.y,
-                                    width: w,
-                                    height: h,
-                                    rx: 10,
-                                    fill: "none",
-                                    stroke: "var(--adk-border-strong)",
-                                    strokeWidth: 1.5
-                                }),
-                                el.name && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                    x: el.x + 8,
-                                    y: el.y - 8,
-                                    fontSize: 14,
-                                    fontWeight: 600,
-                                    fill: "var(--adk-ink-2)",
-                                    children: el.name
-                                })
-                            ]
-                        }, el.id);
-                    }
-                    if (el.type === 'rectangle') {
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                            x: el.x,
-                            y: el.y,
-                            width: w,
-                            height: h,
-                            rx: 10,
-                            fill: fill,
-                            stroke: stroke,
-                            strokeWidth: sw,
-                            strokeDasharray: dash
-                        }, el.id);
-                    }
-                    if (el.type === 'diamond') {
-                        const cx = el.x + w / 2;
-                        const cy = el.y + h / 2;
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polygon", {
-                            points: `${cx},${el.y} ${el.x + w},${cy} ${cx},${el.y + h} ${el.x},${cy}`,
-                            fill: fill,
-                            stroke: stroke,
-                            strokeWidth: sw
-                        }, el.id);
-                    }
-                    if (el.type === 'ellipse') {
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ellipse", {
-                            cx: el.x + w / 2,
-                            cy: el.y + h / 2,
-                            rx: w / 2,
-                            ry: h / 2,
-                            fill: fill,
-                            stroke: stroke,
-                            strokeWidth: sw
-                        }, el.id);
-                    }
-                    if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
-                        const pts = el.points.map(([px, py])=>`${el.x + px},${el.y + py}`).join(' ');
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
-                            points: pts,
-                            fill: "none",
-                            stroke: stroke,
-                            strokeWidth: sw,
-                            strokeDasharray: dash,
-                            markerEnd: el.type === 'arrow' && el.endArrowhead !== null ? 'url(#adk-ex-arrow)' : undefined
-                        }, el.id);
-                    }
-                    if (el.type === 'text' && el.text) {
-                        const lines = el.text.split('\n');
-                        const fs = el.fontSize ?? 16;
-                        const lh = fs * 1.25;
-                        const totalH = lines.length * lh;
-                        const startY = el.y + (h > totalH ? (h - totalH) / 2 : 0) + fs;
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                            x: el.x + w / 2,
-                            textAnchor: "middle",
-                            fontSize: fs,
-                            fontWeight: el.containerId ? 600 : 500,
-                            fill: stroke,
-                            children: lines.map((line, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tspan", {
-                                    x: el.x + w / 2,
-                                    y: startY + i * lh,
-                                    children: line
-                                }, i))
-                        }, el.id);
-                    }
-                    if (el.type === 'richtext' && el.richText) {
-                        const rtLines = renderLexicalRichTextPlainLines(el.richText);
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                    x: el.x,
-                                    y: el.y,
-                                    width: w,
-                                    height: h,
-                                    rx: 10,
-                                    fill: el.backgroundColor ?? '#ffffff',
-                                    stroke: "var(--adk-border-strong)",
-                                    strokeWidth: 1.5
-                                }),
-                                rtLines.map((ln, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                        x: el.x + 14,
-                                        y: el.y + 24 + idx * 20,
-                                        fontSize: 13.5,
-                                        fill: "#18181b",
-                                        children: ln
-                                    }, idx))
-                            ]
-                        }, el.id);
-                    }
-                    if (el.type === 'svg' && el.svg) {
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
-                            x: el.x,
-                            y: el.y,
-                            width: w,
-                            height: h,
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                dangerouslySetInnerHTML: {
-                                    __html: el.svg
-                                }
-                            })
-                        }, el.id);
-                    }
-                    return null;
-                })
-            ]
-        });
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-doc-card",
         style: {
@@ -32195,7 +32301,7 @@ const ExcalidrawRenderer = ({ scene, frameId, title })=>{
                             color: 'var(--adk-ink-2)'
                         },
                         children: [
-                            title ?? targetFrame?.name ?? 'Whiteboard',
+                            title ?? 'Whiteboard',
                             frameId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                 className: "adk-badge",
                                 style: {
@@ -32205,15 +32311,34 @@ const ExcalidrawRenderer = ({ scene, frameId, title })=>{
                             })
                         ]
                     }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                        type: "button",
-                        className: "adk-btn adk-btn-ghost adk-btn-sm",
-                        onClick: ()=>setExpanded((v)=>!v),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            gap: 4
+                        },
                         children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
-                                size: 12
+                            onOpenFull && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                onClick: onOpenFull,
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
+                                        size: 12
+                                    }),
+                                    "打开白板"
+                                ]
                             }),
-                            expanded ? '收起高度' : '放大查看'
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                onClick: ()=>setExpanded((v)=>!v),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
+                                        size: 12
+                                    }),
+                                    expanded ? '收起高度' : '放大查看'
+                                ]
+                            })
                         ]
                     })
                 ]
@@ -32226,7 +32351,19 @@ const ExcalidrawRenderer = ({ scene, frameId, title })=>{
                     padding: 8,
                     overflowX: 'auto'
                 },
-                children: renderSvgContent(expanded ? 640 : 320)
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
+                    viewBox: `${vbX} ${vbY} ${vbW} ${vbH}`,
+                    style: {
+                        width: '100%',
+                        maxHeight: expanded ? 640 : 320,
+                        height: 'auto',
+                        display: 'block'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawSvgLayers, {
+                        elements: visible,
+                        markerId: `adk-ex-doc-${frameId ?? 'all'}`
+                    })
+                })
             })
         ]
     });
@@ -32320,7 +32457,8 @@ const RichInlineXml = ({ xml, ctx })=>{
                                     children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
                                         scene: scene,
                                         frameId: ref.frame,
-                                        title: ref.label ?? `Whiteboard · ${ref.artifactId}`
+                                        title: ref.label ?? `Whiteboard · ${ref.artifactId}`,
+                                        onOpenFull: ctx.onOpenRef ? ()=>ctx.onOpenRef?.(ref) : undefined
                                     })
                                 }, k);
                             }
@@ -32500,7 +32638,14 @@ function alertStyle(alertType) {
             };
     }
 }
-const DocumentView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpenReferencedArtifact })=>{
+const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequestComment, onOpenReferencedArtifact })=>{
+    const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
+            ...autoWhiteboards ?? {},
+            ...payload.embeddedWhiteboards ?? {}
+        }), [
+        autoWhiteboards,
+        payload.embeddedWhiteboards
+    ]);
     const [mode, setMode] = (0,external_react_namespaceObject.useState)('read');
     const [showOutline, setShowOutline] = (0,external_react_namespaceObject.useState)(false);
     const [copiedId, setCopiedId] = (0,external_react_namespaceObject.useState)(null);
@@ -32531,17 +32676,17 @@ const DocumentView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpe
         blocks
     ]);
     const handleOpenRef = (ref)=>{
-        if (onOpenReferencedArtifact && [
+        if (onOpenReferencedArtifact && ([
             'slides',
             'artboard',
             'html',
             'document',
             'verify'
-        ].includes(ref.targetKind)) {
+        ].includes(ref.targetKind) || ref.targetKind === 'whiteboard' && autoWhiteboards?.[ref.artifactId])) {
             onOpenReferencedArtifact(ref.artifactId);
             return;
         }
-        setStatusNotice(ref.targetKind === 'whiteboard' && !payload.embeddedWhiteboards?.[ref.artifactId] ? `引用白板 "${ref.artifactId}" 尚未挂载，可点击右上角「挂载白板」导入 scene.excalidraw。` : `外部产物引用：${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`);
+        setStatusNotice(ref.targetKind === 'whiteboard' && !mergedWhiteboards[ref.artifactId] ? `引用白板 "${ref.artifactId}" 尚未创建或挂载，可创建 whiteboard 产物或点击右上角「挂载白板」导入 scene.excalidraw。` : `外部产物引用：${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`);
     };
     const handleJumpFootnote = (refNum)=>{
         const el = scrollRef.current?.querySelector(`[data-footnote-ref="${refNum}"]`);
@@ -32678,7 +32823,7 @@ const DocumentView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpe
     const renderReadBlock = (block)=>{
         const inlineCtx = {
             asks: block.asks,
-            embeddedWhiteboards: payload.embeddedWhiteboards,
+            embeddedWhiteboards: mergedWhiteboards,
             onSelectAsk: (askId, chosenValue)=>void onCommitEdit({
                     kind: 'doc_ask_select',
                     blockId: block.blockId,
@@ -33384,17 +33529,18 @@ const DocumentView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpe
                                                 children: renderReadBlock(block)
                                             }),
                                             renderInlineThreads(openComments, resolvedCount),
-                                            payload.embeddedWhiteboards && block.refs?.some((r)=>r.targetKind === 'whiteboard' && !r.embed) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            block.refs?.some((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                                 style: {
                                                     display: 'flex',
                                                     flexDirection: 'column',
                                                     gap: 8,
                                                     marginTop: 8
                                                 },
-                                                children: block.refs.filter((r)=>r.targetKind === 'whiteboard' && !r.embed && payload.embeddedWhiteboards?.[r.artifactId]).map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                                                        scene: payload.embeddedWhiteboards[r.artifactId],
+                                                children: block.refs.filter((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]).map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                                                        scene: mergedWhiteboards[r.artifactId],
                                                         frameId: r.frame,
-                                                        title: `Whiteboard · ${r.artifactId}`
+                                                        title: `Whiteboard · ${r.artifactId}`,
+                                                        onOpenFull: autoWhiteboards?.[r.artifactId] && onOpenReferencedArtifact ? ()=>onOpenReferencedArtifact(r.artifactId) : undefined
                                                     }, rIdx))
                                             })
                                         ]
@@ -33573,6 +33719,8 @@ function describeAnchor(anchor) {
             return `${anchor.variantId} · ${anchor.selector}`;
         case 'block':
             return `块 #${anchor.blockId}`;
+        case 'whiteboard_node':
+            return anchor.elementId ? `白板 ${anchor.pageId} · ${anchor.elementId}` : `白板 ${anchor.pageId}`;
         case 'verify_item':
             return `验收项 ${anchor.itemId}`;
     }
@@ -43431,7 +43579,825 @@ const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment })=>{
     });
 };
 
+;// CONCATENATED MODULE: ./src/client/components/WhiteboardView.tsx
+
+
+
+
+const SWATCHES = [
+    {
+        label: 'Teal',
+        stroke: '#0f766e',
+        fill: '#ccfbf1'
+    },
+    {
+        label: 'Sky',
+        stroke: '#0369a1',
+        fill: '#e0f2fe'
+    },
+    {
+        label: 'Amber',
+        stroke: '#b45309',
+        fill: '#fef3c7'
+    },
+    {
+        label: 'Rose',
+        stroke: '#b91c1c',
+        fill: '#fee2e2'
+    },
+    {
+        label: 'Slate',
+        stroke: '#334155',
+        fill: '#f1f5f9'
+    }
+];
+const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComment })=>{
+    const pages = (0,external_react_namespaceObject.useMemo)(()=>{
+        if (payload.pages.length > 0) return payload.pages;
+        return [
+            {
+                id: 'main',
+                name: '主画布',
+                scene: payload.scene ?? {
+                    type: 'excalidraw',
+                    version: 2,
+                    elements: []
+                }
+            }
+        ];
+    }, [
+        payload.pages,
+        payload.scene
+    ]);
+    const activePage = pages.find((p)=>p.id === payload.activePageId) ?? pages[0];
+    const serverElements = (0,external_react_namespaceObject.useMemo)(()=>extractExcalidrawElements(activePage.scene), [
+        activePage.scene
+    ]);
+    const [localElements, setLocalElements] = (0,external_react_namespaceObject.useState)(serverElements);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        setLocalElements(serverElements);
+    }, [
+        activePage.id,
+        serverElements
+    ]);
+    const [tool, setTool] = (0,external_react_namespaceObject.useState)('select');
+    const [selectedId, setSelectedId] = (0,external_react_namespaceObject.useState)(null);
+    const [swatchIdx, setSwatchIdx] = (0,external_react_namespaceObject.useState)(0);
+    const [editingTextId, setEditingTextId] = (0,external_react_namespaceObject.useState)(null);
+    const [draftLabel, setDraftLabel] = (0,external_react_namespaceObject.useState)('');
+    const [zoom, setZoom] = (0,external_react_namespaceObject.useState)(1);
+    const [pan, setPan] = (0,external_react_namespaceObject.useState)({
+        x: 0,
+        y: 0
+    });
+    const [toast, setToast] = (0,external_react_namespaceObject.useState)(null);
+    const svgRef = (0,external_react_namespaceObject.useRef)(null);
+    const fileInputRef = (0,external_react_namespaceObject.useRef)(null);
+    const interactionRef = (0,external_react_namespaceObject.useRef)(null);
+    const baseBounds = (0,external_react_namespaceObject.useMemo)(()=>computeExcalidrawBounds(localElements), [
+        localElements
+    ]);
+    const viewBox = (0,external_react_namespaceObject.useMemo)(()=>{
+        const w = baseBounds.vbW / zoom;
+        const h = baseBounds.vbH / zoom;
+        const cx = baseBounds.vbX + baseBounds.vbW / 2 - pan.x;
+        const cy = baseBounds.vbY + baseBounds.vbH / 2 - pan.y;
+        return {
+            x: cx - w / 2,
+            y: cy - h / 2,
+            w,
+            h
+        };
+    }, [
+        baseBounds,
+        zoom,
+        pan
+    ]);
+    const clientToScene = (clientX, clientY)=>{
+        const svg = svgRef.current;
+        if (!svg) return {
+            x: 0,
+            y: 0
+        };
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return {
+            x: 0,
+            y: 0
+        };
+        return {
+            x: viewBox.x + (clientX - rect.left) / rect.width * viewBox.w,
+            y: viewBox.y + (clientY - rect.top) / rect.height * viewBox.h
+        };
+    };
+    const persistElements = async (nextEls)=>{
+        const baseScene = activePage.scene ?? {
+            type: 'excalidraw',
+            version: 2
+        };
+        await onCommitEdit({
+            kind: 'whiteboard_scene_update',
+            pageId: activePage.id,
+            scene: {
+                ...baseScene,
+                type: 'excalidraw',
+                version: 2,
+                elements: nextEls
+            }
+        });
+    };
+    const deleteSelected = ()=>{
+        if (!selectedId) return;
+        const next = localElements.filter((e)=>e.id !== selectedId && e.containerId !== selectedId);
+        setLocalElements(next);
+        setSelectedId(null);
+        void persistElements(next);
+    };
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        const onKeyDown = (e)=>{
+            if (editingTextId) return;
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+                e.preventDefault();
+                deleteSelected();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return ()=>window.removeEventListener('keydown', onKeyDown);
+    });
+    const startLabelEdit = (el)=>{
+        if (el.type === 'text') {
+            setEditingTextId(el.id);
+            setDraftLabel(el.text ?? '');
+            return;
+        }
+        const existingText = localElements.find((t)=>t.type === 'text' && t.containerId === el.id);
+        setSelectedId(el.id);
+        setEditingTextId(el.id);
+        setDraftLabel(existingText?.text ?? el.name ?? '');
+    };
+    const commitLabelEdit = ()=>{
+        if (!editingTextId) return;
+        const target = localElements.find((e)=>e.id === editingTextId);
+        const val = draftLabel.trim();
+        setEditingTextId(null);
+        if (!target) return;
+        let next = [
+            ...localElements
+        ];
+        if (target.type === 'text') {
+            next = next.map((e)=>e.id === target.id ? {
+                    ...e,
+                    text: val || 'Text'
+                } : e);
+        } else if (target.type === 'frame') {
+            next = next.map((e)=>e.id === target.id ? {
+                    ...e,
+                    name: val || 'Frame'
+                } : e);
+        } else {
+            const bound = next.find((e)=>e.type === 'text' && e.containerId === target.id);
+            if (bound) {
+                next = next.map((e)=>e.id === bound.id ? {
+                        ...e,
+                        text: val
+                    } : e);
+            } else if (val) {
+                next.push({
+                    id: `txt_${Date.now().toString(36)}`,
+                    type: 'text',
+                    x: target.x + 12,
+                    y: target.y + ((target.height ?? 60) / 2 - 12),
+                    width: Math.max(40, (target.width ?? 140) - 24),
+                    height: 24,
+                    strokeColor: target.strokeColor ?? '#1e1e1e',
+                    fontSize: 16,
+                    containerId: target.id,
+                    text: val
+                });
+            }
+        }
+        setLocalElements(next);
+        void persistElements(next);
+    };
+    const handleCanvasMouseDown = (e)=>{
+        const pt = clientToScene(e.clientX, e.clientY);
+        if (pinMode) {
+            onRequestComment({
+                kind: 'whiteboard_node',
+                pageId: activePage.id,
+                x: Math.round(pt.x),
+                y: Math.round(pt.y),
+                quote: `${activePage.name} (${Math.round(pt.x)}, ${Math.round(pt.y)})`
+            });
+            return;
+        }
+        if (tool === 'hand' || e.button === 1) {
+            interactionRef.current = {
+                kind: 'pan',
+                startX: e.clientX,
+                startY: e.clientY,
+                origPanX: pan.x,
+                origPanY: pan.y
+            };
+            return;
+        }
+        if (tool === 'select') {
+            setSelectedId(null);
+            return;
+        }
+        if (tool === 'text') {
+            const id = `txt_${Date.now().toString(36)}`;
+            const swatch = SWATCHES[swatchIdx];
+            const el = {
+                id,
+                type: 'text',
+                x: Math.round(pt.x),
+                y: Math.round(pt.y),
+                width: 140,
+                height: 28,
+                strokeColor: swatch.stroke,
+                fontSize: 18,
+                text: '新建文本'
+            };
+            const next = [
+                ...localElements,
+                el
+            ];
+            setLocalElements(next);
+            setSelectedId(id);
+            setEditingTextId(id);
+            setDraftLabel('新建文本');
+            setTool('select');
+            void persistElements(next);
+            return;
+        }
+        const id = `wb_${Date.now().toString(36)}`;
+        const swatch = SWATCHES[swatchIdx];
+        const newEl = tool === 'arrow' ? {
+            id,
+            type: 'arrow',
+            x: Math.round(pt.x),
+            y: Math.round(pt.y),
+            width: 0,
+            height: 0,
+            strokeColor: swatch.stroke,
+            strokeWidth: 2,
+            points: [
+                [
+                    0,
+                    0
+                ],
+                [
+                    1,
+                    0
+                ]
+            ],
+            endArrowhead: 'arrow'
+        } : {
+            id,
+            type: tool,
+            x: Math.round(pt.x),
+            y: Math.round(pt.y),
+            width: 10,
+            height: 10,
+            strokeColor: swatch.stroke,
+            backgroundColor: tool === 'frame' ? 'transparent' : swatch.fill,
+            strokeWidth: 2,
+            ...tool === 'frame' ? {
+                name: 'New Frame'
+            } : {}
+        };
+        setLocalElements((prev)=>[
+                ...prev,
+                newEl
+            ]);
+        setSelectedId(id);
+        interactionRef.current = {
+            kind: 'draw',
+            shapeType: tool,
+            elId: id,
+            startX: pt.x,
+            startY: pt.y
+        };
+    };
+    const handleElementMouseDown = (e, el)=>{
+        e.stopPropagation();
+        const pt = clientToScene(e.clientX, e.clientY);
+        if (pinMode) {
+            const boundText = localElements.find((t)=>t.type === 'text' && t.containerId === el.id);
+            onRequestComment({
+                kind: 'whiteboard_node',
+                pageId: activePage.id,
+                elementId: el.id,
+                x: Math.round(el.x),
+                y: Math.round(el.y),
+                quote: boundText?.text ?? el.text ?? el.name ?? el.id
+            });
+            return;
+        }
+        if (tool !== 'select') return;
+        setSelectedId(el.id);
+        const boundTextIds = localElements.filter((t)=>t.type === 'text' && t.containerId === el.id).map((t)=>t.id);
+        const origPositions = new Map();
+        origPositions.set(el.id, {
+            x: el.x,
+            y: el.y
+        });
+        for (const bid of boundTextIds){
+            const b = localElements.find((t)=>t.id === bid);
+            if (b) origPositions.set(bid, {
+                x: b.x,
+                y: b.y
+            });
+        }
+        interactionRef.current = {
+            kind: 'move',
+            elId: el.id,
+            boundTextIds,
+            startX: pt.x,
+            startY: pt.y,
+            origPositions
+        };
+    };
+    const handleCanvasMouseMove = (e)=>{
+        const act = interactionRef.current;
+        if (!act) return;
+        if (act.kind === 'pan') {
+            const svg = svgRef.current;
+            if (!svg) return;
+            const rect = svg.getBoundingClientRect();
+            const dx = (e.clientX - act.startX) / rect.width * viewBox.w;
+            const dy = (e.clientY - act.startY) / rect.height * viewBox.h;
+            setPan({
+                x: act.origPanX + dx,
+                y: act.origPanY + dy
+            });
+            return;
+        }
+        const pt = clientToScene(e.clientX, e.clientY);
+        if (act.kind === 'move') {
+            const dx = Math.round(pt.x - act.startX);
+            const dy = Math.round(pt.y - act.startY);
+            setLocalElements((prev)=>prev.map((item)=>{
+                    const orig = act.origPositions.get(item.id);
+                    if (!orig) return item;
+                    return {
+                        ...item,
+                        x: orig.x + dx,
+                        y: orig.y + dy
+                    };
+                }));
+            return;
+        }
+        if (act.kind === 'draw') {
+            const dx = pt.x - act.startX;
+            const dy = pt.y - act.startY;
+            setLocalElements((prev)=>prev.map((item)=>{
+                    if (item.id !== act.elId) return item;
+                    if (act.shapeType === 'arrow') {
+                        return {
+                            ...item,
+                            width: Math.abs(Math.round(dx)),
+                            height: Math.abs(Math.round(dy)),
+                            points: [
+                                [
+                                    0,
+                                    0
+                                ],
+                                [
+                                    Math.round(dx),
+                                    Math.round(dy)
+                                ]
+                            ]
+                        };
+                    }
+                    return {
+                        ...item,
+                        x: Math.round(Math.min(act.startX, pt.x)),
+                        y: Math.round(Math.min(act.startY, pt.y)),
+                        width: Math.max(20, Math.round(Math.abs(dx))),
+                        height: Math.max(20, Math.round(Math.abs(dy)))
+                    };
+                }));
+        }
+    };
+    const handleCanvasMouseUp = ()=>{
+        const act = interactionRef.current;
+        interactionRef.current = null;
+        if (!act) return;
+        if (act.kind === 'move' || act.kind === 'draw') {
+            if (act.kind === 'draw') setTool('select');
+            void persistElements(localElements);
+        }
+    };
+    const handleImportFiles = async (e)=>{
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = '';
+        if (files.length === 0) return;
+        try {
+            const importedPages = [];
+            for (const f of files){
+                const scene = JSON.parse(await f.text());
+                const id = f.name.replace(/\.excalidraw$/i, '').replace(/[^a-zA-Z0-9_-]/g, '-');
+                importedPages.push({
+                    id: id === 'scene' ? 'main' : id,
+                    name: id === 'scene' ? '主画布' : id,
+                    scene
+                });
+            }
+            await onCommitEdit({
+                kind: 'whiteboard_import_files',
+                pages: importedPages
+            });
+            setPan({
+                x: 0,
+                y: 0
+            });
+            setZoom(1);
+            setToast(`已导入 ${importedPages.length} 页白板`);
+            setTimeout(()=>setToast(null), 2400);
+        } catch (err) {
+            setToast(err instanceof Error ? err.message : String(err));
+        }
+    };
+    const exportCurrentExcalidraw = ()=>{
+        const blob = new Blob([
+            JSON.stringify({
+                type: 'excalidraw',
+                version: 2,
+                elements: localElements
+            }, null, 2)
+        ], {
+            type: 'application/json'
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${artifact.id}-${activePage.id}.excalidraw`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+    const openPageComments = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'whiteboard_node' && c.anchor.pageId === activePage.id);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        style: {
+            display: 'flex',
+            flexDirection: 'column',
+            flex: 1,
+            minHeight: 0,
+            position: 'relative',
+            background: 'var(--adk-canvas)'
+        },
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-slides-toolbar",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexWrap: 'wrap'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-seg",
+                                children: pages.map((pg)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        "data-active": pg.id === activePage.id,
+                                        onClick: ()=>{
+                                            setSelectedId(null);
+                                            setPan({
+                                                x: 0,
+                                                y: 0
+                                            });
+                                            setZoom(1);
+                                            void onCommitEdit({
+                                                kind: 'whiteboard_select_page',
+                                                pageId: pg.id
+                                            });
+                                        },
+                                        children: pg.name
+                                    }, pg.id))
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                onClick: ()=>void onCommitEdit({
+                                        kind: 'whiteboard_add_page',
+                                        pageId: `page-${pages.length + 1}`,
+                                        name: `画布 ${pages.length + 1}`
+                                    }),
+                                children: "+ 新页"
+                            }),
+                            toast && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge adk-badge-accent",
+                                children: toast
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-seg adk-tabular",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        onClick: ()=>setZoom((z)=>Math.max(0.3, Number((z - 0.15).toFixed(2)))),
+                                        children: "−"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        onClick: ()=>{
+                                            setZoom(1);
+                                            setPan({
+                                                x: 0,
+                                                y: 0
+                                            });
+                                        },
+                                        children: [
+                                            Math.round(zoom * 100),
+                                            "%"
+                                        ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        onClick: ()=>setZoom((z)=>Math.min(3, Number((z + 0.15).toFixed(2)))),
+                                        children: "+"
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                ref: fileInputRef,
+                                type: "file",
+                                multiple: true,
+                                accept: ".excalidraw,.json,application/json",
+                                style: {
+                                    display: 'none'
+                                },
+                                onChange: (e)=>void handleImportFiles(e)
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>fileInputRef.current?.click(),
+                                children: "导入 .excalidraw"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: exportCurrentExcalidraw,
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
+                                        size: 12
+                                    }),
+                                    "导出"
+                                ]
+                            })
+                        ]
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-dot-canvas",
+                style: {
+                    flex: 1,
+                    minHeight: 0,
+                    position: 'relative',
+                    overflow: 'hidden',
+                    cursor: pinMode ? 'crosshair' : tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            position: 'absolute',
+                            top: 12,
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                            zIndex: 15
+                        },
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            className: "adk-floating-dock",
+                            style: {
+                                padding: '4px 10px',
+                                gap: 6
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    className: "adk-seg",
+                                    children: [
+                                        [
+                                            'select',
+                                            '选择'
+                                        ],
+                                        [
+                                            'hand',
+                                            '抓手'
+                                        ],
+                                        [
+                                            'rectangle',
+                                            '矩形'
+                                        ],
+                                        [
+                                            'ellipse',
+                                            '椭圆'
+                                        ],
+                                        [
+                                            'diamond',
+                                            '菱形'
+                                        ],
+                                        [
+                                            'arrow',
+                                            '箭头'
+                                        ],
+                                        [
+                                            'text',
+                                            '文字'
+                                        ],
+                                        [
+                                            'frame',
+                                            '框选'
+                                        ]
+                                    ].map(([t, label])=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-seg-btn",
+                                            "data-active": !pinMode && tool === t,
+                                            style: {
+                                                height: 22,
+                                                fontSize: 11,
+                                                padding: '0 7px'
+                                            },
+                                            onClick: ()=>setTool(t),
+                                            children: label
+                                        }, t))
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    style: {
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 4
+                                    },
+                                    children: SWATCHES.map((s, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            title: s.label,
+                                            onClick: ()=>{
+                                                setSwatchIdx(idx);
+                                                if (selectedId) {
+                                                    const next = localElements.map((el)=>el.id === selectedId ? {
+                                                            ...el,
+                                                            strokeColor: s.stroke,
+                                                            backgroundColor: el.type === 'frame' || el.type === 'arrow' ? 'transparent' : s.fill
+                                                        } : el);
+                                                    setLocalElements(next);
+                                                    void persistElements(next);
+                                                }
+                                            },
+                                            style: {
+                                                width: 14,
+                                                height: 14,
+                                                borderRadius: '50%',
+                                                border: idx === swatchIdx ? '2px solid var(--adk-ink)' : '1px solid var(--adk-border-strong)',
+                                                background: s.fill,
+                                                cursor: 'pointer',
+                                                padding: 0
+                                            }
+                                        }, s.label))
+                                }),
+                                selectedId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
+                                    title: "删除选中图形 (Delete)",
+                                    onClick: deleteSelected,
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
+                                        size: 12
+                                    })
+                                })
+                            ]
+                        })
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                        ref: svgRef,
+                        viewBox: `${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`,
+                        style: {
+                            width: '100%',
+                            height: '100%',
+                            display: 'block',
+                            userSelect: 'none'
+                        },
+                        onWheel: (e)=>{
+                            if (e.ctrlKey || e.metaKey) {
+                                e.preventDefault();
+                                const factor = e.deltaY < 0 ? 1.08 : 0.92;
+                                setZoom((z)=>Math.min(3, Math.max(0.25, Number((z * factor).toFixed(2)))));
+                            }
+                        },
+                        onMouseDown: handleCanvasMouseDown,
+                        onMouseMove: handleCanvasMouseMove,
+                        onMouseUp: handleCanvasMouseUp,
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawSvgLayers, {
+                                elements: localElements,
+                                selectedId: selectedId,
+                                markerId: `adk-wb-${activePage.id}`,
+                                onElementMouseDown: handleElementMouseDown,
+                                onElementDoubleClick: (_e, el)=>startLabelEdit(el)
+                            }),
+                            openPageComments.map((c)=>{
+                                if (c.anchor.kind !== 'whiteboard_node') return null;
+                                const px = c.anchor.x ?? viewBox.x + 60;
+                                const py = c.anchor.y ?? viewBox.y + 60;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    transform: `translate(${px}, ${py})`,
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("circle", {
+                                            r: 11,
+                                            fill: "var(--adk-accent)",
+                                            stroke: "#ffffff",
+                                            strokeWidth: 2
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            y: 4,
+                                            textAnchor: "middle",
+                                            fontSize: 11,
+                                            fontWeight: 700,
+                                            fill: "#ffffff",
+                                            children: "\uD83D\uDCAC"
+                                        })
+                                    ]
+                                }, c.id);
+                            })
+                        ]
+                    }),
+                    editingTextId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-floating-dock",
+                        style: {
+                            position: 'absolute',
+                            bottom: 14,
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                            zIndex: 20
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                style: {
+                                    fontSize: 11.5,
+                                    color: 'var(--adk-muted)'
+                                },
+                                children: "标签文本"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                type: "text",
+                                className: "adk-input",
+                                style: {
+                                    width: 220
+                                },
+                                autoFocus: true,
+                                value: draftLabel,
+                                onChange: (e)=>setDraftLabel(e.target.value),
+                                onKeyDown: (e)=>{
+                                    if (e.key === 'Enter') commitLabelEdit();
+                                    if (e.key === 'Escape') setEditingTextId(null);
+                                }
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-primary adk-btn-sm",
+                                onClick: commitLabelEdit,
+                                children: "确定"
+                            })
+                        ]
+                    }),
+                    pinMode && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-badge adk-badge-accent",
+                        style: {
+                            position: 'absolute',
+                            bottom: 14,
+                            left: 14
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPin, {
+                                size: 11
+                            }),
+                            "批注模式：点击任意节点或画布位置添加批注"
+                        ]
+                    })
+                ]
+            })
+        ]
+    });
+};
+
 ;// CONCATENATED MODULE: ./src/client/components/WorkspaceModal.tsx
+
 
 
 
@@ -43447,12 +44413,51 @@ const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment })=>{
 
 const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = false, onClose, onExpandModal })=>{
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
+    const [history, setHistory] = (0,external_react_namespaceObject.useState)([]);
+    const [autoWhiteboards, setAutoWhiteboards] = (0,external_react_namespaceObject.useState)({});
     (0,external_react_namespaceObject.useEffect)(()=>{
         setActiveArtifactId(initialArtifactId);
+        setHistory([]);
     }, [
         initialArtifactId
     ]);
     const { artifact, loading, error, conflictNotice, commitEdit, addComment, replyComment, submitFeedback, reportDiagnostics } = useArtifactSync(client, activeArtifactId);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (artifact?.payload.kind !== 'document') return;
+        let cancelled = false;
+        void client.listArtifacts({
+            all: true
+        }).then((list)=>{
+            if (cancelled) return;
+            const map = {};
+            for (const item of list){
+                const wb = item.payload;
+                if (wb.kind === 'whiteboard') {
+                    const activePg = wb.pages.find((p)=>p.id === wb.activePageId) ?? wb.pages[0];
+                    const scene = activePg?.scene ?? wb.scene;
+                    if (scene) map[item.id] = scene;
+                }
+            }
+            setAutoWhiteboards(map);
+        }).catch(()=>{
+        // Optional cross-artifact whiteboard lookup.
+        });
+        return ()=>{
+            cancelled = true;
+        };
+    }, [
+        artifact?.id,
+        artifact?.payload.kind,
+        client
+    ]);
+    const navigateToArtifact = (nextId)=>{
+        if (nextId === activeArtifactId) return;
+        setHistory((prev)=>[
+                ...prev,
+                activeArtifactId
+            ]);
+        setActiveArtifactId(nextId);
+    };
     const [pinMode, setPinMode] = (0,external_react_namespaceObject.useState)(false);
     const [drawerOpen, setDrawerOpen] = (0,external_react_namespaceObject.useState)(!compact);
     const [sidebarTab, setSidebarTab] = (0,external_react_namespaceObject.useState)('comments');
@@ -43538,9 +44543,18 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocumentView, {
                     artifact: art,
                     payload: art.payload,
+                    autoWhiteboards: autoWhiteboards,
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
-                    onOpenReferencedArtifact: (refId)=>setActiveArtifactId(refId)
+                    onOpenReferencedArtifact: navigateToArtifact
+                });
+            case 'whiteboard':
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(WhiteboardView, {
+                    artifact: art,
+                    payload: art.payload,
+                    pinMode: pinMode,
+                    onCommitEdit: commitEdit,
+                    onRequestComment: handleRequestComment
                 });
             case 'verify':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(VerifyView, {
@@ -43570,6 +44584,25 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                             minWidth: 0
                         },
                         children: [
+                            history.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                style: {
+                                    padding: '0 6px'
+                                },
+                                onClick: ()=>{
+                                    const prev = history[history.length - 1];
+                                    setHistory((h)=>h.slice(0, -1));
+                                    setActiveArtifactId(prev);
+                                },
+                                title: "返回上一个产物",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconChevronLeft, {
+                                        size: 13
+                                    }),
+                                    "返回"
+                                ]
+                            }),
                             artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                 style: {
                                     color: 'var(--adk-accent)',
@@ -44077,6 +45110,14 @@ const CRAFT_RECIPES = [
         template: '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档：优先使用 Craft Document 的 Artideck LiteXML (`xml` 字段 `<doc>...</doc>`) 编写，包含章节标题 (`<h1>`/`<h2>`)、提示框 (`<alert type="note">`)、Mermaid 时序/流程图 (`<mermaid>`)、延迟或指标对比图表 (`<chart>`)、分步流程 (`<steps>`)、表格 (`<table>`)、行内决策问题 (`<ask>`) 与可折叠代码 (`<details><codeblock>`)。'
     },
     {
+        id: 'whiteboard',
+        badge: 'WHITEBOARD',
+        title: 'Whiteboard 架构白板',
+        subtitle: 'Excalidraw 多页画板 · 可自由拖拽绘制并被文档内嵌引用',
+        defaultTopic: 'PulseWatch 系统拓扑与跨区容灾流转',
+        template: '请使用 Craft Whiteboard 工具为「{{TOPIC}}」创建一个交互式 Excalidraw 白板（支持按 `frame` 分区与多页 `pages`），清晰绘制核心模块、箭头流向与关键节点说明，以便我在画布上拖拽调整或被 Document 内嵌引用。'
+    },
+    {
         id: 'verify',
         badge: 'VERIFY',
         title: 'Verify 验收报告',
@@ -44098,6 +45139,8 @@ function getItemCountLabel(artifact) {
             return `${p.variants.length} 方案`;
         case 'document':
             return `${p.blocks.length} 块`;
+        case 'whiteboard':
+            return `${Math.max(1, p.pages.length)} 页画布`;
         case 'verify':
             return `${p.claims.length} 项`;
         case 'html':
@@ -44323,6 +45366,64 @@ const ArtifactMiniPreview = ({ artifact })=>{
             ]
         });
     }
+    if (p.kind === 'whiteboard') {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            style: {
+                width: '84%',
+                height: 86,
+                borderRadius: 6,
+                border: '1px solid var(--adk-border)',
+                background: '#fafaf9',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-around',
+                padding: '0 14px'
+            },
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        width: 42,
+                        height: 26,
+                        borderRadius: 6,
+                        border: '1.5px solid #0f766e',
+                        background: '#ccfbf1'
+                    }
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        width: 18,
+                        height: 1.5,
+                        background: '#334155'
+                    }
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        width: 26,
+                        height: 26,
+                        transform: 'rotate(45deg)',
+                        border: '1.5px solid #b45309',
+                        background: '#fef3c7'
+                    }
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        width: 18,
+                        height: 1.5,
+                        background: '#334155'
+                    }
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        width: 38,
+                        height: 26,
+                        borderRadius: 13,
+                        border: '1.5px solid #0369a1',
+                        background: '#e0f2fe'
+                    }
+                })
+            ]
+        });
+    }
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         style: {
             width: '86%',
@@ -44520,6 +45621,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                                     'artboard',
                                     'html',
                                     'document',
+                                    'whiteboard',
                                     'verify'
                                 ].map((k)=>{
                                     const count = countsByKind[k] ?? 0;
@@ -46773,7 +47875,7 @@ function parseMetaFromProps(props) {
     const payload = rawArgs.payload && typeof rawArgs.payload === 'object' ? rawArgs.payload : {};
     return {
         artifactId: String(rawArgs.artifactId ?? rawArgs.id ?? ''),
-        kind: String(payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : props.toolName.includes('verify') ? 'verify' : 'artboard')),
+        kind: String(payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : props.toolName.includes('whiteboard') ? 'whiteboard' : props.toolName.includes('verify') ? 'verify' : 'artboard')),
         title: String(rawArgs.title ?? rawArgs.artifactId ?? props.toolName)
     };
 }

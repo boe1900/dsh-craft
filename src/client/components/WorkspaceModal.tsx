@@ -7,6 +7,7 @@ import { renderBodyPortal } from '../utils/portal.js';
 import { ArtboardView } from './ArtboardView.js';
 import {
   IconCheck,
+  IconChevronLeft,
   IconClose,
   IconComment,
   IconExpand,
@@ -20,6 +21,7 @@ import { PinOverlay } from './PinOverlay.js';
 import { SlidesView } from './SlidesView.js';
 import { HtmlTweaksPanel, SlideLookPanel } from './TweakPanel.js';
 import { VerifyView } from './VerifyView.js';
+import { WhiteboardView } from './WhiteboardView.js';
 
 export interface WorkspaceSurfaceProps {
   client: CraftClientApi;
@@ -37,8 +39,12 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   onExpandModal,
 }) => {
   const [activeArtifactId, setActiveArtifactId] = useState(initialArtifactId);
+  const [history, setHistory] = useState<string[]>([]);
+  const [autoWhiteboards, setAutoWhiteboards] = useState<Record<string, unknown>>({});
+
   useEffect(() => {
     setActiveArtifactId(initialArtifactId);
+    setHistory([]);
   }, [initialArtifactId]);
 
   const {
@@ -52,6 +58,39 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     submitFeedback,
     reportDiagnostics,
   } = useArtifactSync(client, activeArtifactId);
+
+  useEffect(() => {
+    if (artifact?.payload.kind !== 'document') return;
+    let cancelled = false;
+    void client
+      .listArtifacts({ all: true })
+      .then((list) => {
+        if (cancelled) return;
+        const map: Record<string, unknown> = {};
+        for (const item of list) {
+          const wb = item.payload;
+          if (wb.kind === 'whiteboard') {
+            const activePg =
+              wb.pages.find((p) => p.id === wb.activePageId) ?? wb.pages[0];
+            const scene = activePg?.scene ?? wb.scene;
+            if (scene) map[item.id] = scene;
+          }
+        }
+        setAutoWhiteboards(map);
+      })
+      .catch(() => {
+        // Optional cross-artifact whiteboard lookup.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifact?.id, artifact?.payload.kind, client]);
+
+  const navigateToArtifact = (nextId: string) => {
+    if (nextId === activeArtifactId) return;
+    setHistory((prev) => [...prev, activeArtifactId]);
+    setActiveArtifactId(nextId);
+  };
 
   const [pinMode, setPinMode] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(!compact);
@@ -144,9 +183,20 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           <DocumentView
             artifact={art}
             payload={art.payload}
+            autoWhiteboards={autoWhiteboards}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
-            onOpenReferencedArtifact={(refId) => setActiveArtifactId(refId)}
+            onOpenReferencedArtifact={navigateToArtifact}
+          />
+        );
+      case 'whiteboard':
+        return (
+          <WhiteboardView
+            artifact={art}
+            payload={art.payload}
+            pinMode={pinMode}
+            onCommitEdit={commitEdit}
+            onRequestComment={handleRequestComment}
           />
         );
       case 'verify':
@@ -180,6 +230,22 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     <div className={compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full'}>
       <div className={compact ? 'adk-modal-header adk-modal-header-compact' : 'adk-modal-header'}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          {history.length > 0 && (
+            <button
+              type="button"
+              className="adk-btn adk-btn-ghost adk-btn-sm"
+              style={{ padding: '0 6px' }}
+              onClick={() => {
+                const prev = history[history.length - 1]!;
+                setHistory((h) => h.slice(0, -1));
+                setActiveArtifactId(prev);
+              }}
+              title="返回上一个产物"
+            >
+              <IconChevronLeft size={13} />
+              返回
+            </button>
+          )}
           {artifact && (
             <span style={{ color: 'var(--adk-accent)', display: 'inline-flex', alignItems: 'center' }}>
               <KindGlyph kind={artifact.payload.kind} size={15} />

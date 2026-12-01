@@ -13,6 +13,7 @@ export const CRAFT_TOOLS = [
   'artifact_patch_slides',
   'artifact_update_html',
   'artifact_patch_doc',
+  'artifact_patch_whiteboard',
   'artifact_patch_verify',
   'artifact_resolve_comments',
 ] as const;
@@ -36,6 +37,13 @@ export interface UserEditOperation {
     | { kind: 'doc_question_select'; blockId: string; chosenOption: string }
     | { kind: 'doc_xml_replace'; xml: string }
     | { kind: 'doc_attach_whiteboard'; whiteboardId: string; scene: Record<string, unknown> }
+    | { kind: 'whiteboard_select_page'; pageId: string }
+    | { kind: 'whiteboard_add_page'; pageId: string; name: string }
+    | { kind: 'whiteboard_scene_update'; pageId: string; scene: Record<string, unknown> }
+    | {
+        kind: 'whiteboard_import_files';
+        pages: Array<{ id: string; name: string; scene: Record<string, unknown> }>;
+      }
     | { kind: 'html_control_state'; controlState: Record<string, string | number | boolean> }
     | { kind: 'html_tweak_values'; tweakValues: Record<string, string | number | boolean> }
     | { kind: 'artboard_select'; variantId: string; groupId?: string }

@@ -204,6 +204,26 @@ export class ArtifactStore {
         },
       };
     }
+    if (next.payload.kind === 'whiteboard') {
+      const pages =
+        next.payload.pages.length > 0
+          ? next.payload.pages
+          : [
+              {
+                id: 'main',
+                name: '主画布',
+                scene: next.payload.scene ?? { type: 'excalidraw', version: 2, elements: [] },
+              },
+            ];
+      next = {
+        ...next,
+        payload: {
+          ...next.payload,
+          pages,
+          activePageId: next.payload.activePageId ?? pages[0]!.id,
+        },
+      };
+    }
 
     const staticIssues = runStaticDiagnostics(next, this.lookupSync);
     const updatedComments = markOrphanedComments(next);
@@ -569,6 +589,74 @@ export class ArtifactStore {
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
   }
 
+  async patchWhiteboard(input: {
+    artifactId: string;
+    upsertPages?: Array<{ id: string; name: string; scene: Record<string, unknown> }>;
+    deletePageIds?: string[];
+    activePageId?: string;
+    replyToComments?: CommentReplyInput[];
+    snapshotRev?: number;
+    overwriteReason?: string;
+  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
+    const current = await this.require(input.artifactId);
+    if (current.payload.kind !== 'whiteboard') {
+      throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not whiteboard.`);
+    }
+
+    const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
+    if (unconsumed.length > 0 && !input.overwriteReason) {
+      throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
+    }
+
+    const pagesMap = new Map(current.payload.pages.map((p) => [p.id, p]));
+    const overwriteWarnings: DiagnosticItem[] = [];
+
+    for (const delId of input.deletePageIds ?? []) {
+      pagesMap.delete(delId);
+    }
+    for (const pg of input.upsertPages ?? []) {
+      const humanEdited = current.pendingHumanChanges.find(
+        (c) => c.targetType === 'whiteboard_scene' && c.targetId === pg.id,
+      );
+      if (humanEdited) {
+        overwriteWarnings.push({
+          code: 'W_HUMAN_EDIT_OVERWRITTEN',
+          severity: 'warning',
+          source: 'static',
+          location: pg.id,
+          message: `Whiteboard page "${pg.id}" had human canvas edits updated by agent patch.`,
+        });
+      }
+      pagesMap.set(pg.id, pg);
+    }
+
+    const pages = [...pagesMap.values()];
+    const activePageId = input.activePageId ?? current.payload.activePageId ?? pages[0]?.id;
+    const updatedComments = input.replyToComments
+      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
+      : current.comments;
+
+    const next = this.finalizeAgentArtifact({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'agent',
+      updatedAt: new Date().toISOString(),
+      payload: {
+        ...current.payload,
+        kind: 'whiteboard',
+        pages,
+        activePageId,
+      },
+      comments: updatedComments,
+    });
+    if (overwriteWarnings.length > 0) {
+      next.diagnostics.staticIssues.push(...overwriteWarnings);
+    }
+
+    const saved = await this.writeAtomic(next);
+    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
+  }
+
   async patchVerify(input: {
     artifactId: string;
     upsertClaims?: VerifyClaim[];
@@ -808,6 +896,38 @@ export class ArtifactStore {
           ...(current.payload.embeddedWhiteboards ?? {}),
           [m.whiteboardId]: m.scene,
         },
+      };
+    } else if (m.kind === 'whiteboard_select_page' && current.payload.kind === 'whiteboard') {
+      nextPayload = {
+        ...current.payload,
+        activePageId: m.pageId,
+      };
+    } else if (m.kind === 'whiteboard_add_page' && current.payload.kind === 'whiteboard') {
+      if (current.payload.pages.some((p) => p.id === m.pageId)) {
+        throw new Error(`Whiteboard page "${m.pageId}" already exists.`);
+      }
+      nextPayload = {
+        ...current.payload,
+        activePageId: m.pageId,
+        pages: [
+          ...current.payload.pages,
+          { id: m.pageId, name: m.name, scene: { type: 'excalidraw', version: 2, elements: [] } },
+        ],
+      };
+    } else if (m.kind === 'whiteboard_scene_update' && current.payload.kind === 'whiteboard') {
+      recordChange('whiteboard_scene', m.pageId, 'scene', undefined, true);
+      nextPayload = {
+        ...current.payload,
+        pages: current.payload.pages.map((p) =>
+          p.id === m.pageId ? { ...p, scene: m.scene } : p,
+        ),
+      };
+    } else if (m.kind === 'whiteboard_import_files' && current.payload.kind === 'whiteboard') {
+      recordChange('whiteboard_scene', current.id, 'pages', undefined, m.pages.map((p) => p.id));
+      nextPayload = {
+        ...current.payload,
+        activePageId: m.pages[0]?.id ?? current.payload.activePageId,
+        pages: m.pages,
       };
     } else if (m.kind === 'html_control_state' && current.payload.kind === 'html') {
       nextPayload = {
@@ -1123,6 +1243,16 @@ function markOrphanedComments(artifact: Artifact): CommentPin[] {
       alive = artifact.payload.blocks.some((b) => b.blockId === a.blockId);
     } else if (a.kind === 'element' && artifact.payload.kind === 'artboard') {
       alive = artifact.payload.variants.some((v) => v.id === a.variantId);
+    } else if (a.kind === 'whiteboard_node' && artifact.payload.kind === 'whiteboard') {
+      const pg = artifact.payload.pages.find((p) => p.id === a.pageId);
+      if (!pg) {
+        alive = false;
+      } else if (a.elementId) {
+        const els = Array.isArray((pg.scene as { elements?: unknown[] }).elements)
+          ? (pg.scene as { elements: Array<{ id?: string; isDeleted?: boolean }> }).elements
+          : [];
+        alive = els.some((e) => e.id === a.elementId && !e.isDeleted);
+      }
     } else if (a.kind === 'verify_item' && artifact.payload.kind === 'verify') {
       alive =
         artifact.payload.claims.some((c) => c.id === a.itemId) ||

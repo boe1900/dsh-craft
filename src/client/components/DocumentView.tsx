@@ -34,6 +34,7 @@ import {
 interface DocumentViewProps {
   artifact: Artifact;
   payload: DocumentPayload;
+  autoWhiteboards?: Record<string, unknown>;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
   onOpenReferencedArtifact?: (artifactId: string) => void;
@@ -122,10 +123,15 @@ function alertStyle(alertType: DocBlock['alertType']): { border: string; bg: str
 export const DocumentView: React.FC<DocumentViewProps> = ({
   artifact,
   payload,
+  autoWhiteboards,
   onCommitEdit,
   onRequestComment,
   onOpenReferencedArtifact,
 }) => {
+  const mergedWhiteboards = useMemo(
+    () => ({ ...(autoWhiteboards ?? {}), ...(payload.embeddedWhiteboards ?? {}) }),
+    [autoWhiteboards, payload.embeddedWhiteboards],
+  );
   const [mode, setMode] = useState<'read' | 'edit' | 'xml'>('read');
   const [showOutline, setShowOutline] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -163,13 +169,19 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   );
 
   const handleOpenRef = (ref: DocRef) => {
-    if (onOpenReferencedArtifact && ['slides', 'artboard', 'html', 'document', 'verify'].includes(ref.targetKind)) {
+    if (
+      onOpenReferencedArtifact &&
+      (
+        ['slides', 'artboard', 'html', 'document', 'verify'].includes(ref.targetKind) ||
+        (ref.targetKind === 'whiteboard' && autoWhiteboards?.[ref.artifactId])
+      )
+    ) {
       onOpenReferencedArtifact(ref.artifactId);
       return;
     }
     setStatusNotice(
-      ref.targetKind === 'whiteboard' && !payload.embeddedWhiteboards?.[ref.artifactId]
-        ? `引用白板 "${ref.artifactId}" 尚未挂载，可点击右上角「挂载白板」导入 scene.excalidraw。`
+      ref.targetKind === 'whiteboard' && !mergedWhiteboards[ref.artifactId]
+        ? `引用白板 "${ref.artifactId}" 尚未创建或挂载，可创建 whiteboard 产物或点击右上角「挂载白板」导入 scene.excalidraw。`
         : `外部产物引用：${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`,
     );
   };
@@ -275,7 +287,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const renderReadBlock = (block: DocBlock) => {
     const inlineCtx: RichInlineContext = {
       asks: block.asks,
-      embeddedWhiteboards: payload.embeddedWhiteboards,
+      embeddedWhiteboards: mergedWhiteboards,
       onSelectAsk: (askId, chosenValue) =>
         void onCommitEdit({
           kind: 'doc_ask_select',
@@ -816,16 +828,21 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
                       {renderInlineThreads(openComments, resolvedCount)}
 
-                      {payload.embeddedWhiteboards && block.refs?.some((r) => r.targetKind === 'whiteboard' && !r.embed) && (
+                      {block.refs?.some((r) => r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]) && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
                           {block.refs
-                            .filter((r) => r.targetKind === 'whiteboard' && !r.embed && payload.embeddedWhiteboards?.[r.artifactId])
+                            .filter((r) => r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId])
                             .map((r, rIdx) => (
                               <ExcalidrawRenderer
                                 key={rIdx}
-                                scene={payload.embeddedWhiteboards![r.artifactId] as Record<string, unknown>}
+                                scene={mergedWhiteboards[r.artifactId] as Record<string, unknown>}
                                 frameId={r.frame}
                                 title={`Whiteboard · ${r.artifactId}`}
+                                onOpenFull={
+                                  autoWhiteboards?.[r.artifactId] && onOpenReferencedArtifact
+                                    ? () => onOpenReferencedArtifact(r.artifactId)
+                                    : undefined
+                                }
                               />
                             ))}
                         </div>

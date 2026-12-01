@@ -208,7 +208,18 @@ export function runStaticDiagnostics(
 
       if (lookup && block.refs) {
         for (const ref of block.refs) {
-          if (!['slides', 'artboard', 'html', 'document', 'verify'].includes(ref.targetKind)) {
+          if (
+            !['slides', 'artboard', 'html', 'document', 'whiteboard', 'verify'].includes(
+              ref.targetKind,
+            )
+          ) {
+            continue;
+          }
+          if (
+            ref.targetKind === 'whiteboard' &&
+            p.embeddedWhiteboards &&
+            p.embeddedWhiteboards[ref.artifactId]
+          ) {
             continue;
           }
           const target = lookup(ref.artifactId);
@@ -232,6 +243,20 @@ export function runStaticDiagnostics(
         }
       }
     }
+  } else if (p.kind === 'whiteboard') {
+    const pageIds = new Set<string>();
+    for (const page of p.pages) {
+      if (pageIds.has(page.id)) {
+        issues.push({
+          code: 'E_DUPLICATE_ID',
+          severity: 'error',
+          source: 'static',
+          location: page.id,
+          message: `Duplicate whiteboard page id "${page.id}".`,
+        });
+      }
+      pageIds.add(page.id);
+    }
   } else if (p.kind === 'verify') {
     const { issues: claimIssues } = validateVerifyClaims(p.claims);
     issues.push(...claimIssues);
@@ -249,6 +274,12 @@ function hasSubTarget(target: Artifact, subId: string): boolean {
       return p.variants.some((v) => v.id === subId) || p.groups.some((g) => g.id === subId);
     case 'document':
       return p.blocks.some((b) => b.blockId === subId);
+    case 'whiteboard':
+      return p.pages.some((pg) => {
+        if (pg.id === subId) return true;
+        const els = (pg.scene as { elements?: Array<{ id?: string; isDeleted?: boolean }> }).elements;
+        return Array.isArray(els) && els.some((e) => e.id === subId && !e.isDeleted);
+      });
     case 'verify':
       return p.claims.some((c) => c.id === subId);
     case 'html':

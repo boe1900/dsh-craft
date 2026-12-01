@@ -7,6 +7,7 @@ export declare const IconSlides: React.FC<IconProps>;
 export declare const IconArtboard: React.FC<IconProps>;
 export declare const IconHtml: React.FC<IconProps>;
 export declare const IconDocument: React.FC<IconProps>;
+export declare const IconWhiteboard: React.FC<IconProps>;
 export declare const IconVerify: React.FC<IconProps>;
 export declare const IconSparkles: React.FC<IconProps>;
 export declare const IconComment: React.FC<IconProps>;

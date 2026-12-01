@@ -4,6 +4,7 @@ import type { Artifact, CommentAnchor, DocumentPayload } from '../../shared/sche
 interface DocumentViewProps {
     artifact: Artifact;
     payload: DocumentPayload;
+    autoWhiteboards?: Record<string, unknown>;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
     onOpenReferencedArtifact?: (artifactId: string) => void;

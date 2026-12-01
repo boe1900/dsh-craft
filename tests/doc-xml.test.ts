@@ -158,4 +158,72 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
     const patchedXml = updateAskInXml(PULSEWATCH_SAMPLE_XML, 'alert-suppression', 'fixed');
     expect(patchedXml).toContain('chosen="fixed"');
   });
+
+  it('creates multi-page whiteboard artifacts, validates document frame refs, and records canvas edits', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-wb-'));
+    dirs.push(tmp);
+    const store = new ArtifactStore(tmp);
+
+    const { artifact: wb } = await store.create({
+      id: 'pulsewatch-topology',
+      sessionId: 's1',
+      title: 'PulseWatch Topology',
+      payload: {
+        kind: 'whiteboard',
+        pages: [
+          {
+            id: 'main',
+            name: '核心采集管线',
+            scene: {
+              type: 'excalidraw',
+              version: 2,
+              elements: [
+                { id: 'f-pipeline', type: 'frame', x: 20, y: 72, width: 1660, height: 320, name: 'Pipeline' },
+                { id: 'n-edge', type: 'rectangle', x: 40, y: 100, width: 190, height: 84, frameId: 'f-pipeline' },
+              ],
+            },
+          },
+          {
+            id: 'p-failover',
+            name: '跨区容灾切换',
+            scene: { type: 'excalidraw', version: 2, elements: [] },
+          },
+        ],
+      },
+    });
+    expect(wb.payload.kind).toBe('whiteboard');
+
+    // Document referencing existing whiteboard & frame produces zero W_BROKEN_REF warnings
+    const { warnings: docWarnings } = await store.create({
+      id: 'arch-doc',
+      sessionId: 's1',
+      title: 'Arch Spec',
+      payload: {
+        kind: 'document',
+        xml: `<doc><p id="p1"><ref whiteboard="pulsewatch-topology" frame="f-pipeline" embed="true" /></p></doc>`,
+        blocks: [],
+      },
+    });
+    expect(docWarnings).toEqual([]);
+
+    // User draws/moves on whiteboard page + drops whiteboard_node comment
+    const afterEdit = await store.applyUserEdit({
+      sessionId: 's1',
+      artifactId: 'pulsewatch-topology',
+      expectedRev: wb.rev,
+      mutation: {
+        kind: 'whiteboard_scene_update',
+        pageId: 'main',
+        scene: {
+          type: 'excalidraw',
+          version: 2,
+          elements: [
+            { id: 'f-pipeline', type: 'frame', x: 20, y: 72, width: 1660, height: 320 },
+            { id: 'n-edge', type: 'rectangle', x: 90, y: 120, width: 190, height: 84, frameId: 'f-pipeline' },
+          ],
+        },
+      },
+    });
+    expect(afterEdit.pendingHumanChanges.some((c) => c.targetType === 'whiteboard_scene')).toBe(true);
+  });
 });

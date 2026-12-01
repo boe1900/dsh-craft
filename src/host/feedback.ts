@@ -22,6 +22,10 @@ function formatAnchor(anchor: CommentAnchor): string {
       return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
     case 'block':
       return `doc block ${anchor.blockId}`;
+    case 'whiteboard_node':
+      return anchor.elementId
+        ? `whiteboard page ${anchor.pageId}, element ${anchor.elementId}`
+        : `whiteboard page ${anchor.pageId} (${anchor.x ?? 0}, ${anchor.y ?? 0})`;
     case 'verify_item':
       return `verify item ${anchor.itemId}`;
   }

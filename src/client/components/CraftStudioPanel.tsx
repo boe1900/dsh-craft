@@ -61,6 +61,15 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
       '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档：优先使用 Craft Document 的 Artideck LiteXML (`xml` 字段 `<doc>...</doc>`) 编写，包含章节标题 (`<h1>`/`<h2>`)、提示框 (`<alert type="note">`)、Mermaid 时序/流程图 (`<mermaid>`)、延迟或指标对比图表 (`<chart>`)、分步流程 (`<steps>`)、表格 (`<table>`)、行内决策问题 (`<ask>`) 与可折叠代码 (`<details><codeblock>`)。',
   },
   {
+    id: 'whiteboard',
+    badge: 'WHITEBOARD',
+    title: 'Whiteboard 架构白板',
+    subtitle: 'Excalidraw 多页画板 · 可自由拖拽绘制并被文档内嵌引用',
+    defaultTopic: 'PulseWatch 系统拓扑与跨区容灾流转',
+    template:
+      '请使用 Craft Whiteboard 工具为「{{TOPIC}}」创建一个交互式 Excalidraw 白板（支持按 `frame` 分区与多页 `pages`），清晰绘制核心模块、箭头流向与关键节点说明，以便我在画布上拖拽调整或被 Document 内嵌引用。',
+  },
+  {
     id: 'verify',
     badge: 'VERIFY',
     title: 'Verify 验收报告',
@@ -85,6 +94,8 @@ function getItemCountLabel(artifact: Artifact): string {
       return `${p.variants.length} 方案`;
     case 'document':
       return `${p.blocks.length} 块`;
+    case 'whiteboard':
+      return `${Math.max(1, p.pages.length)} 页画布`;
     case 'verify':
       return `${p.claims.length} 项`;
     case 'html':
@@ -248,6 +259,30 @@ const ArtifactMiniPreview: React.FC<{ artifact: Artifact }> = ({ artifact }) => 
         <div style={{ height: 4, width: '92%', borderRadius: 2, background: 'var(--adk-border-strong)' }} />
         <div style={{ height: 10, width: '82%', borderRadius: 3, background: 'var(--adk-warn-soft)' }} />
         <div style={{ height: 4, width: '76%', borderRadius: 2, background: 'var(--adk-border)' }} />
+      </div>
+    );
+  }
+
+  if (p.kind === 'whiteboard') {
+    return (
+      <div
+        style={{
+          width: '84%',
+          height: 86,
+          borderRadius: 6,
+          border: '1px solid var(--adk-border)',
+          background: '#fafaf9',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-around',
+          padding: '0 14px',
+        }}
+      >
+        <div style={{ width: 42, height: 26, borderRadius: 6, border: '1.5px solid #0f766e', background: '#ccfbf1' }} />
+        <div style={{ width: 18, height: 1.5, background: '#334155' }} />
+        <div style={{ width: 26, height: 26, transform: 'rotate(45deg)', border: '1.5px solid #b45309', background: '#fef3c7' }} />
+        <div style={{ width: 18, height: 1.5, background: '#334155' }} />
+        <div style={{ width: 38, height: 26, borderRadius: 13, border: '1.5px solid #0369a1', background: '#e0f2fe' }} />
       </div>
     );
   }
@@ -419,7 +454,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
           </div>
 
           <div className="adk-seg" style={{ flexWrap: 'wrap' }}>
-            {(['all', 'slides', 'artboard', 'html', 'document', 'verify'] as const).map((k) => {
+            {(['all', 'slides', 'artboard', 'html', 'document', 'whiteboard', 'verify'] as const).map((k) => {
               const count = countsByKind[k] ?? 0;
               return (
                 <button

@@ -54,7 +54,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -303,6 +303,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             xml?: string | undefined;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
+            kind: "whiteboard";
+            pages: {
+                id: string;
+                name: string;
+                scene: Record<string, unknown>;
+            }[];
+            scene?: Record<string, unknown> | undefined;
+            activePageId?: string | undefined;
+        } | {
             kind: "verify";
             linkedArtifactIds: string[];
             claims: {
@@ -359,6 +368,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "whiteboard_node";
+                pageId: string;
+                quote?: string | undefined;
+                elementId?: string | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;
@@ -390,7 +406,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -639,6 +655,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             xml?: string | undefined;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
+            kind: "whiteboard";
+            pages: {
+                id: string;
+                name: string;
+                scene: Record<string, unknown>;
+            }[];
+            scene?: Record<string, unknown> | undefined;
+            activePageId?: string | undefined;
+        } | {
             kind: "verify";
             linkedArtifactIds: string[];
             claims: {
@@ -695,6 +720,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "whiteboard_node";
+                pageId: string;
+                quote?: string | undefined;
+                elementId?: string | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;
@@ -722,7 +754,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -971,6 +1003,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             xml?: string | undefined;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
+            kind: "whiteboard";
+            pages: {
+                id: string;
+                name: string;
+                scene: Record<string, unknown>;
+            }[];
+            scene?: Record<string, unknown> | undefined;
+            activePageId?: string | undefined;
+        } | {
             kind: "verify";
             linkedArtifactIds: string[];
             claims: {
@@ -1027,6 +1068,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "whiteboard_node";
+                pageId: string;
+                quote?: string | undefined;
+                elementId?: string | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;
@@ -1054,7 +1102,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "whiteboard_scene" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -1303,6 +1351,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             xml?: string | undefined;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
+            kind: "whiteboard";
+            pages: {
+                id: string;
+                name: string;
+                scene: Record<string, unknown>;
+            }[];
+            scene?: Record<string, unknown> | undefined;
+            activePageId?: string | undefined;
+        } | {
             kind: "verify";
             linkedArtifactIds: string[];
             claims: {
@@ -1359,6 +1416,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "whiteboard_node";
+                pageId: string;
+                quote?: string | undefined;
+                elementId?: string | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;

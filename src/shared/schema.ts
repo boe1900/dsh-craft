@@ -7,7 +7,14 @@ export const StableIdSchema = z
   .max(64)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
 
-export const ArtifactTypeSchema = z.enum(['slides', 'artboard', 'html', 'document', 'verify']);
+export const ArtifactTypeSchema = z.enum([
+  'slides',
+  'artboard',
+  'html',
+  'document',
+  'whiteboard',
+  'verify',
+]);
 export type ArtifactType = z.infer<typeof ArtifactTypeSchema>;
 
 // ============================================================================
@@ -41,6 +48,14 @@ export const CommentAnchorSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('block'),
     blockId: z.string(),
+    quote: z.string().max(240).optional(),
+  }),
+  z.object({
+    kind: z.literal('whiteboard_node'),
+    pageId: z.string(),
+    elementId: z.string().optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
     quote: z.string().max(240).optional(),
   }),
   z.object({
@@ -84,6 +99,7 @@ export const HumanChangeEntrySchema = z.object({
     'slide_block',
     'slide_order',
     'doc_block',
+    'whiteboard_scene',
     'artboard_tweak',
     'html_tweak',
   ]),
@@ -490,6 +506,25 @@ export const DocumentPayloadSchema = z.object({
 export type DocumentPayload = z.infer<typeof DocumentPayloadSchema>;
 
 // ============================================================================
+// 4b. Whiteboard Payload (Excalidraw Multi-Page Scene)
+// ============================================================================
+
+export const WhiteboardPageSchema = z.object({
+  id: StableIdSchema,
+  name: z.string(),
+  scene: z.record(z.string(), z.unknown()),
+});
+export type WhiteboardPage = z.infer<typeof WhiteboardPageSchema>;
+
+export const WhiteboardPayloadSchema = z.object({
+  kind: z.literal('whiteboard'),
+  activePageId: z.string().optional(),
+  pages: z.array(WhiteboardPageSchema).default([]),
+  scene: z.record(z.string(), z.unknown()).optional(),
+});
+export type WhiteboardPayload = z.infer<typeof WhiteboardPayloadSchema>;
+
+// ============================================================================
 // 5. Verify Payload
 // ============================================================================
 
@@ -538,6 +573,7 @@ export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   ArtboardPayloadSchema,
   HtmlBenchPayloadSchema,
   DocumentPayloadSchema,
+  WhiteboardPayloadSchema,
   VerifyPayloadSchema,
 ]);
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;

@@ -20,6 +20,10 @@ function describeAnchor(anchor: CommentAnchor): string {
       return `${anchor.variantId} · ${anchor.selector}`;
     case 'block':
       return `块 #${anchor.blockId}`;
+    case 'whiteboard_node':
+      return anchor.elementId
+        ? `白板 ${anchor.pageId} · ${anchor.elementId}`
+        : `白板 ${anchor.pageId}`;
     case 'verify_item':
       return `验收项 ${anchor.itemId}`;
   }

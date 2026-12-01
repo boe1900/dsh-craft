@@ -1,6 +1,6 @@
 import type { Artifact, CommentAnchor, DiagnosticItem, InspectorTweak } from './schema.js';
 export declare const CRAFT_RPC_CHANNEL = "/dsh-craft";
-export declare const CRAFT_TOOLS: readonly ["artifact_create", "artifact_get", "artifact_patch_slides", "artifact_update_html", "artifact_patch_doc", "artifact_patch_verify", "artifact_resolve_comments"];
+export declare const CRAFT_TOOLS: readonly ["artifact_create", "artifact_get", "artifact_patch_slides", "artifact_update_html", "artifact_patch_doc", "artifact_patch_whiteboard", "artifact_patch_verify", "artifact_resolve_comments"];
 export type CraftToolName = (typeof CRAFT_TOOLS)[number];
 export type CraftRpcResult<T> = {
     status: 'ok';
@@ -49,6 +49,24 @@ export interface UserEditOperation {
         kind: 'doc_attach_whiteboard';
         whiteboardId: string;
         scene: Record<string, unknown>;
+    } | {
+        kind: 'whiteboard_select_page';
+        pageId: string;
+    } | {
+        kind: 'whiteboard_add_page';
+        pageId: string;
+        name: string;
+    } | {
+        kind: 'whiteboard_scene_update';
+        pageId: string;
+        scene: Record<string, unknown>;
+    } | {
+        kind: 'whiteboard_import_files';
+        pages: Array<{
+            id: string;
+            name: string;
+            scene: Record<string, unknown>;
+        }>;
     } | {
         kind: 'html_control_state';
         controlState: Record<string, string | number | boolean>;

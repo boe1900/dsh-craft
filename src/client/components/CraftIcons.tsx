@@ -47,6 +47,14 @@ export const IconDocument: React.FC<IconProps> = ({ size = 14, className }) => (
   </svg>
 );
 
+export const IconWhiteboard: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseSvg(size, className)}>
+    <rect x="2.2" y="2.5" width="4.6" height="4.2" rx="1" />
+    <rect x="9.2" y="9.3" width="4.6" height="4.2" rx="1" />
+    <path d="M6.8 4.6h2.2a1.8 1.8 0 0 1 1.8 1.8v2.9" />
+  </svg>
+);
+
 export const IconVerify: React.FC<IconProps> = ({ size = 14, className }) => (
   <svg {...baseSvg(size, className)}>
     <path d="M8 1.8 13.2 4v3.9c0 3.1-2.2 5.4-5.2 6.3-3-.9-5.2-3.2-5.2-6.3V4L8 1.8Z" />
@@ -169,6 +177,8 @@ export function KindGlyph({
       return <IconHtml size={size} />;
     case 'document':
       return <IconDocument size={size} />;
+    case 'whiteboard':
+      return <IconWhiteboard size={size} />;
     case 'verify':
       return <IconVerify size={size} />;
     default:
@@ -186,6 +196,8 @@ export function kindDisplayName(kind: string): string {
       return 'HTML';
     case 'document':
       return 'Document';
+    case 'whiteboard':
+      return 'Whiteboard';
     case 'verify':
       return 'Verify';
     default:

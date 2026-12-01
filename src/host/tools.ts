@@ -25,6 +25,7 @@ function summarizeArtifactMeta(
   if (artifact.payload.kind === 'slides') itemCount = artifact.payload.slides.length;
   else if (artifact.payload.kind === 'artboard') itemCount = artifact.payload.variants.length;
   else if (artifact.payload.kind === 'document') itemCount = artifact.payload.blocks.length;
+  else if (artifact.payload.kind === 'whiteboard') itemCount = artifact.payload.pages.length;
   else if (artifact.payload.kind === 'verify') itemCount = artifact.payload.claims.length;
   else itemCount = 1;
 
@@ -90,6 +91,24 @@ const PatchVerifyArgsSchema = z.object({
   snapshotRev: z.number().int().optional(),
 });
 
+const PatchWhiteboardArgsSchema = z.object({
+  artifactId: z.string().min(1),
+  upsertPages: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        scene: z.record(z.string(), z.unknown()),
+      }),
+    )
+    .optional(),
+  deletePageIds: z.array(z.string()).optional(),
+  activePageId: z.string().optional(),
+  replyToComments: z.array(CommentReplyInputSchema).optional(),
+  snapshotRev: z.number().int().optional(),
+  overwriteReason: z.string().optional(),
+});
+
 const ResolveCommentsArgsSchema = z.object({
   artifactId: z.string().min(1),
   snapshotRev: z.number().int().optional(),
@@ -108,14 +127,15 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_create',
       description:
-        'Create an interactive Craft artifact (slides, artboard, html, document, or verify) and render its card in the conversation.',
+        'Create an interactive Craft artifact (slides, artboard, html, document, whiteboard, or verify) and render its card in the conversation.',
       parameters: {
         id: { type: 'string', description: 'Optional lowercase kebab-case slug id' },
         title: { type: 'string', required: true, description: 'Human-readable artifact title' },
         payload: {
           type: 'json',
           required: true,
-          description: 'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "verify"',
+          description:
+            'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "whiteboard" | "verify"',
         },
       },
       output: {
@@ -281,6 +301,43 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const parsed = PatchDocArgsSchema.parse(args);
         const store = await resolveStore(exec);
         const { artifact, warnings } = await store.patchDoc(parsed);
+        return {
+          ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
+          warnings,
+        };
+      },
+    }),
+
+    defineTool({
+      name: 'artifact_patch_whiteboard',
+      description:
+        'Incrementally update a multi-page Excalidraw Whiteboard (upsertPages, deletePageIds, activePageId) while preserving human canvas edits and comments.',
+      parameters: {
+        artifactId: { type: 'string', required: true },
+        upsertPages: { type: 'array', items: { type: 'json' } },
+        deletePageIds: { type: 'array', items: { type: 'string' } },
+        activePageId: { type: 'string' },
+        replyToComments: { type: 'array', items: { type: 'json' } },
+        snapshotRev: { type: 'integer' },
+        overwriteReason: { type: 'string' },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: (_args, value) => {
+          const v = value as { artifactId: string; title: string; rev: number; warnings?: DiagnosticItem[] };
+          return [
+            {
+              type: 'text',
+              text: `Patched whiteboard "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`,
+            },
+          ];
+        },
+        presentationMeta: (_args, value) => value,
+      },
+      async execute(args, exec) {
+        const parsed = PatchWhiteboardArgsSchema.parse(args);
+        const store = await resolveStore(exec);
+        const { artifact, warnings } = await store.patchWhiteboard(parsed);
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
           warnings,

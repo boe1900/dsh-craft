@@ -264,15 +264,17 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-          <button
-            type="button"
-            className={`adk-btn adk-btn-sm ${pinMode ? 'adk-btn-accent' : ''}`}
-            onClick={() => setPinMode((v) => !v)}
-            title="点击画布元素添加批注"
-          >
-            <IconPin size={12} />
-            {pinMode ? '批注中' : '批注'}
-          </button>
+          {artifact?.payload.kind !== 'document' && (
+            <button
+              type="button"
+              className={`adk-btn adk-btn-sm ${pinMode ? 'adk-btn-accent' : ''}`}
+              onClick={() => setPinMode((v) => !v)}
+              title="点击画布元素添加批注"
+            >
+              <IconPin size={12} />
+              {pinMode ? '批注中' : '批注'}
+            </button>
+          )}
 
           <button
             type="button"

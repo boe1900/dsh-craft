@@ -2220,7 +2220,7 @@ export declare const DocFootnoteDefSchema: z.ZodObject<{
 export type DocFootnoteDef = z.infer<typeof DocFootnoteDefSchema>;
 export declare const DocBlockSchema: z.ZodObject<{
     blockId: z.ZodString;
-    type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
+    type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
     level: z.ZodOptional<z.ZodNumber>;
     markdown: z.ZodDefault<z.ZodString>;
     rawXml: z.ZodOptional<z.ZodString>;
@@ -2351,13 +2351,10 @@ export declare const DocBlockSchema: z.ZodObject<{
         shot?: string | undefined;
         embed?: boolean | undefined;
     }>, "many">>;
-    options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-    chosenOption: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
     blockId: string;
     markdown: string;
-    options?: string[] | undefined;
     codeLang?: string | undefined;
     steps?: {
         id: string;
@@ -2413,11 +2410,9 @@ export declare const DocBlockSchema: z.ZodObject<{
         shot?: string | undefined;
         embed?: boolean | undefined;
     }[] | undefined;
-    chosenOption?: string | undefined;
 }, {
-    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
     blockId: string;
-    options?: string[] | undefined;
     codeLang?: string | undefined;
     steps?: {
         id: string;
@@ -2474,15 +2469,14 @@ export declare const DocBlockSchema: z.ZodObject<{
         shot?: string | undefined;
         embed?: boolean | undefined;
     }[] | undefined;
-    chosenOption?: string | undefined;
 }>;
 export type DocBlock = z.infer<typeof DocBlockSchema>;
 export declare const DocumentPayloadSchema: z.ZodObject<{
     kind: z.ZodLiteral<"document">;
-    xml: z.ZodOptional<z.ZodString>;
+    xml: z.ZodString;
     blocks: z.ZodDefault<z.ZodArray<z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
@@ -2613,13 +2607,10 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
-        options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -2675,11 +2666,9 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -2736,16 +2725,14 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }>, "many">>;
     embeddedWhiteboards: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
 }, "strip", z.ZodTypeAny, {
     kind: "document";
     blocks: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -2801,16 +2788,15 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }[];
-    xml?: string | undefined;
+    xml: string;
     embeddedWhiteboards?: Record<string, unknown> | undefined;
 }, {
     kind: "document";
+    xml: string;
     blocks?: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -2867,9 +2853,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }[] | undefined;
-    xml?: string | undefined;
     embeddedWhiteboards?: Record<string, unknown> | undefined;
 }>;
 export type DocumentPayload = z.infer<typeof DocumentPayloadSchema>;
@@ -3983,10 +3967,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     tweakValues?: Record<string, string | number | boolean> | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"document">;
-    xml: z.ZodOptional<z.ZodString>;
+    xml: z.ZodString;
     blocks: z.ZodDefault<z.ZodArray<z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
@@ -4117,13 +4101,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
-        options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -4179,11 +4160,9 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -4240,16 +4219,14 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }>, "many">>;
     embeddedWhiteboards: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
 }, "strip", z.ZodTypeAny, {
     kind: "document";
     blocks: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -4305,16 +4282,15 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }[];
-    xml?: string | undefined;
+    xml: string;
     embeddedWhiteboards?: Record<string, unknown> | undefined;
 }, {
     kind: "document";
+    xml: string;
     blocks?: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -4371,9 +4347,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }[] | undefined;
-    xml?: string | undefined;
     embeddedWhiteboards?: Record<string, unknown> | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"whiteboard">;
@@ -5515,10 +5489,10 @@ export declare const ArtifactSchema: z.ZodObject<{
         tweakValues?: Record<string, string | number | boolean> | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"document">;
-        xml: z.ZodOptional<z.ZodString>;
+        xml: z.ZodString;
         blocks: z.ZodDefault<z.ZodArray<z.ZodObject<{
             blockId: z.ZodString;
-            type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
+            type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
             level: z.ZodOptional<z.ZodNumber>;
             markdown: z.ZodDefault<z.ZodString>;
             rawXml: z.ZodOptional<z.ZodString>;
@@ -5649,13 +5623,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }>, "many">>;
-            options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-            chosenOption: z.ZodOptional<z.ZodString>;
         }, "strip", z.ZodTypeAny, {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
-            options?: string[] | undefined;
             codeLang?: string | undefined;
             steps?: {
                 id: string;
@@ -5711,11 +5682,9 @@ export declare const ArtifactSchema: z.ZodObject<{
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
-            chosenOption?: string | undefined;
         }, {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
-            options?: string[] | undefined;
             codeLang?: string | undefined;
             steps?: {
                 id: string;
@@ -5772,16 +5741,14 @@ export declare const ArtifactSchema: z.ZodObject<{
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
-            chosenOption?: string | undefined;
         }>, "many">>;
         embeddedWhiteboards: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
     }, "strip", z.ZodTypeAny, {
         kind: "document";
         blocks: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
-            options?: string[] | undefined;
             codeLang?: string | undefined;
             steps?: {
                 id: string;
@@ -5837,16 +5804,15 @@ export declare const ArtifactSchema: z.ZodObject<{
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
-            chosenOption?: string | undefined;
         }[];
-        xml?: string | undefined;
+        xml: string;
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     }, {
         kind: "document";
+        xml: string;
         blocks?: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
-            options?: string[] | undefined;
             codeLang?: string | undefined;
             steps?: {
                 id: string;
@@ -5903,9 +5869,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
-            chosenOption?: string | undefined;
         }[] | undefined;
-        xml?: string | undefined;
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"whiteboard">;
@@ -6494,10 +6458,9 @@ export declare const ArtifactSchema: z.ZodObject<{
     } | {
         kind: "document";
         blocks: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
-            options?: string[] | undefined;
             codeLang?: string | undefined;
             steps?: {
                 id: string;
@@ -6553,9 +6516,8 @@ export declare const ArtifactSchema: z.ZodObject<{
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
-            chosenOption?: string | undefined;
         }[];
-        xml?: string | undefined;
+        xml: string;
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     } | {
         kind: "whiteboard";
@@ -6814,10 +6776,10 @@ export declare const ArtifactSchema: z.ZodObject<{
         tweakValues?: Record<string, string | number | boolean> | undefined;
     } | {
         kind: "document";
+        xml: string;
         blocks?: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
-            options?: string[] | undefined;
             codeLang?: string | undefined;
             steps?: {
                 id: string;
@@ -6874,9 +6836,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }[] | undefined;
-            chosenOption?: string | undefined;
         }[] | undefined;
-        xml?: string | undefined;
         embeddedWhiteboards?: Record<string, unknown> | undefined;
     } | {
         kind: "whiteboard";
@@ -8016,7 +7976,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     op: z.ZodLiteral<"replace">;
     block: z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
@@ -8147,13 +8107,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
-        options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8209,11 +8166,9 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8270,14 +8225,12 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }>;
 }, "strip", z.ZodTypeAny, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8333,14 +8286,12 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     };
     op: "replace";
 }, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8397,7 +8348,6 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     };
     op: "replace";
 }>, z.ZodObject<{
@@ -8405,7 +8355,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     afterBlockId: z.ZodNullable<z.ZodString>;
     block: z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
         markdown: z.ZodDefault<z.ZodString>;
         rawXml: z.ZodOptional<z.ZodString>;
@@ -8536,13 +8486,10 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }>, "many">>;
-        options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8598,11 +8545,9 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8659,14 +8604,12 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     }>;
 }, "strip", z.ZodTypeAny, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8722,15 +8665,13 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     };
     op: "insertAfter";
     afterBlockId: string | null;
 }, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
-        options?: string[] | undefined;
         codeLang?: string | undefined;
         steps?: {
             id: string;
@@ -8787,7 +8728,6 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             shot?: string | undefined;
             embed?: boolean | undefined;
         }[] | undefined;
-        chosenOption?: string | undefined;
     };
     op: "insertAfter";
     afterBlockId: string | null;

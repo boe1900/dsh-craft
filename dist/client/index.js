@@ -5744,7 +5744,6 @@ const DocBlockSchema = objectType({
         'chart',
         'callout',
         'details',
-        'question',
         'steps',
         'table',
         'hr',
@@ -5788,13 +5787,11 @@ const DocBlockSchema = objectType({
     ]).optional(),
     imageCaption: stringType().optional(),
     asks: arrayType(DocAskSchema).optional(),
-    refs: arrayType(DocRefSchema).optional(),
-    options: arrayType(stringType()).optional(),
-    chosenOption: stringType().optional()
+    refs: arrayType(DocRefSchema).optional()
 });
 const DocumentPayloadSchema = objectType({
     kind: literalType('document'),
-    xml: stringType().optional(),
+    xml: stringType().min(1),
     blocks: arrayType(DocBlockSchema).default([]),
     embeddedWhiteboards: recordType(stringType(), unknownType()).optional()
 });
@@ -29151,7 +29148,7 @@ function xmlBlockToTiptapNode(node, fallbackIdx) {
         } : {}
     };
 }
-function docXmlToTiptapJson(xml, fallbackBlocks = []) {
+function docXmlToTiptapJson(xml) {
     if (xml && xml.trim()) {
         const top = parseXmlFragment(xml);
         const docNode = top.find((n)=>typeof n !== 'string' && n.tag === 'doc');
@@ -29162,10 +29159,6 @@ function docXmlToTiptapJson(xml, fallbackBlocks = []) {
                 content: elements.map((el, idx)=>xmlBlockToTiptapNode(el, idx))
             };
         }
-    }
-    if (fallbackBlocks.length > 0) {
-        const xmlFromBlocks = `<doc>\n${fallbackBlocks.map((b)=>b.rawOuterXml ? b.rawOuterXml : b.type === 'heading' ? `<h${b.level ?? 2} id="${escapeXmlAttr(b.blockId)}">${escapeXmlText(b.markdown)}</h${b.level ?? 2}>` : `<p id="${escapeXmlAttr(b.blockId)}">${escapeXmlText(b.markdown)}</p>`).join('\n')}\n</doc>`;
-        return docXmlToTiptapJson(xmlFromBlocks);
     }
     return {
         type: 'doc',
@@ -34853,17 +34846,13 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
     const wbFileInputRef = (0,external_react_namespaceObject.useRef)(null);
     const scrollRef = (0,external_react_namespaceObject.useRef)(null);
     const saveTimerRef = (0,external_react_namespaceObject.useRef)(null);
+    const currentXml = payload.xml;
     const blocks = (0,external_react_namespaceObject.useMemo)(()=>{
         if (payload.blocks && payload.blocks.length > 0) return payload.blocks;
-        if (payload.xml) return parseDocXml(payload.xml).blocks;
-        return [];
+        return parseDocXml(currentXml).blocks;
     }, [
         payload.blocks,
-        payload.xml
-    ]);
-    const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeDocToXml(blocks), [
-        blocks,
-        payload.xml
+        currentXml
     ]);
     const [xmlDraft, setXmlDraft] = (0,external_react_namespaceObject.useState)(currentXml);
     (0,external_react_namespaceObject.useEffect)(()=>{
@@ -34919,7 +34908,7 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
         onJumpFootnote: handleJumpFootnote
     };
     const extensions = (0,external_react_namespaceObject.useMemo)(()=>createArtideckExtensions(bridgeRef), []);
-    const initialContent = (0,external_react_namespaceObject.useMemo)(()=>docXmlToTiptapJson(currentXml, blocks), // Initial document bootstrap only; subsequent external updates go through editor.commands.setContent
+    const initialContent = (0,external_react_namespaceObject.useMemo)(()=>docXmlToTiptapJson(currentXml), // Initial document bootstrap only; subsequent external updates go through editor.commands.setContent
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []);
     const [liveHeadings, setLiveHeadings] = (0,external_react_namespaceObject.useState)(()=>tiptapJsonToLiveHeadings(initialContent));
@@ -34966,19 +34955,18 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
         if (currentXml === lastCommittedXmlRef.current) return;
         if (editor.isFocused) return;
         lastCommittedXmlRef.current = currentXml;
-        const nextDoc = docXmlToTiptapJson(currentXml, blocks);
+        const nextDoc = docXmlToTiptapJson(currentXml);
         editor.commands.setContent(nextDoc, false);
         setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
     }, [
         currentXml,
-        blocks,
         editor
     ]);
     // Reset editor document immediately when switching artifacts
     (0,external_react_namespaceObject.useEffect)(()=>{
         if (!editor) return;
         lastCommittedXmlRef.current = currentXml;
-        const nextDoc = docXmlToTiptapJson(currentXml, blocks);
+        const nextDoc = docXmlToTiptapJson(currentXml);
         editor.commands.setContent(nextDoc, false);
         setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
         setSelectionPop(null);
@@ -35723,7 +35711,7 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
                                             xml: xmlDraft
                                         });
                                         if (editor) {
-                                            const nextDoc = docXmlToTiptapJson(xmlDraft, parseDocXml(xmlDraft).blocks);
+                                            const nextDoc = docXmlToTiptapJson(xmlDraft);
                                             editor.commands.setContent(nextDoc, false);
                                             setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
                                         }
@@ -46939,7 +46927,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                             flexShrink: 0
                         },
                         children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                            artifact?.payload.kind !== 'document' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
                                 className: `adk-btn adk-btn-sm ${pinMode ? 'adk-btn-accent' : ''}`,
                                 onClick: ()=>setPinMode((v)=>!v),

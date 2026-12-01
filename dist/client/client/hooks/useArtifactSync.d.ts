@@ -242,10 +242,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
-                options?: string[] | undefined;
                 codeLang?: string | undefined;
                 steps?: {
                     id: string;
@@ -301,9 +300,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
-                chosenOption?: string | undefined;
             }[];
-            xml?: string | undefined;
+            xml: string;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "whiteboard";
@@ -597,10 +595,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
-                options?: string[] | undefined;
                 codeLang?: string | undefined;
                 steps?: {
                     id: string;
@@ -656,9 +653,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
-                chosenOption?: string | undefined;
             }[];
-            xml?: string | undefined;
+            xml: string;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "whiteboard";
@@ -948,10 +944,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
-                options?: string[] | undefined;
                 codeLang?: string | undefined;
                 steps?: {
                     id: string;
@@ -1007,9 +1002,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
-                chosenOption?: string | undefined;
             }[];
-            xml?: string | undefined;
+            xml: string;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "whiteboard";
@@ -1299,10 +1293,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
-                options?: string[] | undefined;
                 codeLang?: string | undefined;
                 steps?: {
                     id: string;
@@ -1358,9 +1351,8 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     shot?: string | undefined;
                     embed?: boolean | undefined;
                 }[] | undefined;
-                chosenOption?: string | undefined;
             }[];
-            xml?: string | undefined;
+            xml: string;
             embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "whiteboard";

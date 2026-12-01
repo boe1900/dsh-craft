@@ -458,7 +458,6 @@ export const DocBlockSchema = z.object({
     'chart',
     'callout',
     'details',
-    'question',
     'steps',
     'table',
     'hr',
@@ -495,14 +494,12 @@ export const DocBlockSchema = z.object({
   imageCaption: z.string().optional(),
   asks: z.array(DocAskSchema).optional(),
   refs: z.array(DocRefSchema).optional(),
-  options: z.array(z.string()).optional(),
-  chosenOption: z.string().optional(),
 });
 export type DocBlock = z.infer<typeof DocBlockSchema>;
 
 export const DocumentPayloadSchema = z.object({
   kind: z.literal('document'),
-  xml: z.string().optional(),
+  xml: z.string().min(1),
   blocks: z.array(DocBlockSchema).default([]),
   embeddedWhiteboards: z.record(z.string(), z.unknown()).optional(),
 });

@@ -39,10 +39,6 @@ export interface UserEditOperation {
         askId: string;
         chosenValue: string;
     } | {
-        kind: 'doc_question_select';
-        blockId: string;
-        chosenOption: string;
-    } | {
         kind: 'doc_xml_replace';
         xml: string;
     } | {

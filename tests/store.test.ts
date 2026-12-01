@@ -97,7 +97,8 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
       title: '设计文档',
       payload: {
         kind: 'document',
-        blocks: [{ blockId: 'blk_1', type: 'heading', level: 1, markdown: '背景' }],
+        xml: '<doc><h1 id="blk_1">背景</h1></doc>',
+        blocks: [],
       },
     });
     expect(doc.artifact.payload.kind).toBe('document');
@@ -139,7 +140,8 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
       title: '并发测试',
       payload: {
         kind: 'document',
-        blocks: [{ blockId: 'blk_a1', type: 'paragraph', markdown: '初始文本' }],
+        xml: '<doc><p id="blk_a1">初始文本</p></doc>',
+        blocks: [],
       },
     });
 

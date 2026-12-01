@@ -140,7 +140,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document（Artideck LiteXML 格式）**：\n   - 支持直接传入 Artideck `doc.xml` 字符串（`payload: { kind: "document", xml: "<doc>...</doc>", blocks: [] }`）或结构化 `blocks`，推荐使用原生 LiteXML 标签以获得最佳阅读、图表与决策交互体验：\n     - 标题/正文/行内标记：`<h1..h4 id="...">`、`<p id="...">`（内嵌 `<b>`、`<code>`、`<mark>`、`<math>`、`<footnote ref="1"/>`）\n     - 内联决策与跨产物引用：`<ask id="..." recommend="..."><option value="...">...</option></ask>`、`<ref artboard="..." />`、`<ref html="..." />`、`<ref verify="..." />`、`<ref whiteboard="..." frame="..." embed="true" />`\n     - 富媒体块：`<alert id="..." type="note|tip|important|warning|caution">`、`<mermaid id="...">`、`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...],"refs":[...]}]]></chart>`、`<steps id="..."><step id="..." title="...">`、`<table id="...">`、`<details id="..." summary="...">`、`<codeblock id="..." lang="ts">`、`<footnote-section id="..."><def ref="1">...</def></footnote-section>`\n   - 若引用 Excalidraw 白板（`<ref whiteboard="..." embed="true" />`），既可以先用 `artifact_create` 创建独立 `whiteboard` 产物（如 `id: "pulsewatch-topology"`，文档会自动解析并内嵌渲染对应 `frame`），也可以挂载于 `payload.embeddedWhiteboards`；增量修改调用 `artifact_patch_doc` 并保持 `blockId` 不变。\n4. **Whiteboard（Excalidraw 多页白板）**：\n   - 当系统拓扑、数据流、架构状态还在推演或用户需要直观绘制草图时，使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "主画布", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`（或直接传 `scene`）。\n   - 支持多个 `frame` 分区（如 `f-pipeline`）及多页 `pages`，文档可通过 `<ref whiteboard="<id>" frame="<frameId>" embed="true" />` 自动内嵌任意画框；增量修改调用 `artifact_patch_whiteboard`。\n5. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n6. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document（仅使用 Artideck LiteXML 格式）**：\n   - 必须通过 `payload: { kind: "document", xml: "<doc>...</doc>" }` 创建文档（禁止仅传旧版 `blocks` 数组；严禁把表格写进 `<p>| a | b |</p>` 或在正文写纯文本 "Chart" 占位符）：\n     - 标题/正文/行内标记：`<h1..h4 id="...">`、`<p id="...">`（内嵌 `<b>`、`<code>`、`<mark>`、`<math>`、`<footnote ref="1"/>`）\n     - 内联决策与跨产物引用：`<ask id="..." prompt="..." recommend="..."><option value="...">...</option></ask>`、`<ref artboard="..." />`、`<ref html="..." />`、`<ref verify="..." />`、`<ref whiteboard="..." frame="..." embed="true" />`\n     - 富媒体块：`<alert id="..." type="note|tip|warning|danger"><p>...</p></alert>`、`<mermaid id="...">`、`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...]}]]></chart>`、`<steps id="..."><step id="..." title="...">`、`<table id="..."><tr><th>...</th></tr><tr><td>...</td></tr></table>`、`<details id="..." summary="...">`、`<codeblock id="..." lang="ts">`、`<footnote-section id="..."><def ref="1">...</def></footnote-section>`\n   - 若引用 Excalidraw 白板（`<ref whiteboard="..." embed="true" />`），既可以先用 `artifact_create` 创建独立 `whiteboard` 产物（如 `id: "pulsewatch-topology"`，文档会自动解析并内嵌渲染对应 `frame`），也可以挂载于 `payload.embeddedWhiteboards`；增量修改调用 `artifact_patch_doc` 并保持 `blockId` 不变。\n4. **Whiteboard（Excalidraw 多页白板）**：\n   - 当系统拓扑、数据流、架构状态还在推演或用户需要直观绘制草图时，使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "主画布", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`（或直接传 `scene`）。\n   - 支持多个 `frame` 分区（如 `f-pipeline`）及多页 `pages`，文档可通过 `<ref whiteboard="<id>" frame="<frameId>" embed="true" />` 自动内嵌任意画框；增量修改调用 `artifact_patch_whiteboard`。\n5. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n6. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -1202,7 +1202,6 @@ const DocBlockSchema = z.object({
         'chart',
         'callout',
         'details',
-        'question',
         'steps',
         'table',
         'hr',
@@ -1246,13 +1245,11 @@ const DocBlockSchema = z.object({
     ]).optional(),
     imageCaption: z.string().optional(),
     asks: z.array(DocAskSchema).optional(),
-    refs: z.array(DocRefSchema).optional(),
-    options: z.array(z.string()).optional(),
-    chosenOption: z.string().optional()
+    refs: z.array(DocRefSchema).optional()
 });
 const DocumentPayloadSchema = z.object({
     kind: z.literal('document'),
-    xml: z.string().optional(),
+    xml: z.string().min(1),
     blocks: z.array(DocBlockSchema).default([]),
     embeddedWhiteboards: z.record(z.string(), z.unknown()).optional()
 });
@@ -1884,10 +1881,8 @@ class ArtifactStore {
             };
         }
         if ('document' === next.payload.kind) {
-            let blocks = next.payload.blocks;
-            let xml = next.payload.xml;
-            if (xml && 0 === blocks.length) blocks = parseDocXml(xml).blocks;
-            else if (blocks.length > 0 && !xml) xml = serializeDocToXml(blocks);
+            const xml = next.payload.xml;
+            const blocks = parseDocXml(xml).blocks;
             next = {
                 ...next,
                 payload: {
@@ -2436,16 +2431,9 @@ class ArtifactStore {
             nextPayload = {
                 ...current.payload,
                 blocks: nextBlocks,
-                xml: current.payload.xml ? updateAskInXml(current.payload.xml, m.askId, m.chosenValue) : serializeDocToXml(nextBlocks)
+                xml: updateAskInXml(current.payload.xml, m.askId, m.chosenValue)
             };
-        } else if ('doc_question_select' === m.kind && 'document' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            blocks: current.payload.blocks.map((b)=>b.blockId === m.blockId ? {
-                    ...b,
-                    chosenOption: m.chosenOption
-                } : b)
-        };
-        else if ('doc_xml_replace' === m.kind && 'document' === current.payload.kind) {
+        } else if ('doc_xml_replace' === m.kind && 'document' === current.payload.kind) {
             const { blocks: parsedBlocks } = parseDocXml(m.xml);
             const prevMap = new Map(current.payload.blocks.map((b)=>[
                     b.blockId,

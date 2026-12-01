@@ -188,13 +188,8 @@ export class ArtifactStore {
       };
     }
     if (next.payload.kind === 'document') {
-      let blocks = next.payload.blocks;
-      let xml = next.payload.xml;
-      if (xml && blocks.length === 0) {
-        blocks = parseDocXml(xml).blocks;
-      } else if (blocks.length > 0 && !xml) {
-        xml = serializeDocToXml(blocks);
-      }
+      const xml = next.payload.xml;
+      const blocks = parseDocXml(xml).blocks;
       next = {
         ...next,
         payload: {
@@ -874,16 +869,7 @@ export class ArtifactStore {
       nextPayload = {
         ...current.payload,
         blocks: nextBlocks,
-        xml: current.payload.xml
-          ? updateAskInXml(current.payload.xml, m.askId, m.chosenValue)
-          : serializeDocToXml(nextBlocks),
-      };
-    } else if (m.kind === 'doc_question_select' && current.payload.kind === 'document') {
-      nextPayload = {
-        ...current.payload,
-        blocks: current.payload.blocks.map((b) =>
-          b.blockId === m.blockId ? { ...b, chosenOption: m.chosenOption } : b,
-        ),
+        xml: updateAskInXml(current.payload.xml, m.askId, m.chosenValue),
       };
     } else if (m.kind === 'doc_xml_replace' && current.payload.kind === 'document') {
       const { blocks: parsedBlocks } = parseDocXml(m.xml);

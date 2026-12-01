@@ -115,10 +115,8 @@ describe('Incremental patching, human-edit protection, and comment preservation'
       title: '文档孤儿测试',
       payload: {
         kind: 'document',
-        blocks: [
-          { blockId: 'blk_keep', type: 'paragraph', markdown: '保留块' },
-          { blockId: 'blk_del', type: 'paragraph', markdown: '待删块' },
-        ],
+        xml: '<doc><p id="blk_keep">保留块</p><p id="blk_del">待删块</p></doc>',
+        blocks: [],
       },
     });
 

@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   extractMarkdownFromBlocks,
   parseDocXml,
-  serializeDocToXml,
 } from '../../shared/doc-xml.js';
 import type { UserEditOperation } from '../../shared/protocol.js';
 import type {
@@ -69,16 +68,12 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const currentXml = payload.xml;
+
   const blocks = useMemo(() => {
     if (payload.blocks && payload.blocks.length > 0) return payload.blocks;
-    if (payload.xml) return parseDocXml(payload.xml).blocks;
-    return [];
-  }, [payload.blocks, payload.xml]);
-
-  const currentXml = useMemo(
-    () => payload.xml ?? serializeDocToXml(blocks),
-    [blocks, payload.xml],
-  );
+    return parseDocXml(currentXml).blocks;
+  }, [payload.blocks, currentXml]);
 
   const [xmlDraft, setXmlDraft] = useState(currentXml);
   useEffect(() => {
@@ -143,7 +138,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const extensions = useMemo(() => createArtideckExtensions(bridgeRef), []);
 
   const initialContent = useMemo(
-    () => docXmlToTiptapJson(currentXml, blocks),
+    () => docXmlToTiptapJson(currentXml),
     // Initial document bootstrap only; subsequent external updates go through editor.commands.setContent
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -192,16 +187,16 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     if (currentXml === lastCommittedXmlRef.current) return;
     if (editor.isFocused) return;
     lastCommittedXmlRef.current = currentXml;
-    const nextDoc = docXmlToTiptapJson(currentXml, blocks);
+    const nextDoc = docXmlToTiptapJson(currentXml);
     editor.commands.setContent(nextDoc, false);
     setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
-  }, [currentXml, blocks, editor]);
+  }, [currentXml, editor]);
 
   // Reset editor document immediately when switching artifacts
   useEffect(() => {
     if (!editor) return;
     lastCommittedXmlRef.current = currentXml;
-    const nextDoc = docXmlToTiptapJson(currentXml, blocks);
+    const nextDoc = docXmlToTiptapJson(currentXml);
     editor.commands.setContent(nextDoc, false);
     setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
     setSelectionPop(null);
@@ -837,7 +832,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                   lastCommittedXmlRef.current = xmlDraft;
                   await onCommitEdit({ kind: 'doc_xml_replace', xml: xmlDraft });
                   if (editor) {
-                    const nextDoc = docXmlToTiptapJson(xmlDraft, parseDocXml(xmlDraft).blocks);
+                    const nextDoc = docXmlToTiptapJson(xmlDraft);
                     editor.commands.setContent(nextDoc, false);
                     setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
                   }

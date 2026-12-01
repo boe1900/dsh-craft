@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import type { XmlNode } from '../../../shared/doc-xml.js';
 import {
   decodeXmlEntities,
   escapeXmlAttr,
@@ -7,9 +8,7 @@ import {
   parseRefAttrs,
   parseXmlFragment,
   sanitizeSafeHref,
-  type XmlNode,
 } from '../../../shared/doc-xml.js';
-import type { DocBlock } from '../../../shared/schema.js';
 
 function newStableId(prefix = 'blk'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -321,7 +320,7 @@ function xmlBlockToTiptapNode(node: XmlNode, fallbackIdx: number): JSONContent {
   };
 }
 
-export function docXmlToTiptapJson(xml: string, fallbackBlocks: DocBlock[] = []): JSONContent {
+export function docXmlToTiptapJson(xml: string): JSONContent {
   if (xml && xml.trim()) {
     const top = parseXmlFragment(xml);
     const docNode = top.find((n): n is XmlNode => typeof n !== 'string' && n.tag === 'doc');
@@ -334,19 +333,6 @@ export function docXmlToTiptapJson(xml: string, fallbackBlocks: DocBlock[] = [])
         content: elements.map((el, idx) => xmlBlockToTiptapNode(el, idx)),
       };
     }
-  }
-
-  if (fallbackBlocks.length > 0) {
-    const xmlFromBlocks = `<doc>\n${fallbackBlocks
-      .map((b) =>
-        b.rawOuterXml
-          ? b.rawOuterXml
-          : b.type === 'heading'
-            ? `<h${b.level ?? 2} id="${escapeXmlAttr(b.blockId)}">${escapeXmlText(b.markdown)}</h${b.level ?? 2}>`
-            : `<p id="${escapeXmlAttr(b.blockId)}">${escapeXmlText(b.markdown)}</p>`,
-      )
-      .join('\n')}\n</doc>`;
-    return docXmlToTiptapJson(xmlFromBlocks);
   }
 
   return {

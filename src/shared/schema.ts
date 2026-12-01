@@ -397,12 +397,37 @@ export const DocAskSchema = z.object({
 export type DocAsk = z.infer<typeof DocAskSchema>;
 
 export const DocRefSchema = z.object({
-  targetKind: ArtifactTypeSchema,
+  targetKind: z.string(),
   artifactId: z.string(),
   subId: z.string().optional(),
   label: z.string().optional(),
+  group: z.string().optional(),
+  block: z.string().optional(),
+  frame: z.string().optional(),
+  to: z.string().optional(),
+  shot: z.string().optional(),
+  embed: z.boolean().optional(),
 });
 export type DocRef = z.infer<typeof DocRefSchema>;
+
+export const DocStepItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  bodyXml: z.string(),
+});
+export type DocStepItem = z.infer<typeof DocStepItemSchema>;
+
+export const DocTableCellSchema = z.object({
+  isHeader: z.boolean().default(false),
+  contentXml: z.string(),
+});
+export type DocTableCell = z.infer<typeof DocTableCellSchema>;
+
+export const DocFootnoteDefSchema = z.object({
+  ref: z.string(),
+  contentXml: z.string(),
+});
+export type DocFootnoteDef = z.infer<typeof DocFootnoteDefSchema>;
 
 export const DocBlockSchema = z.object({
   blockId: StableIdSchema,
@@ -418,11 +443,37 @@ export const DocBlockSchema = z.object({
     'callout',
     'details',
     'question',
+    'steps',
+    'table',
+    'hr',
+    'image',
+    'footnote_section',
+    'quote',
   ]),
   level: z.number().int().min(1).max(4).optional(),
-  markdown: z.string(),
+  markdown: z.string().default(''),
+  rawXml: z.string().optional(),
   summary: z.string().optional(),
+  alertType: z.enum(['note', 'tip', 'important', 'warning', 'caution']).optional(),
+  codeLang: z.string().optional(),
+  ordered: z.boolean().optional(),
+  listStart: z.number().int().optional(),
+  listItems: z
+    .array(
+      z.object({
+        checked: z.boolean().optional(),
+        contentXml: z.string(),
+      }),
+    )
+    .optional(),
   chartSpec: z.record(z.string(), z.unknown()).optional(),
+  steps: z.array(DocStepItemSchema).optional(),
+  tableRows: z.array(z.array(DocTableCellSchema)).optional(),
+  footnotes: z.array(DocFootnoteDefSchema).optional(),
+  imageSrc: z.string().optional(),
+  imageWidth: z.union([z.number(), z.string()]).optional(),
+  imageHeight: z.union([z.number(), z.string()]).optional(),
+  imageCaption: z.string().optional(),
   asks: z.array(DocAskSchema).optional(),
   refs: z.array(DocRefSchema).optional(),
   options: z.array(z.string()).optional(),
@@ -432,7 +483,9 @@ export type DocBlock = z.infer<typeof DocBlockSchema>;
 
 export const DocumentPayloadSchema = z.object({
   kind: z.literal('document'),
-  blocks: z.array(DocBlockSchema),
+  xml: z.string().optional(),
+  blocks: z.array(DocBlockSchema).default([]),
+  embeddedWhiteboards: z.record(z.string(), z.unknown()).optional(),
 });
 export type DocumentPayload = z.infer<typeof DocumentPayloadSchema>;
 

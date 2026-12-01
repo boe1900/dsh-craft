@@ -56,9 +56,9 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
     badge: 'DOCUMENT',
     title: 'Document 评审文档',
     subtitle: 'PRD / 设计书 / 调研报告 · 边栏批注与引用',
-    defaultTopic: 'Craft 交互式工作区系统设计方案',
+    defaultTopic: 'PulseWatch 边缘延迟与可用性监控架构',
     template:
-      '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档，包含背景目标、核心架构、关键流程与风险评估四个章节，使用 Craft Document 工具展示以便我逐节审核与批注。',
+      '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档：优先使用 Craft Document 的 Artideck LiteXML (`xml` 字段 `<doc>...</doc>`) 编写，包含章节标题 (`<h1>`/`<h2>`)、提示框 (`<alert type="note">`)、Mermaid 时序/流程图 (`<mermaid>`)、延迟或指标对比图表 (`<chart>`)、分步流程 (`<steps>`)、表格 (`<table>`)、行内决策问题 (`<ask>`) 与可折叠代码 (`<details><codeblock>`)。',
   },
   {
     id: 'verify',

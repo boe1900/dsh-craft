@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { parseDocXml, serializeDocToXml, updateAskInXml } from '../shared/doc-xml.js';
 import { parseTweaksFromHtml, resolveTweakValues } from '../shared/tweaks.js';
 import {
   ArtifactSchema,
@@ -183,6 +184,23 @@ export class ArtifactStore {
           ...next.payload,
           tweakSchema,
           tweakValues: resolveTweakValues(tweakSchema, next.payload.tweakValues),
+        },
+      };
+    }
+    if (next.payload.kind === 'document') {
+      let blocks = next.payload.blocks;
+      let xml = next.payload.xml;
+      if (xml && blocks.length === 0) {
+        blocks = parseDocXml(xml).blocks;
+      } else if (blocks.length > 0 && !xml) {
+        xml = serializeDocToXml(blocks);
+      }
+      next = {
+        ...next,
+        payload: {
+          ...next.payload,
+          blocks,
+          xml,
         },
       };
     }
@@ -535,7 +553,12 @@ export class ArtifactStore {
       rev: current.rev + 1,
       lastEditedBy: 'agent',
       updatedAt: new Date().toISOString(),
-      payload: { kind: 'document', blocks },
+      payload: {
+        ...current.payload,
+        kind: 'document',
+        blocks,
+        xml: serializeDocToXml(blocks),
+      },
       comments: updatedComments,
     });
     if (overwriteWarnings.length > 0) {
@@ -735,27 +758,33 @@ export class ArtifactStore {
       recordChange('slide_order', current.id, 'order', prevOrder, reordered.map((s) => s.slideId));
       nextPayload = { ...current.payload, slides: reordered };
     } else if (m.kind === 'doc_block_edit' && current.payload.kind === 'document') {
+      const nextBlocks = current.payload.blocks.map((b) => {
+        if (b.blockId !== m.blockId) return b;
+        recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
+        return { ...b, markdown: m.markdown, rawXml: undefined };
+      });
       nextPayload = {
         ...current.payload,
-        blocks: current.payload.blocks.map((b) => {
-          if (b.blockId !== m.blockId) return b;
-          recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
-          return { ...b, markdown: m.markdown };
-        }),
+        blocks: nextBlocks,
+        xml: serializeDocToXml(nextBlocks),
       };
     } else if (m.kind === 'doc_ask_select' && current.payload.kind === 'document') {
+      const nextBlocks = current.payload.blocks.map((b) =>
+        b.blockId === m.blockId && b.asks
+          ? {
+              ...b,
+              asks: b.asks.map((a) =>
+                a.askId === m.askId ? { ...a, chosenValue: m.chosenValue } : a,
+              ),
+            }
+          : b,
+      );
       nextPayload = {
         ...current.payload,
-        blocks: current.payload.blocks.map((b) =>
-          b.blockId === m.blockId && b.asks
-            ? {
-                ...b,
-                asks: b.asks.map((a) =>
-                  a.askId === m.askId ? { ...a, chosenValue: m.chosenValue } : a,
-                ),
-              }
-            : b,
-        ),
+        blocks: nextBlocks,
+        xml: current.payload.xml
+          ? updateAskInXml(current.payload.xml, m.askId, m.chosenValue)
+          : serializeDocToXml(nextBlocks),
       };
     } else if (m.kind === 'doc_question_select' && current.payload.kind === 'document') {
       nextPayload = {
@@ -763,6 +792,22 @@ export class ArtifactStore {
         blocks: current.payload.blocks.map((b) =>
           b.blockId === m.blockId ? { ...b, chosenOption: m.chosenOption } : b,
         ),
+      };
+    } else if (m.kind === 'doc_xml_replace' && current.payload.kind === 'document') {
+      const { blocks: parsedBlocks } = parseDocXml(m.xml);
+      recordChange('doc_block', current.id, 'xml', current.payload.xml ?? '', m.xml);
+      nextPayload = {
+        ...current.payload,
+        xml: m.xml,
+        blocks: parsedBlocks,
+      };
+    } else if (m.kind === 'doc_attach_whiteboard' && current.payload.kind === 'document') {
+      nextPayload = {
+        ...current.payload,
+        embeddedWhiteboards: {
+          ...(current.payload.embeddedWhiteboards ?? {}),
+          [m.whiteboardId]: m.scene,
+        },
       };
     } else if (m.kind === 'html_control_state' && current.payload.kind === 'html') {
       nextPayload = {

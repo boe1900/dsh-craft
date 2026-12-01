@@ -1,0 +1,25 @@
+import type { DocBlock, DocRef } from './schema.js';
+export interface XmlNode {
+    tag: string;
+    attrs: Record<string, string>;
+    children: Array<XmlNode | string>;
+    rawInner: string;
+    rawOuter: string;
+}
+export declare function decodeXmlEntities(input: string): string;
+export declare function escapeXmlAttr(value: string): string;
+export declare function escapeXmlText(value: string): string;
+/**
+ * Pure TypeScript LiteXML tokenizer supporting nested tags, self-closing tags,
+ * attributes, and `<![CDATA[...]]>` sections without relying on browser DOMParser.
+ */
+export declare function parseXmlFragment(xml: string): Array<XmlNode | string>;
+export declare function extractPlainText(nodes: Array<XmlNode | string>): string;
+export declare function parseRefAttrs(node: XmlNode): DocRef | null;
+export declare function parseDocXml(xml: string): {
+    blocks: DocBlock[];
+    warnings: string[];
+};
+export declare function serializeDocToXml(blocks: DocBlock[]): string;
+export declare function updateAskInXml(xml: string, askId: string, chosenValue: string): string;
+export declare function extractMarkdownFromBlocks(blocks: DocBlock[]): string;

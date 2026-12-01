@@ -43,6 +43,13 @@ export interface UserEditOperation {
         blockId: string;
         chosenOption: string;
     } | {
+        kind: 'doc_xml_replace';
+        xml: string;
+    } | {
+        kind: 'doc_attach_whiteboard';
+        whiteboardId: string;
+        scene: Record<string, unknown>;
+    } | {
         kind: 'html_control_state';
         controlState: Record<string, string | number | boolean>;
     } | {

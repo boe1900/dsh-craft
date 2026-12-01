@@ -138,7 +138,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document**：增量修改必须调用 `artifact_patch_doc` 并保持 `blockId` 不变；跨产物引用使用 `refs` 字段。\n4. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n5. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（PPT / Slides）、对比多个 UI/架构方案（Artboard）、交互式调试组件/动画参数（HTML Bench）、评审结构化设计文档（Document）或展示构建验收报告（Verify）时，优先调用 `artifact_create` 在对话流中渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 核心生成与增量更新约束\n1. **Slides（核心刚需）**：\n   - 先规划多样化的页面序列（`cover` → `section` / `statement` / `two_column` / `fact` / `code` / `image` → `end`），每页聚焦 1 个核心信息，正文精炼（不超过 3~5 条要点），口播细节写入 `notes`。\n   - 后续修改必须调用 `artifact_patch_slides`，保留未改动页面的 `slideId`、`blockId`、用户拖拽产生的 `free` 像素坐标与 `style` Look 属性，禁止整套重建覆盖。\n   - 若 `artifact_get` 返回 `W_SLIDE_OVERFLOW` 诊断告警，主动精简文案、拆页或启用 `zoom` / `fit: "shrink"`。\n2. **Artboard 与 HTML Bench**：\n   - 多方案仅局部 token/文案/开关不同时，优先通过 `sharedTokensCss` + 同一份 HTML 模板配合 `props` 变体参数复用。\n   - 需要提供交互调参能力时，优先在 HTML 中声明 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema`，关键交互容器标注 `data-art-id="..."`。\n3. **Document（Artideck LiteXML 格式）**：\n   - 支持直接传入 Artideck `doc.xml` 字符串（`payload: { kind: "document", xml: "<doc>...</doc>", blocks: [] }`）或结构化 `blocks`，推荐使用原生 LiteXML 标签以获得最佳阅读、图表与决策交互体验：\n     - 标题/正文/行内标记：`<h1..h4 id="...">`、`<p id="...">`（内嵌 `<b>`、`<code>`、`<mark>`、`<math>`、`<footnote ref="1"/>`）\n     - 内联决策与跨产物引用：`<ask id="..." recommend="..."><option value="...">...</option></ask>`、`<ref artboard="..." />`、`<ref html="..." />`、`<ref verify="..." />`、`<ref whiteboard="..." frame="..." embed="true" />`\n     - 富媒体块：`<alert id="..." type="note|tip|important|warning|caution">`、`<mermaid id="...">`、`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...],"refs":[...]}]]></chart>`、`<steps id="..."><step id="..." title="...">`、`<table id="...">`、`<details id="..." summary="...">`、`<codeblock id="..." lang="ts">`、`<footnote-section id="..."><def ref="1">...</def></footnote-section>`\n   - 若引用 Excalidraw 白板（`<ref whiteboard="..." embed="true" />`），可将白板 JSON 挂载于 `payload.embeddedWhiteboards[whiteboardId]` 以便直接在文档中内嵌渲染；增量修改调用 `artifact_patch_doc` 并保持 `blockId` 不变。\n4. **Verify（反幻觉约束）**：`judge: "agent"` 的核查项必须附带真实命令输出的 `rawOutput`、`from` 与 `capturedAt`；`copiedScalars` 中的每个数字/结论必须逐字存在于 `rawOutput` 中，无法验证的项目诚实填入 `gaps`，严禁伪造验证通过。\n5. **人类编辑保护与批注闭环**：收到 `[Craft 反馈]` 或工具提示 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 读取用户最新编辑与 `snapshotRev`，再做局部更新并通过 `replyToComments` 或 `artifact_resolve_comments` 回复关闭对应 `commentId`。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -149,8 +149,523 @@ function registerCraftPrompt(ctx) {
             interpolate: false
         }));
 }
+const VOID_TAGS = new Set([
+    'hr',
+    'br',
+    'img',
+    'ref',
+    'footnote'
+]);
+function decodeXmlEntities(input) {
+    return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
+}
+function escapeXmlAttr(value) {
+    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function escapeXmlText(value) {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function parseAttributes(raw) {
+    const attrs = {};
+    const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let m;
+    while(null !== (m = attrRe.exec(raw)))attrs[m[1]] = decodeXmlEntities(m[2] ?? m[3] ?? '');
+    return attrs;
+}
+function parseXmlFragment(xml) {
+    const root = [];
+    const stack = [];
+    const pushNode = (node)=>{
+        const parent = stack[stack.length - 1];
+        if (parent) parent.children.push(node);
+        else root.push(node);
+    };
+    let i = 0;
+    const len = xml.length;
+    while(i < len){
+        if (xml.startsWith('<!--', i)) {
+            const end = xml.indexOf('-->', i + 4);
+            i = -1 === end ? len : end + 3;
+            continue;
+        }
+        if (xml.startsWith('<![CDATA[', i)) {
+            const end = xml.indexOf(']]>', i + 9);
+            const cdata = -1 === end ? xml.slice(i + 9) : xml.slice(i + 9, end);
+            pushNode(cdata);
+            i = -1 === end ? len : end + 3;
+            continue;
+        }
+        const lt = xml.indexOf('<', i);
+        if (-1 === lt) {
+            const txt = decodeXmlEntities(xml.slice(i));
+            if (txt) pushNode(txt);
+            break;
+        }
+        if (lt > i) {
+            const txt = decodeXmlEntities(xml.slice(i, lt));
+            if (txt) pushNode(txt);
+        }
+        if (xml.startsWith('</', lt)) {
+            const gt = xml.indexOf('>', lt + 2);
+            if (-1 === gt) break;
+            const closeTag = xml.slice(lt + 2, gt).trim().toLowerCase();
+            let matchIdx = -1;
+            for(let s = stack.length - 1; s >= 0; s--)if (stack[s].tag === closeTag) {
+                matchIdx = s;
+                break;
+            }
+            if (-1 !== matchIdx) while(stack.length > matchIdx){
+                const popped = stack.pop();
+                const finished = {
+                    tag: popped.tag,
+                    attrs: popped.attrs,
+                    children: popped.children,
+                    rawInner: xml.slice(popped.innerStartIdx, lt),
+                    rawOuter: xml.slice(popped.startIdx, gt + 1)
+                };
+                pushNode(finished);
+            }
+            i = gt + 1;
+            continue;
+        }
+        let gt = lt + 1;
+        let inQuote = null;
+        while(gt < len){
+            const ch = xml[gt];
+            if (inQuote) {
+                if (ch === inQuote) inQuote = null;
+            } else if ('"' === ch || "'" === ch) inQuote = ch;
+            else if ('>' === ch) break;
+            gt++;
+        }
+        if (gt >= len) break;
+        const rawTagContent = xml.slice(lt + 1, gt).trim();
+        const selfClosing = rawTagContent.endsWith('/') || VOID_TAGS.has(rawTagContent.split(/\s/)[0].toLowerCase());
+        const cleanContent = rawTagContent.endsWith('/') ? rawTagContent.slice(0, -1).trim() : rawTagContent;
+        const spaceIdx = cleanContent.search(/\s/);
+        const tagName = (-1 === spaceIdx ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
+        const attrStr = -1 === spaceIdx ? '' : cleanContent.slice(spaceIdx + 1);
+        const attrs = parseAttributes(attrStr);
+        if (!tagName) {
+            i = gt + 1;
+            continue;
+        }
+        if (selfClosing) pushNode({
+            tag: tagName,
+            attrs,
+            children: [],
+            rawInner: '',
+            rawOuter: xml.slice(lt, gt + 1)
+        });
+        else stack.push({
+            tag: tagName,
+            attrs,
+            children: [],
+            startIdx: lt,
+            innerStartIdx: gt + 1
+        });
+        i = gt + 1;
+    }
+    while(stack.length > 0){
+        const popped = stack.pop();
+        pushNode({
+            tag: popped.tag,
+            attrs: popped.attrs,
+            children: popped.children,
+            rawInner: xml.slice(popped.innerStartIdx),
+            rawOuter: xml.slice(popped.startIdx)
+        });
+    }
+    return root;
+}
+function extractPlainText(nodes) {
+    const parts = [];
+    for (const n of nodes)if ('string' == typeof n) parts.push(n);
+    else if ('ref' === n.tag) {
+        const inner = extractPlainText(n.children).trim();
+        const target = n.attrs.whiteboard ?? n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
+        parts.push(inner || target);
+    } else if ('ask' === n.tag) {
+        const opts = n.children.filter((c)=>'string' != typeof c && 'option' === c.tag).map((c)=>extractPlainText(c.children).trim());
+        parts.push(`[${opts.join(' / ')}]`);
+    } else parts.push(extractPlainText(n.children));
+    return parts.join('').replace(/\s+/g, ' ').trim();
+}
+const REF_KIND_KEYS = [
+    'whiteboard',
+    'artboard',
+    'html',
+    'document',
+    'slides',
+    'verify',
+    'report',
+    'storyboard'
+];
+function parseRefAttrs(node) {
+    for (const kindKey of REF_KIND_KEYS){
+        const artifactId = node.attrs[kindKey];
+        if (artifactId) {
+            const label = extractPlainText(node.children).trim() || void 0;
+            return {
+                targetKind: kindKey,
+                artifactId,
+                subId: node.attrs.block ?? node.attrs.group ?? node.attrs.frame ?? node.attrs.shot ?? void 0,
+                label,
+                group: node.attrs.group,
+                block: node.attrs.block,
+                frame: node.attrs.frame,
+                to: node.attrs.to,
+                shot: node.attrs.shot,
+                embed: 'true' === node.attrs.embed
+            };
+        }
+    }
+    return null;
+}
+function collectAsksAndRefs(nodes, asks, refs) {
+    for (const n of nodes)if ('string' != typeof n) {
+        if ('ask' === n.tag && n.attrs.id) {
+            const options = n.children.filter((c)=>'string' != typeof c && 'option' === c.tag).map((opt)=>({
+                    value: opt.attrs.value ?? extractPlainText(opt.children).trim(),
+                    label: extractPlainText(opt.children).trim() || opt.attrs.value || ''
+                }));
+            asks.push({
+                askId: n.attrs.id,
+                prompt: n.attrs.prompt ?? n.attrs.id,
+                options: options.length > 0 ? options : void 0,
+                recommend: n.attrs.recommend,
+                chosenValue: n.attrs.chosen,
+                submitted: 'true' === n.attrs.submitted
+            });
+        } else if ('ref' === n.tag) {
+            const ref = parseRefAttrs(n);
+            if (ref) refs.push(ref);
+        }
+        if (n.children.length > 0) collectAsksAndRefs(n.children, asks, refs);
+    }
+}
+function makeStableBlockId(rawId, idx, prefix) {
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
+}
+function parseDocXml(xml) {
+    const warnings = [];
+    const topNodes = parseXmlFragment(xml);
+    const docNode = topNodes.find((n)=>'string' != typeof n && 'doc' === n.tag);
+    const elements = docNode ? docNode.children.filter((n)=>'string' != typeof n) : topNodes.filter((n)=>'string' != typeof n);
+    const blocks = [];
+    elements.forEach((node, idx)=>{
+        const tag = node.tag;
+        const blockId = makeStableBlockId(node.attrs.id, idx, tag || 'blk');
+        const asks = [];
+        const refs = [];
+        collectAsksAndRefs(node.children, asks, refs);
+        if ('h1' === tag || 'h2' === tag || 'h3' === tag || 'h4' === tag) {
+            const level = Number(tag.slice(1));
+            blocks.push({
+                blockId,
+                type: 'heading',
+                level,
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if ('p' === tag) return void blocks.push({
+            blockId,
+            type: 'paragraph',
+            markdown: extractPlainText(node.children),
+            rawXml: node.rawInner,
+            ...asks.length ? {
+                asks
+            } : {},
+            ...refs.length ? {
+                refs
+            } : {}
+        });
+        if ('alert' === tag) {
+            const t = node.attrs.type;
+            const alertType = 'tip' === t || 'important' === t || 'warning' === t || 'caution' === t ? t : 'note';
+            blocks.push({
+                blockId,
+                type: 'callout',
+                alertType,
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if ('mermaid' === tag) return void blocks.push({
+            blockId,
+            type: 'mermaid',
+            markdown: decodeXmlEntities(node.rawInner).trim(),
+            rawXml: node.rawOuter
+        });
+        if ('math' === tag) return void blocks.push({
+            blockId,
+            type: 'math',
+            markdown: decodeXmlEntities(node.rawInner).trim(),
+            rawXml: node.rawOuter
+        });
+        if ('codeblock' === tag || 'pre' === tag) {
+            const codeChild = node.children.find((c)=>'string' != typeof c && 'code' === c.tag);
+            const codeText = codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner);
+            blocks.push({
+                blockId,
+                type: 'code',
+                codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
+                markdown: codeText.replace(/^\n+|\n+$/g, ''),
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if ('chart' === tag) {
+            const rawJson = node.children.map((c)=>'string' == typeof c ? c : c.rawOuter).join('').trim();
+            let chartSpec;
+            try {
+                chartSpec = JSON.parse(rawJson);
+            } catch (err) {
+                warnings.push(`Chart block "${blockId}" JSON parse failed: ${String(err)}`);
+            }
+            blocks.push({
+                blockId,
+                type: 'chart',
+                markdown: 'string' == typeof chartSpec?.title ? chartSpec.title : 'Chart',
+                chartSpec,
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if ('steps' === tag) {
+            const steps = node.children.filter((c)=>'string' != typeof c && 'step' === c.tag).map((st, sIdx)=>({
+                    id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
+                    title: st.attrs.title ?? `Step ${sIdx + 1}`,
+                    bodyXml: st.rawInner
+                }));
+            blocks.push({
+                blockId,
+                type: 'steps',
+                steps,
+                markdown: steps.map((s)=>`${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
+                rawXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if ('table' === tag) {
+            const tableRows = [];
+            const rowNodes = node.children.filter((c)=>'string' != typeof c && 'tr' === c.tag);
+            for (const tr of rowNodes){
+                const row = tr.children.filter((c)=>'string' != typeof c && ('th' === c.tag || 'td' === c.tag)).map((cell)=>({
+                        isHeader: 'th' === cell.tag,
+                        contentXml: cell.rawInner.trim()
+                    }));
+                if (row.length > 0) tableRows.push(row);
+            }
+            blocks.push({
+                blockId,
+                type: 'table',
+                tableRows,
+                markdown: tableRows.map((r)=>`| ${r.map((c)=>extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
+                rawXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if ('details' === tag) {
+            const innerCode = node.children.find((c)=>'string' != typeof c && 'codeblock' === c.tag);
+            const codeLang = innerCode?.attrs.lang;
+            const markdown = innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : extractPlainText(node.children);
+            blocks.push({
+                blockId,
+                type: 'details',
+                summary: node.attrs.summary ?? '详情',
+                codeLang,
+                markdown,
+                rawXml: node.rawInner,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if ('ul' === tag || 'ol' === tag) {
+            const liNodes = node.children.filter((c)=>'string' != typeof c && 'li' === c.tag);
+            const hasCheckbox = liNodes.some((li)=>void 0 !== li.attrs.checked);
+            const listItems = liNodes.map((li)=>({
+                    checked: 'true' === li.attrs.checked ? true : 'false' === li.attrs.checked ? false : void 0,
+                    contentXml: li.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: hasCheckbox ? 'checklist' : 'list',
+                ordered: 'ol' === tag,
+                listStart: node.attrs.start ? Number(node.attrs.start) : void 0,
+                listItems,
+                markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${extractPlainText(parseXmlFragment(li.contentXml))}` : 'ol' === tag ? `${(Number(node.attrs.start) || 1) + lIdx}. ${extractPlainText(parseXmlFragment(li.contentXml))}` : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`).join('\n'),
+                rawXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if ('blockquote' === tag) return void blocks.push({
+            blockId,
+            type: 'quote',
+            markdown: extractPlainText(node.children),
+            rawXml: node.rawInner,
+            ...refs.length ? {
+                refs
+            } : {}
+        });
+        if ('hr' === tag) return void blocks.push({
+            blockId,
+            type: 'hr',
+            markdown: '---',
+            rawXml: node.rawOuter
+        });
+        if ('img' === tag) return void blocks.push({
+            blockId,
+            type: 'image',
+            imageSrc: node.attrs.src ?? '',
+            imageWidth: node.attrs.width,
+            imageHeight: node.attrs.height,
+            imageCaption: node.attrs.caption,
+            markdown: node.attrs.caption ?? node.attrs.alt ?? '',
+            rawXml: node.rawOuter
+        });
+        if ('footnote-section' === tag) {
+            const footnotes = node.children.filter((c)=>'string' != typeof c && 'def' === c.tag).map((def, fIdx)=>({
+                    ref: def.attrs.ref ?? String(fIdx + 1),
+                    contentXml: def.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: 'footnote_section',
+                footnotes,
+                markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
+        blocks.push({
+            blockId,
+            type: 'paragraph',
+            markdown: extractPlainText(node.children),
+            rawXml: node.rawOuter,
+            ...asks.length ? {
+                asks
+            } : {},
+            ...refs.length ? {
+                refs
+            } : {}
+        });
+    });
+    return {
+        blocks,
+        warnings
+    };
+}
+function serializeDocToXml(blocks) {
+    const lines = [
+        '<doc>'
+    ];
+    for (const b of blocks){
+        const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
+        if ('heading' === b.type) {
+            const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
+            const inner = b.rawXml && b.rawXml.startsWith('<h') ? parseXmlFragment(b.rawXml).find((n)=>'string' != typeof n)?.rawInner ?? escapeXmlText(b.markdown) : escapeXmlText(b.markdown);
+            lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
+        } else if ('paragraph' === b.type) {
+            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            lines.push(`  <p${idAttr}>${inner}</p>`);
+        } else if ('callout' === b.type) {
+            const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
+            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
+        } else if ('mermaid' === b.type) lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
+        else if ('chart' === b.type && b.chartSpec) lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
+        else if ('code' === b.type) {
+            const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
+            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
+        } else if ('math' === b.type) lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
+        else if ('details' === b.type) {
+            const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
+            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <details${idAttr}${sumAttr}>${inner}</details>`);
+        } else if ('steps' === b.type && b.steps) {
+            lines.push(`  <steps${idAttr}>`);
+            for (const st of b.steps)lines.push(`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`);
+            lines.push('  </steps>');
+        } else if ('table' === b.type && b.tableRows) {
+            lines.push(`  <table${idAttr}>`);
+            for (const row of b.tableRows){
+                lines.push('    <tr>');
+                for (const cell of row){
+                    const ct = cell.isHeader ? 'th' : 'td';
+                    lines.push(`      <${ct}>${cell.contentXml}</${ct}>`);
+                }
+                lines.push('    </tr>');
+            }
+            lines.push('  </table>');
+        } else if (('list' === b.type || 'checklist' === b.type) && b.listItems) {
+            const tag = b.ordered ? 'ol' : 'ul';
+            const startAttr = b.ordered && b.listStart ? ` start="${b.listStart}"` : '';
+            lines.push(`  <${tag}${idAttr}${startAttr}>`);
+            for (const item of b.listItems){
+                const chk = void 0 !== item.checked ? ` checked="${item.checked}"` : '';
+                lines.push(`    <li${chk}>${item.contentXml}</li>`);
+            }
+            lines.push(`  </${tag}>`);
+        } else if ('quote' === b.type) lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
+        else if ('hr' === b.type) lines.push(`  <hr${idAttr} />`);
+        else if ('image' === b.type) {
+            const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
+            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${cap} />`);
+        } else if ('footnote_section' === b.type && b.footnotes) {
+            lines.push(`  <footnote-section${idAttr}>`);
+            for (const f of b.footnotes)lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
+            lines.push('  </footnote-section>');
+        } else if (b.rawXml) lines.push(`  ${b.rawXml}`);
+        else lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
+    }
+    lines.push('</doc>');
+    return lines.join('\n');
+}
+function updateAskInXml(xml, askId, chosenValue) {
+    const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
+    return xml.replace(re, (_m, prefix, suffix)=>{
+        const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
+        return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
+    });
+}
 const StableIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
-const ArtifactTypeSchema = z["enum"]([
+z["enum"]([
     'slides',
     'artboard',
     'html',
@@ -556,10 +1071,29 @@ const DocAskSchema = z.object({
     submitted: z.boolean().default(false)
 });
 const DocRefSchema = z.object({
-    targetKind: ArtifactTypeSchema,
+    targetKind: z.string(),
     artifactId: z.string(),
     subId: z.string().optional(),
-    label: z.string().optional()
+    label: z.string().optional(),
+    group: z.string().optional(),
+    block: z.string().optional(),
+    frame: z.string().optional(),
+    to: z.string().optional(),
+    shot: z.string().optional(),
+    embed: z.boolean().optional()
+});
+const DocStepItemSchema = z.object({
+    id: z.string(),
+    title: z.string(),
+    bodyXml: z.string()
+});
+const DocTableCellSchema = z.object({
+    isHeader: z.boolean().default(false),
+    contentXml: z.string()
+});
+const DocFootnoteDefSchema = z.object({
+    ref: z.string(),
+    contentXml: z.string()
 });
 const DocBlockSchema = z.object({
     blockId: StableIdSchema,
@@ -574,12 +1108,46 @@ const DocBlockSchema = z.object({
         'chart',
         'callout',
         'details',
-        'question'
+        'question',
+        'steps',
+        'table',
+        'hr',
+        'image',
+        'footnote_section',
+        'quote'
     ]),
     level: z.number().int().min(1).max(4).optional(),
-    markdown: z.string(),
+    markdown: z.string().default(''),
+    rawXml: z.string().optional(),
     summary: z.string().optional(),
+    alertType: z["enum"]([
+        'note',
+        'tip',
+        'important',
+        'warning',
+        'caution'
+    ]).optional(),
+    codeLang: z.string().optional(),
+    ordered: z.boolean().optional(),
+    listStart: z.number().int().optional(),
+    listItems: z.array(z.object({
+        checked: z.boolean().optional(),
+        contentXml: z.string()
+    })).optional(),
     chartSpec: z.record(z.string(), z.unknown()).optional(),
+    steps: z.array(DocStepItemSchema).optional(),
+    tableRows: z.array(z.array(DocTableCellSchema)).optional(),
+    footnotes: z.array(DocFootnoteDefSchema).optional(),
+    imageSrc: z.string().optional(),
+    imageWidth: z.union([
+        z.number(),
+        z.string()
+    ]).optional(),
+    imageHeight: z.union([
+        z.number(),
+        z.string()
+    ]).optional(),
+    imageCaption: z.string().optional(),
     asks: z.array(DocAskSchema).optional(),
     refs: z.array(DocRefSchema).optional(),
     options: z.array(z.string()).optional(),
@@ -587,7 +1155,9 @@ const DocBlockSchema = z.object({
 });
 const DocumentPayloadSchema = z.object({
     kind: z.literal('document'),
-    blocks: z.array(DocBlockSchema)
+    xml: z.string().optional(),
+    blocks: z.array(DocBlockSchema).default([]),
+    embeddedWhiteboards: z.record(z.string(), z.unknown()).optional()
 });
 const VerifyClaimSchema = z.object({
     id: StableIdSchema,
@@ -931,6 +1501,13 @@ function runStaticDiagnostics(artifact, lookup) {
             });
             blockIds.add(block.blockId);
             if (lookup && block.refs) for (const ref of block.refs){
+                if (![
+                    'slides',
+                    'artboard',
+                    'html',
+                    'document',
+                    'verify'
+                ].includes(ref.targetKind)) continue;
                 const target = lookup(ref.artifactId);
                 if (target) {
                     if (ref.subId && !hasSubTarget(target, ref.subId)) issues.push({
@@ -1157,6 +1734,20 @@ class ArtifactStore {
                     ...next.payload,
                     tweakSchema,
                     tweakValues: resolveTweakValues(tweakSchema, next.payload.tweakValues)
+                }
+            };
+        }
+        if ('document' === next.payload.kind) {
+            let blocks = next.payload.blocks;
+            let xml = next.payload.xml;
+            if (xml && 0 === blocks.length) blocks = parseDocXml(xml).blocks;
+            else if (blocks.length > 0 && !xml) xml = serializeDocToXml(blocks);
+            next = {
+                ...next,
+                payload: {
+                    ...next.payload,
+                    blocks,
+                    xml
                 }
             };
         }
@@ -1437,8 +2028,10 @@ class ArtifactStore {
             lastEditedBy: 'agent',
             updatedAt: new Date().toISOString(),
             payload: {
+                ...current.payload,
                 kind: 'document',
-                blocks
+                blocks,
+                xml: serializeDocToXml(blocks)
             },
             comments: updatedComments
         });
@@ -1596,33 +2189,55 @@ class ArtifactStore {
                 ...current.payload,
                 slides: reordered
             };
-        } else if ('doc_block_edit' === m.kind && 'document' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            blocks: current.payload.blocks.map((b)=>{
+        } else if ('doc_block_edit' === m.kind && 'document' === current.payload.kind) {
+            const nextBlocks = current.payload.blocks.map((b)=>{
                 if (b.blockId !== m.blockId) return b;
                 recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
                 return {
                     ...b,
-                    markdown: m.markdown
+                    markdown: m.markdown,
+                    rawXml: void 0
                 };
-            })
-        };
-        else if ('doc_ask_select' === m.kind && 'document' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            blocks: current.payload.blocks.map((b)=>b.blockId === m.blockId && b.asks ? {
+            });
+            nextPayload = {
+                ...current.payload,
+                blocks: nextBlocks,
+                xml: serializeDocToXml(nextBlocks)
+            };
+        } else if ('doc_ask_select' === m.kind && 'document' === current.payload.kind) {
+            const nextBlocks = current.payload.blocks.map((b)=>b.blockId === m.blockId && b.asks ? {
                     ...b,
                     asks: b.asks.map((a)=>a.askId === m.askId ? {
                             ...a,
                             chosenValue: m.chosenValue
                         } : a)
-                } : b)
-        };
-        else if ('doc_question_select' === m.kind && 'document' === current.payload.kind) nextPayload = {
+                } : b);
+            nextPayload = {
+                ...current.payload,
+                blocks: nextBlocks,
+                xml: current.payload.xml ? updateAskInXml(current.payload.xml, m.askId, m.chosenValue) : serializeDocToXml(nextBlocks)
+            };
+        } else if ('doc_question_select' === m.kind && 'document' === current.payload.kind) nextPayload = {
             ...current.payload,
             blocks: current.payload.blocks.map((b)=>b.blockId === m.blockId ? {
                     ...b,
                     chosenOption: m.chosenOption
                 } : b)
+        };
+        else if ('doc_xml_replace' === m.kind && 'document' === current.payload.kind) {
+            const { blocks: parsedBlocks } = parseDocXml(m.xml);
+            recordChange('doc_block', current.id, 'xml', current.payload.xml ?? '', m.xml);
+            nextPayload = {
+                ...current.payload,
+                xml: m.xml,
+                blocks: parsedBlocks
+            };
+        } else if ('doc_attach_whiteboard' === m.kind && 'document' === current.payload.kind) nextPayload = {
+            ...current.payload,
+            embeddedWhiteboards: {
+                ...current.payload.embeddedWhiteboards ?? {},
+                [m.whiteboardId]: m.scene
+            }
         };
         else if ('html_control_state' === m.kind && 'html' === current.payload.kind) nextPayload = {
             ...current.payload,

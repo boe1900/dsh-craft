@@ -34,6 +34,8 @@ export interface UserEditOperation {
     | { kind: 'doc_block_edit'; blockId: string; markdown: string }
     | { kind: 'doc_ask_select'; blockId: string; askId: string; chosenValue: string }
     | { kind: 'doc_question_select'; blockId: string; chosenOption: string }
+    | { kind: 'doc_xml_replace'; xml: string }
+    | { kind: 'doc_attach_whiteboard'; whiteboardId: string; scene: Record<string, unknown> }
     | { kind: 'html_control_state'; controlState: Record<string, string | number | boolean> }
     | { kind: 'html_tweak_values'; tweakValues: Record<string, string | number | boolean> }
     | { kind: 'artboard_select'; variantId: string; groupId?: string }

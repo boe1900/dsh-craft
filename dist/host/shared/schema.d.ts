@@ -2092,29 +2092,135 @@ export declare const DocAskSchema: z.ZodObject<{
 }>;
 export type DocAsk = z.infer<typeof DocAskSchema>;
 export declare const DocRefSchema: z.ZodObject<{
-    targetKind: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+    targetKind: z.ZodString;
     artifactId: z.ZodString;
     subId: z.ZodOptional<z.ZodString>;
     label: z.ZodOptional<z.ZodString>;
+    group: z.ZodOptional<z.ZodString>;
+    block: z.ZodOptional<z.ZodString>;
+    frame: z.ZodOptional<z.ZodString>;
+    to: z.ZodOptional<z.ZodString>;
+    shot: z.ZodOptional<z.ZodString>;
+    embed: z.ZodOptional<z.ZodBoolean>;
 }, "strip", z.ZodTypeAny, {
     artifactId: string;
-    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+    targetKind: string;
+    block?: string | undefined;
     label?: string | undefined;
     subId?: string | undefined;
+    to?: string | undefined;
+    group?: string | undefined;
+    frame?: string | undefined;
+    shot?: string | undefined;
+    embed?: boolean | undefined;
 }, {
     artifactId: string;
-    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+    targetKind: string;
+    block?: string | undefined;
     label?: string | undefined;
     subId?: string | undefined;
+    to?: string | undefined;
+    group?: string | undefined;
+    frame?: string | undefined;
+    shot?: string | undefined;
+    embed?: boolean | undefined;
 }>;
 export type DocRef = z.infer<typeof DocRefSchema>;
+export declare const DocStepItemSchema: z.ZodObject<{
+    id: z.ZodString;
+    title: z.ZodString;
+    bodyXml: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    title: string;
+    bodyXml: string;
+}, {
+    id: string;
+    title: string;
+    bodyXml: string;
+}>;
+export type DocStepItem = z.infer<typeof DocStepItemSchema>;
+export declare const DocTableCellSchema: z.ZodObject<{
+    isHeader: z.ZodDefault<z.ZodBoolean>;
+    contentXml: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    isHeader: boolean;
+    contentXml: string;
+}, {
+    contentXml: string;
+    isHeader?: boolean | undefined;
+}>;
+export type DocTableCell = z.infer<typeof DocTableCellSchema>;
+export declare const DocFootnoteDefSchema: z.ZodObject<{
+    ref: z.ZodString;
+    contentXml: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    contentXml: string;
+    ref: string;
+}, {
+    contentXml: string;
+    ref: string;
+}>;
+export type DocFootnoteDef = z.infer<typeof DocFootnoteDefSchema>;
 export declare const DocBlockSchema: z.ZodObject<{
     blockId: z.ZodString;
-    type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question"]>;
+    type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
     level: z.ZodOptional<z.ZodNumber>;
-    markdown: z.ZodString;
+    markdown: z.ZodDefault<z.ZodString>;
+    rawXml: z.ZodOptional<z.ZodString>;
     summary: z.ZodOptional<z.ZodString>;
+    alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
+    codeLang: z.ZodOptional<z.ZodString>;
+    ordered: z.ZodOptional<z.ZodBoolean>;
+    listStart: z.ZodOptional<z.ZodNumber>;
+    listItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        checked: z.ZodOptional<z.ZodBoolean>;
+        contentXml: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        contentXml: string;
+        checked?: boolean | undefined;
+    }, {
+        contentXml: string;
+        checked?: boolean | undefined;
+    }>, "many">>;
     chartSpec: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+    steps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        title: z.ZodString;
+        bodyXml: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        title: string;
+        bodyXml: string;
+    }, {
+        id: string;
+        title: string;
+        bodyXml: string;
+    }>, "many">>;
+    tableRows: z.ZodOptional<z.ZodArray<z.ZodArray<z.ZodObject<{
+        isHeader: z.ZodDefault<z.ZodBoolean>;
+        contentXml: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        isHeader: boolean;
+        contentXml: string;
+    }, {
+        contentXml: string;
+        isHeader?: boolean | undefined;
+    }>, "many">, "many">>;
+    footnotes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        ref: z.ZodString;
+        contentXml: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        contentXml: string;
+        ref: string;
+    }, {
+        contentXml: string;
+        ref: string;
+    }>, "many">>;
+    imageSrc: z.ZodOptional<z.ZodString>;
+    imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+    imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+    imageCaption: z.ZodOptional<z.ZodString>;
     asks: z.ZodOptional<z.ZodArray<z.ZodObject<{
         askId: z.ZodString;
         prompt: z.ZodString;
@@ -2153,31 +2259,75 @@ export declare const DocBlockSchema: z.ZodObject<{
         chosenValue?: string | undefined;
     }>, "many">>;
     refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
-        targetKind: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+        targetKind: z.ZodString;
         artifactId: z.ZodString;
         subId: z.ZodOptional<z.ZodString>;
         label: z.ZodOptional<z.ZodString>;
+        group: z.ZodOptional<z.ZodString>;
+        block: z.ZodOptional<z.ZodString>;
+        frame: z.ZodOptional<z.ZodString>;
+        to: z.ZodOptional<z.ZodString>;
+        shot: z.ZodOptional<z.ZodString>;
+        embed: z.ZodOptional<z.ZodBoolean>;
     }, "strip", z.ZodTypeAny, {
         artifactId: string;
-        targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+        targetKind: string;
+        block?: string | undefined;
         label?: string | undefined;
         subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        frame?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
     }, {
         artifactId: string;
-        targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+        targetKind: string;
+        block?: string | undefined;
         label?: string | undefined;
         subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        frame?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
     }>, "many">>;
     options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
     chosenOption: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
     blockId: string;
     markdown: string;
     options?: string[] | undefined;
+    codeLang?: string | undefined;
+    steps?: {
+        id: string;
+        title: string;
+        bodyXml: string;
+    }[] | undefined;
     summary?: string | undefined;
     level?: number | undefined;
+    rawXml?: string | undefined;
+    alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+    ordered?: boolean | undefined;
+    listStart?: number | undefined;
+    listItems?: {
+        contentXml: string;
+        checked?: boolean | undefined;
+    }[] | undefined;
     chartSpec?: Record<string, unknown> | undefined;
+    tableRows?: {
+        isHeader: boolean;
+        contentXml: string;
+    }[][] | undefined;
+    footnotes?: {
+        contentXml: string;
+        ref: string;
+    }[] | undefined;
+    imageSrc?: string | undefined;
+    imageWidth?: string | number | undefined;
+    imageHeight?: string | number | undefined;
+    imageCaption?: string | undefined;
     asks?: {
         prompt: string;
         submitted: boolean;
@@ -2191,19 +2341,51 @@ export declare const DocBlockSchema: z.ZodObject<{
     }[] | undefined;
     refs?: {
         artifactId: string;
-        targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+        targetKind: string;
+        block?: string | undefined;
         label?: string | undefined;
         subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        frame?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
     }[] | undefined;
     chosenOption?: string | undefined;
 }, {
-    type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
     blockId: string;
-    markdown: string;
     options?: string[] | undefined;
+    codeLang?: string | undefined;
+    steps?: {
+        id: string;
+        title: string;
+        bodyXml: string;
+    }[] | undefined;
     summary?: string | undefined;
     level?: number | undefined;
+    markdown?: string | undefined;
+    rawXml?: string | undefined;
+    alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+    ordered?: boolean | undefined;
+    listStart?: number | undefined;
+    listItems?: {
+        contentXml: string;
+        checked?: boolean | undefined;
+    }[] | undefined;
     chartSpec?: Record<string, unknown> | undefined;
+    tableRows?: {
+        contentXml: string;
+        isHeader?: boolean | undefined;
+    }[][] | undefined;
+    footnotes?: {
+        contentXml: string;
+        ref: string;
+    }[] | undefined;
+    imageSrc?: string | undefined;
+    imageWidth?: string | number | undefined;
+    imageHeight?: string | number | undefined;
+    imageCaption?: string | undefined;
     asks?: {
         prompt: string;
         askId: string;
@@ -2217,22 +2399,81 @@ export declare const DocBlockSchema: z.ZodObject<{
     }[] | undefined;
     refs?: {
         artifactId: string;
-        targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+        targetKind: string;
+        block?: string | undefined;
         label?: string | undefined;
         subId?: string | undefined;
+        to?: string | undefined;
+        group?: string | undefined;
+        frame?: string | undefined;
+        shot?: string | undefined;
+        embed?: boolean | undefined;
     }[] | undefined;
     chosenOption?: string | undefined;
 }>;
 export type DocBlock = z.infer<typeof DocBlockSchema>;
 export declare const DocumentPayloadSchema: z.ZodObject<{
     kind: z.ZodLiteral<"document">;
-    blocks: z.ZodArray<z.ZodObject<{
+    xml: z.ZodOptional<z.ZodString>;
+    blocks: z.ZodDefault<z.ZodArray<z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
-        markdown: z.ZodString;
+        markdown: z.ZodDefault<z.ZodString>;
+        rawXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
+        codeLang: z.ZodOptional<z.ZodString>;
+        ordered: z.ZodOptional<z.ZodBoolean>;
+        listStart: z.ZodOptional<z.ZodNumber>;
+        listItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            checked: z.ZodOptional<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }>, "many">>;
         chartSpec: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+        steps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            title: z.ZodString;
+            bodyXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }>, "many">>;
+        tableRows: z.ZodOptional<z.ZodArray<z.ZodArray<z.ZodObject<{
+            isHeader: z.ZodDefault<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            isHeader: boolean;
+            contentXml: string;
+        }, {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }>, "many">, "many">>;
+        footnotes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            ref: z.ZodString;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            ref: string;
+        }, {
+            contentXml: string;
+            ref: string;
+        }>, "many">>;
+        imageSrc: z.ZodOptional<z.ZodString>;
+        imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageCaption: z.ZodOptional<z.ZodString>;
         asks: z.ZodOptional<z.ZodArray<z.ZodObject<{
             askId: z.ZodString;
             prompt: z.ZodString;
@@ -2271,31 +2512,75 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             chosenValue?: string | undefined;
         }>, "many">>;
         refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
-            targetKind: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+            targetKind: z.ZodString;
             artifactId: z.ZodString;
             subId: z.ZodOptional<z.ZodString>;
             label: z.ZodOptional<z.ZodString>;
+            group: z.ZodOptional<z.ZodString>;
+            block: z.ZodOptional<z.ZodString>;
+            frame: z.ZodOptional<z.ZodString>;
+            to: z.ZodOptional<z.ZodString>;
+            shot: z.ZodOptional<z.ZodString>;
+            embed: z.ZodOptional<z.ZodBoolean>;
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }>, "many">>;
         options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -2309,19 +2594,51 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -2335,22 +2652,55 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
-    }>, "many">;
+    }>, "many">>;
+    embeddedWhiteboards: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
 }, "strip", z.ZodTypeAny, {
     kind: "document";
     blocks: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -2364,22 +2714,56 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }[];
+    xml?: string | undefined;
+    embeddedWhiteboards?: Record<string, unknown> | undefined;
 }, {
     kind: "document";
-    blocks: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+    blocks?: {
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -2393,12 +2777,20 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
-    }[];
+    }[] | undefined;
+    xml?: string | undefined;
+    embeddedWhiteboards?: Record<string, unknown> | undefined;
 }>;
 export type DocumentPayload = z.infer<typeof DocumentPayloadSchema>;
 export declare const VerifyClaimSchema: z.ZodObject<{
@@ -3460,13 +3852,66 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     tweakValues?: Record<string, string | number | boolean> | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"document">;
-    blocks: z.ZodArray<z.ZodObject<{
+    xml: z.ZodOptional<z.ZodString>;
+    blocks: z.ZodDefault<z.ZodArray<z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
-        markdown: z.ZodString;
+        markdown: z.ZodDefault<z.ZodString>;
+        rawXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
+        codeLang: z.ZodOptional<z.ZodString>;
+        ordered: z.ZodOptional<z.ZodBoolean>;
+        listStart: z.ZodOptional<z.ZodNumber>;
+        listItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            checked: z.ZodOptional<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }>, "many">>;
         chartSpec: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+        steps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            title: z.ZodString;
+            bodyXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }>, "many">>;
+        tableRows: z.ZodOptional<z.ZodArray<z.ZodArray<z.ZodObject<{
+            isHeader: z.ZodDefault<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            isHeader: boolean;
+            contentXml: string;
+        }, {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }>, "many">, "many">>;
+        footnotes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            ref: z.ZodString;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            ref: string;
+        }, {
+            contentXml: string;
+            ref: string;
+        }>, "many">>;
+        imageSrc: z.ZodOptional<z.ZodString>;
+        imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageCaption: z.ZodOptional<z.ZodString>;
         asks: z.ZodOptional<z.ZodArray<z.ZodObject<{
             askId: z.ZodString;
             prompt: z.ZodString;
@@ -3505,31 +3950,75 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             chosenValue?: string | undefined;
         }>, "many">>;
         refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
-            targetKind: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+            targetKind: z.ZodString;
             artifactId: z.ZodString;
             subId: z.ZodOptional<z.ZodString>;
             label: z.ZodOptional<z.ZodString>;
+            group: z.ZodOptional<z.ZodString>;
+            block: z.ZodOptional<z.ZodString>;
+            frame: z.ZodOptional<z.ZodString>;
+            to: z.ZodOptional<z.ZodString>;
+            shot: z.ZodOptional<z.ZodString>;
+            embed: z.ZodOptional<z.ZodBoolean>;
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }>, "many">>;
         options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -3543,19 +4032,51 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -3569,22 +4090,55 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
-    }>, "many">;
+    }>, "many">>;
+    embeddedWhiteboards: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
 }, "strip", z.ZodTypeAny, {
     kind: "document";
     blocks: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -3598,22 +4152,56 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }[];
+    xml?: string | undefined;
+    embeddedWhiteboards?: Record<string, unknown> | undefined;
 }, {
     kind: "document";
-    blocks: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+    blocks?: {
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -3627,12 +4215,20 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
-    }[];
+    }[] | undefined;
+    xml?: string | undefined;
+    embeddedWhiteboards?: Record<string, unknown> | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"verify">;
     approvedVariantHtml: z.ZodOptional<z.ZodString>;
@@ -4738,13 +5334,66 @@ export declare const ArtifactSchema: z.ZodObject<{
         tweakValues?: Record<string, string | number | boolean> | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"document">;
-        blocks: z.ZodArray<z.ZodObject<{
+        xml: z.ZodOptional<z.ZodString>;
+        blocks: z.ZodDefault<z.ZodArray<z.ZodObject<{
             blockId: z.ZodString;
-            type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question"]>;
+            type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
             level: z.ZodOptional<z.ZodNumber>;
-            markdown: z.ZodString;
+            markdown: z.ZodDefault<z.ZodString>;
+            rawXml: z.ZodOptional<z.ZodString>;
             summary: z.ZodOptional<z.ZodString>;
+            alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
+            codeLang: z.ZodOptional<z.ZodString>;
+            ordered: z.ZodOptional<z.ZodBoolean>;
+            listStart: z.ZodOptional<z.ZodNumber>;
+            listItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                checked: z.ZodOptional<z.ZodBoolean>;
+                contentXml: z.ZodString;
+            }, "strip", z.ZodTypeAny, {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }, {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }>, "many">>;
             chartSpec: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+            steps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                title: z.ZodString;
+                bodyXml: z.ZodString;
+            }, "strip", z.ZodTypeAny, {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }, {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }>, "many">>;
+            tableRows: z.ZodOptional<z.ZodArray<z.ZodArray<z.ZodObject<{
+                isHeader: z.ZodDefault<z.ZodBoolean>;
+                contentXml: z.ZodString;
+            }, "strip", z.ZodTypeAny, {
+                isHeader: boolean;
+                contentXml: string;
+            }, {
+                contentXml: string;
+                isHeader?: boolean | undefined;
+            }>, "many">, "many">>;
+            footnotes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                ref: z.ZodString;
+                contentXml: z.ZodString;
+            }, "strip", z.ZodTypeAny, {
+                contentXml: string;
+                ref: string;
+            }, {
+                contentXml: string;
+                ref: string;
+            }>, "many">>;
+            imageSrc: z.ZodOptional<z.ZodString>;
+            imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+            imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+            imageCaption: z.ZodOptional<z.ZodString>;
             asks: z.ZodOptional<z.ZodArray<z.ZodObject<{
                 askId: z.ZodString;
                 prompt: z.ZodString;
@@ -4783,31 +5432,75 @@ export declare const ArtifactSchema: z.ZodObject<{
                 chosenValue?: string | undefined;
             }>, "many">>;
             refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
-                targetKind: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+                targetKind: z.ZodString;
                 artifactId: z.ZodString;
                 subId: z.ZodOptional<z.ZodString>;
                 label: z.ZodOptional<z.ZodString>;
+                group: z.ZodOptional<z.ZodString>;
+                block: z.ZodOptional<z.ZodString>;
+                frame: z.ZodOptional<z.ZodString>;
+                to: z.ZodOptional<z.ZodString>;
+                shot: z.ZodOptional<z.ZodString>;
+                embed: z.ZodOptional<z.ZodBoolean>;
             }, "strip", z.ZodTypeAny, {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }, {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }>, "many">>;
             options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
             chosenOption: z.ZodOptional<z.ZodString>;
         }, "strip", z.ZodTypeAny, {
-            type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
             options?: string[] | undefined;
+            codeLang?: string | undefined;
+            steps?: {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }[] | undefined;
             summary?: string | undefined;
             level?: number | undefined;
+            rawXml?: string | undefined;
+            alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+            ordered?: boolean | undefined;
+            listStart?: number | undefined;
+            listItems?: {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }[] | undefined;
             chartSpec?: Record<string, unknown> | undefined;
+            tableRows?: {
+                isHeader: boolean;
+                contentXml: string;
+            }[][] | undefined;
+            footnotes?: {
+                contentXml: string;
+                ref: string;
+            }[] | undefined;
+            imageSrc?: string | undefined;
+            imageWidth?: string | number | undefined;
+            imageHeight?: string | number | undefined;
+            imageCaption?: string | undefined;
             asks?: {
                 prompt: string;
                 submitted: boolean;
@@ -4821,19 +5514,51 @@ export declare const ArtifactSchema: z.ZodObject<{
             }[] | undefined;
             refs?: {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }[] | undefined;
             chosenOption?: string | undefined;
         }, {
-            type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
             blockId: string;
-            markdown: string;
             options?: string[] | undefined;
+            codeLang?: string | undefined;
+            steps?: {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }[] | undefined;
             summary?: string | undefined;
             level?: number | undefined;
+            markdown?: string | undefined;
+            rawXml?: string | undefined;
+            alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+            ordered?: boolean | undefined;
+            listStart?: number | undefined;
+            listItems?: {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }[] | undefined;
             chartSpec?: Record<string, unknown> | undefined;
+            tableRows?: {
+                contentXml: string;
+                isHeader?: boolean | undefined;
+            }[][] | undefined;
+            footnotes?: {
+                contentXml: string;
+                ref: string;
+            }[] | undefined;
+            imageSrc?: string | undefined;
+            imageWidth?: string | number | undefined;
+            imageHeight?: string | number | undefined;
+            imageCaption?: string | undefined;
             asks?: {
                 prompt: string;
                 askId: string;
@@ -4847,22 +5572,55 @@ export declare const ArtifactSchema: z.ZodObject<{
             }[] | undefined;
             refs?: {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }[] | undefined;
             chosenOption?: string | undefined;
-        }>, "many">;
+        }>, "many">>;
+        embeddedWhiteboards: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
     }, "strip", z.ZodTypeAny, {
         kind: "document";
         blocks: {
-            type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
             options?: string[] | undefined;
+            codeLang?: string | undefined;
+            steps?: {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }[] | undefined;
             summary?: string | undefined;
             level?: number | undefined;
+            rawXml?: string | undefined;
+            alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+            ordered?: boolean | undefined;
+            listStart?: number | undefined;
+            listItems?: {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }[] | undefined;
             chartSpec?: Record<string, unknown> | undefined;
+            tableRows?: {
+                isHeader: boolean;
+                contentXml: string;
+            }[][] | undefined;
+            footnotes?: {
+                contentXml: string;
+                ref: string;
+            }[] | undefined;
+            imageSrc?: string | undefined;
+            imageWidth?: string | number | undefined;
+            imageHeight?: string | number | undefined;
+            imageCaption?: string | undefined;
             asks?: {
                 prompt: string;
                 submitted: boolean;
@@ -4876,22 +5634,56 @@ export declare const ArtifactSchema: z.ZodObject<{
             }[] | undefined;
             refs?: {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }[] | undefined;
             chosenOption?: string | undefined;
         }[];
+        xml?: string | undefined;
+        embeddedWhiteboards?: Record<string, unknown> | undefined;
     }, {
         kind: "document";
-        blocks: {
-            type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        blocks?: {
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
             blockId: string;
-            markdown: string;
             options?: string[] | undefined;
+            codeLang?: string | undefined;
+            steps?: {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }[] | undefined;
             summary?: string | undefined;
             level?: number | undefined;
+            markdown?: string | undefined;
+            rawXml?: string | undefined;
+            alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+            ordered?: boolean | undefined;
+            listStart?: number | undefined;
+            listItems?: {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }[] | undefined;
             chartSpec?: Record<string, unknown> | undefined;
+            tableRows?: {
+                contentXml: string;
+                isHeader?: boolean | undefined;
+            }[][] | undefined;
+            footnotes?: {
+                contentXml: string;
+                ref: string;
+            }[] | undefined;
+            imageSrc?: string | undefined;
+            imageWidth?: string | number | undefined;
+            imageHeight?: string | number | undefined;
+            imageCaption?: string | undefined;
             asks?: {
                 prompt: string;
                 askId: string;
@@ -4905,12 +5697,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             }[] | undefined;
             refs?: {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }[] | undefined;
             chosenOption?: string | undefined;
-        }[];
+        }[] | undefined;
+        xml?: string | undefined;
+        embeddedWhiteboards?: Record<string, unknown> | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"verify">;
         approvedVariantHtml: z.ZodOptional<z.ZodString>;
@@ -5428,13 +6228,39 @@ export declare const ArtifactSchema: z.ZodObject<{
     } | {
         kind: "document";
         blocks: {
-            type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
             options?: string[] | undefined;
+            codeLang?: string | undefined;
+            steps?: {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }[] | undefined;
             summary?: string | undefined;
             level?: number | undefined;
+            rawXml?: string | undefined;
+            alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+            ordered?: boolean | undefined;
+            listStart?: number | undefined;
+            listItems?: {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }[] | undefined;
             chartSpec?: Record<string, unknown> | undefined;
+            tableRows?: {
+                isHeader: boolean;
+                contentXml: string;
+            }[][] | undefined;
+            footnotes?: {
+                contentXml: string;
+                ref: string;
+            }[] | undefined;
+            imageSrc?: string | undefined;
+            imageWidth?: string | number | undefined;
+            imageHeight?: string | number | undefined;
+            imageCaption?: string | undefined;
             asks?: {
                 prompt: string;
                 submitted: boolean;
@@ -5448,12 +6274,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             }[] | undefined;
             refs?: {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }[] | undefined;
             chosenOption?: string | undefined;
         }[];
+        xml?: string | undefined;
+        embeddedWhiteboards?: Record<string, unknown> | undefined;
     } | {
         kind: "verify";
         linkedArtifactIds: string[];
@@ -5695,14 +6529,40 @@ export declare const ArtifactSchema: z.ZodObject<{
         tweakValues?: Record<string, string | number | boolean> | undefined;
     } | {
         kind: "document";
-        blocks: {
-            type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        blocks?: {
+            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
             blockId: string;
-            markdown: string;
             options?: string[] | undefined;
+            codeLang?: string | undefined;
+            steps?: {
+                id: string;
+                title: string;
+                bodyXml: string;
+            }[] | undefined;
             summary?: string | undefined;
             level?: number | undefined;
+            markdown?: string | undefined;
+            rawXml?: string | undefined;
+            alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+            ordered?: boolean | undefined;
+            listStart?: number | undefined;
+            listItems?: {
+                contentXml: string;
+                checked?: boolean | undefined;
+            }[] | undefined;
             chartSpec?: Record<string, unknown> | undefined;
+            tableRows?: {
+                contentXml: string;
+                isHeader?: boolean | undefined;
+            }[][] | undefined;
+            footnotes?: {
+                contentXml: string;
+                ref: string;
+            }[] | undefined;
+            imageSrc?: string | undefined;
+            imageWidth?: string | number | undefined;
+            imageHeight?: string | number | undefined;
+            imageCaption?: string | undefined;
             asks?: {
                 prompt: string;
                 askId: string;
@@ -5716,12 +6576,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             }[] | undefined;
             refs?: {
                 artifactId: string;
-                targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                targetKind: string;
+                block?: string | undefined;
                 label?: string | undefined;
                 subId?: string | undefined;
+                to?: string | undefined;
+                group?: string | undefined;
+                frame?: string | undefined;
+                shot?: string | undefined;
+                embed?: boolean | undefined;
             }[] | undefined;
             chosenOption?: string | undefined;
-        }[];
+        }[] | undefined;
+        xml?: string | undefined;
+        embeddedWhiteboards?: Record<string, unknown> | undefined;
     } | {
         kind: "verify";
         claims: {
@@ -6844,11 +7712,63 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     op: z.ZodLiteral<"replace">;
     block: z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
-        markdown: z.ZodString;
+        markdown: z.ZodDefault<z.ZodString>;
+        rawXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
+        codeLang: z.ZodOptional<z.ZodString>;
+        ordered: z.ZodOptional<z.ZodBoolean>;
+        listStart: z.ZodOptional<z.ZodNumber>;
+        listItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            checked: z.ZodOptional<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }>, "many">>;
         chartSpec: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+        steps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            title: z.ZodString;
+            bodyXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }>, "many">>;
+        tableRows: z.ZodOptional<z.ZodArray<z.ZodArray<z.ZodObject<{
+            isHeader: z.ZodDefault<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            isHeader: boolean;
+            contentXml: string;
+        }, {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }>, "many">, "many">>;
+        footnotes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            ref: z.ZodString;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            ref: string;
+        }, {
+            contentXml: string;
+            ref: string;
+        }>, "many">>;
+        imageSrc: z.ZodOptional<z.ZodString>;
+        imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageCaption: z.ZodOptional<z.ZodString>;
         asks: z.ZodOptional<z.ZodArray<z.ZodObject<{
             askId: z.ZodString;
             prompt: z.ZodString;
@@ -6887,31 +7807,75 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             chosenValue?: string | undefined;
         }>, "many">>;
         refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
-            targetKind: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+            targetKind: z.ZodString;
             artifactId: z.ZodString;
             subId: z.ZodOptional<z.ZodString>;
             label: z.ZodOptional<z.ZodString>;
+            group: z.ZodOptional<z.ZodString>;
+            block: z.ZodOptional<z.ZodString>;
+            frame: z.ZodOptional<z.ZodString>;
+            to: z.ZodOptional<z.ZodString>;
+            shot: z.ZodOptional<z.ZodString>;
+            embed: z.ZodOptional<z.ZodBoolean>;
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }>, "many">>;
         options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -6925,19 +7889,51 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -6951,21 +7947,53 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }>;
 }, "strip", z.ZodTypeAny, {
     block: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -6979,22 +8007,54 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     };
     op: "replace";
 }, {
     block: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -7008,9 +8068,15 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     };
@@ -7020,11 +8086,63 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     afterBlockId: z.ZodNullable<z.ZodString>;
     block: z.ZodObject<{
         blockId: z.ZodString;
-        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question"]>;
+        type: z.ZodEnum<["heading", "paragraph", "list", "checklist", "code", "mermaid", "math", "chart", "callout", "details", "question", "steps", "table", "hr", "image", "footnote_section", "quote"]>;
         level: z.ZodOptional<z.ZodNumber>;
-        markdown: z.ZodString;
+        markdown: z.ZodDefault<z.ZodString>;
+        rawXml: z.ZodOptional<z.ZodString>;
         summary: z.ZodOptional<z.ZodString>;
+        alertType: z.ZodOptional<z.ZodEnum<["note", "tip", "important", "warning", "caution"]>>;
+        codeLang: z.ZodOptional<z.ZodString>;
+        ordered: z.ZodOptional<z.ZodBoolean>;
+        listStart: z.ZodOptional<z.ZodNumber>;
+        listItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            checked: z.ZodOptional<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }, {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }>, "many">>;
         chartSpec: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+        steps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            title: z.ZodString;
+            bodyXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }, {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }>, "many">>;
+        tableRows: z.ZodOptional<z.ZodArray<z.ZodArray<z.ZodObject<{
+            isHeader: z.ZodDefault<z.ZodBoolean>;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            isHeader: boolean;
+            contentXml: string;
+        }, {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }>, "many">, "many">>;
+        footnotes: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            ref: z.ZodString;
+            contentXml: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            contentXml: string;
+            ref: string;
+        }, {
+            contentXml: string;
+            ref: string;
+        }>, "many">>;
+        imageSrc: z.ZodOptional<z.ZodString>;
+        imageWidth: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageHeight: z.ZodOptional<z.ZodUnion<[z.ZodNumber, z.ZodString]>>;
+        imageCaption: z.ZodOptional<z.ZodString>;
         asks: z.ZodOptional<z.ZodArray<z.ZodObject<{
             askId: z.ZodString;
             prompt: z.ZodString;
@@ -7063,31 +8181,75 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             chosenValue?: string | undefined;
         }>, "many">>;
         refs: z.ZodOptional<z.ZodArray<z.ZodObject<{
-            targetKind: z.ZodEnum<["slides", "artboard", "html", "document", "verify"]>;
+            targetKind: z.ZodString;
             artifactId: z.ZodString;
             subId: z.ZodOptional<z.ZodString>;
             label: z.ZodOptional<z.ZodString>;
+            group: z.ZodOptional<z.ZodString>;
+            block: z.ZodOptional<z.ZodString>;
+            frame: z.ZodOptional<z.ZodString>;
+            to: z.ZodOptional<z.ZodString>;
+            shot: z.ZodOptional<z.ZodString>;
+            embed: z.ZodOptional<z.ZodBoolean>;
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }, {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }>, "many">>;
         options: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         chosenOption: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -7101,19 +8263,51 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }, {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -7127,21 +8321,53 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     }>;
 }, "strip", z.ZodTypeAny, {
     block: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            isHeader: boolean;
+            contentXml: string;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             submitted: boolean;
@@ -7155,9 +8381,15 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     };
@@ -7165,13 +8397,39 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     afterBlockId: string | null;
 }, {
     block: {
-        type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
         blockId: string;
-        markdown: string;
         options?: string[] | undefined;
+        codeLang?: string | undefined;
+        steps?: {
+            id: string;
+            title: string;
+            bodyXml: string;
+        }[] | undefined;
         summary?: string | undefined;
         level?: number | undefined;
+        markdown?: string | undefined;
+        rawXml?: string | undefined;
+        alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+        ordered?: boolean | undefined;
+        listStart?: number | undefined;
+        listItems?: {
+            contentXml: string;
+            checked?: boolean | undefined;
+        }[] | undefined;
         chartSpec?: Record<string, unknown> | undefined;
+        tableRows?: {
+            contentXml: string;
+            isHeader?: boolean | undefined;
+        }[][] | undefined;
+        footnotes?: {
+            contentXml: string;
+            ref: string;
+        }[] | undefined;
+        imageSrc?: string | undefined;
+        imageWidth?: string | number | undefined;
+        imageHeight?: string | number | undefined;
+        imageCaption?: string | undefined;
         asks?: {
             prompt: string;
             askId: string;
@@ -7185,9 +8443,15 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }[] | undefined;
         refs?: {
             artifactId: string;
-            targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+            targetKind: string;
+            block?: string | undefined;
             label?: string | undefined;
             subId?: string | undefined;
+            to?: string | undefined;
+            group?: string | undefined;
+            frame?: string | undefined;
+            shot?: string | undefined;
+            embed?: boolean | undefined;
         }[] | undefined;
         chosenOption?: string | undefined;
     };

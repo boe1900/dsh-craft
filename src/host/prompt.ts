@@ -12,7 +12,12 @@ export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式 Artifact 规范
 2. **Artboard 与 HTML Bench**：
    - 多方案仅局部 token/文案/开关不同时，优先通过 \`sharedTokensCss\` + 同一份 HTML 模板配合 \`props\` 变体参数复用。
    - 需要提供交互调参能力时，优先在 HTML 中声明 \`<script type="application/json" data-craft-tweaks>\` 或 \`tweakSchema\`，关键交互容器标注 \`data-art-id="..."\`。
-3. **Document**：增量修改必须调用 \`artifact_patch_doc\` 并保持 \`blockId\` 不变；跨产物引用使用 \`refs\` 字段。
+3. **Document（Artideck LiteXML 格式）**：
+   - 支持直接传入 Artideck \`doc.xml\` 字符串（\`payload: { kind: "document", xml: "<doc>...</doc>", blocks: [] }\`）或结构化 \`blocks\`，推荐使用原生 LiteXML 标签以获得最佳阅读、图表与决策交互体验：
+     - 标题/正文/行内标记：\`<h1..h4 id="...">\`、\`<p id="...">\`（内嵌 \`<b>\`、\`<code>\`、\`<mark>\`、\`<math>\`、\`<footnote ref="1"/>\`）
+     - 内联决策与跨产物引用：\`<ask id="..." recommend="..."><option value="...">...</option></ask>\`、\`<ref artboard="..." />\`、\`<ref html="..." />\`、\`<ref verify="..." />\`、\`<ref whiteboard="..." frame="..." embed="true" />\`
+     - 富媒体块：\`<alert id="..." type="note|tip|important|warning|caution">\`、\`<mermaid id="...">\`、\`<chart id="..."><![CDATA[{"version":1,"type":"bar|line|area","x":"...","series":[...],"data":[...],"refs":[...]}]]></chart>\`、\`<steps id="..."><step id="..." title="...">\`、\`<table id="...">\`、\`<details id="..." summary="...">\`、\`<codeblock id="..." lang="ts">\`、\`<footnote-section id="..."><def ref="1">...</def></footnote-section>\`
+   - 若引用 Excalidraw 白板（\`<ref whiteboard="..." embed="true" />\`），可将白板 JSON 挂载于 \`payload.embeddedWhiteboards[whiteboardId]\` 以便直接在文档中内嵌渲染；增量修改调用 \`artifact_patch_doc\` 并保持 \`blockId\` 不变。
 4. **Verify（反幻觉约束）**：\`judge: "agent"\` 的核查项必须附带真实命令输出的 \`rawOutput\`、\`from\` 与 \`capturedAt\`；\`copiedScalars\` 中的每个数字/结论必须逐字存在于 \`rawOutput\` 中，无法验证的项目诚实填入 \`gaps\`，严禁伪造验证通过。
 5. **人类编辑保护与批注闭环**：收到 \`[Craft 反馈]\` 或工具提示 \`E_UNCONSUMED_HUMAN_EDITS\` / \`W_HUMAN_EDIT_OVERWRITTEN\` / \`E_REJECT_OPEN\` 时，必须先调用 \`artifact_get\` 读取用户最新编辑与 \`snapshotRev\`，再做局部更新并通过 \`replyToComments\` 或 \`artifact_resolve_comments\` 回复关闭对应 \`commentId\`。`;
 

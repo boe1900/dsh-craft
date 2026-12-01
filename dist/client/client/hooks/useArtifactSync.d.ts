@@ -242,13 +242,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
+                codeLang?: string | undefined;
+                steps?: {
+                    id: string;
+                    title: string;
+                    bodyXml: string;
+                }[] | undefined;
                 summary?: string | undefined;
                 level?: number | undefined;
+                rawXml?: string | undefined;
+                alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+                ordered?: boolean | undefined;
+                listStart?: number | undefined;
+                listItems?: {
+                    contentXml: string;
+                    checked?: boolean | undefined;
+                }[] | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
+                tableRows?: {
+                    isHeader: boolean;
+                    contentXml: string;
+                }[][] | undefined;
+                footnotes?: {
+                    contentXml: string;
+                    ref: string;
+                }[] | undefined;
+                imageSrc?: string | undefined;
+                imageWidth?: string | number | undefined;
+                imageHeight?: string | number | undefined;
+                imageCaption?: string | undefined;
                 asks?: {
                     prompt: string;
                     submitted: boolean;
@@ -262,12 +288,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                    targetKind: string;
+                    block?: string | undefined;
                     label?: string | undefined;
                     subId?: string | undefined;
+                    to?: string | undefined;
+                    group?: string | undefined;
+                    frame?: string | undefined;
+                    shot?: string | undefined;
+                    embed?: boolean | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+            xml?: string | undefined;
+            embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "verify";
             linkedArtifactIds: string[];
@@ -544,13 +578,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
+                codeLang?: string | undefined;
+                steps?: {
+                    id: string;
+                    title: string;
+                    bodyXml: string;
+                }[] | undefined;
                 summary?: string | undefined;
                 level?: number | undefined;
+                rawXml?: string | undefined;
+                alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+                ordered?: boolean | undefined;
+                listStart?: number | undefined;
+                listItems?: {
+                    contentXml: string;
+                    checked?: boolean | undefined;
+                }[] | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
+                tableRows?: {
+                    isHeader: boolean;
+                    contentXml: string;
+                }[][] | undefined;
+                footnotes?: {
+                    contentXml: string;
+                    ref: string;
+                }[] | undefined;
+                imageSrc?: string | undefined;
+                imageWidth?: string | number | undefined;
+                imageHeight?: string | number | undefined;
+                imageCaption?: string | undefined;
                 asks?: {
                     prompt: string;
                     submitted: boolean;
@@ -564,12 +624,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                    targetKind: string;
+                    block?: string | undefined;
                     label?: string | undefined;
                     subId?: string | undefined;
+                    to?: string | undefined;
+                    group?: string | undefined;
+                    frame?: string | undefined;
+                    shot?: string | undefined;
+                    embed?: boolean | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+            xml?: string | undefined;
+            embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "verify";
             linkedArtifactIds: string[];
@@ -842,13 +910,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
+                codeLang?: string | undefined;
+                steps?: {
+                    id: string;
+                    title: string;
+                    bodyXml: string;
+                }[] | undefined;
                 summary?: string | undefined;
                 level?: number | undefined;
+                rawXml?: string | undefined;
+                alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+                ordered?: boolean | undefined;
+                listStart?: number | undefined;
+                listItems?: {
+                    contentXml: string;
+                    checked?: boolean | undefined;
+                }[] | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
+                tableRows?: {
+                    isHeader: boolean;
+                    contentXml: string;
+                }[][] | undefined;
+                footnotes?: {
+                    contentXml: string;
+                    ref: string;
+                }[] | undefined;
+                imageSrc?: string | undefined;
+                imageWidth?: string | number | undefined;
+                imageHeight?: string | number | undefined;
+                imageCaption?: string | undefined;
                 asks?: {
                     prompt: string;
                     submitted: boolean;
@@ -862,12 +956,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                    targetKind: string;
+                    block?: string | undefined;
                     label?: string | undefined;
                     subId?: string | undefined;
+                    to?: string | undefined;
+                    group?: string | undefined;
+                    frame?: string | undefined;
+                    shot?: string | undefined;
+                    embed?: boolean | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+            xml?: string | undefined;
+            embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "verify";
             linkedArtifactIds: string[];
@@ -1140,13 +1242,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "callout" | "mermaid" | "math" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question";
+                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "question" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
+                codeLang?: string | undefined;
+                steps?: {
+                    id: string;
+                    title: string;
+                    bodyXml: string;
+                }[] | undefined;
                 summary?: string | undefined;
                 level?: number | undefined;
+                rawXml?: string | undefined;
+                alertType?: "warning" | "note" | "tip" | "important" | "caution" | undefined;
+                ordered?: boolean | undefined;
+                listStart?: number | undefined;
+                listItems?: {
+                    contentXml: string;
+                    checked?: boolean | undefined;
+                }[] | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
+                tableRows?: {
+                    isHeader: boolean;
+                    contentXml: string;
+                }[][] | undefined;
+                footnotes?: {
+                    contentXml: string;
+                    ref: string;
+                }[] | undefined;
+                imageSrc?: string | undefined;
+                imageWidth?: string | number | undefined;
+                imageHeight?: string | number | undefined;
+                imageCaption?: string | undefined;
                 asks?: {
                     prompt: string;
                     submitted: boolean;
@@ -1160,12 +1288,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
+                    targetKind: string;
+                    block?: string | undefined;
                     label?: string | undefined;
                     subId?: string | undefined;
+                    to?: string | undefined;
+                    group?: string | undefined;
+                    frame?: string | undefined;
+                    shot?: string | undefined;
+                    embed?: boolean | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+            xml?: string | undefined;
+            embeddedWhiteboards?: Record<string, unknown> | undefined;
         } | {
             kind: "verify";
             linkedArtifactIds: string[];

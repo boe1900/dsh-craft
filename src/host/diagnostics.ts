@@ -208,6 +208,9 @@ export function runStaticDiagnostics(
 
       if (lookup && block.refs) {
         for (const ref of block.refs) {
+          if (!['slides', 'artboard', 'html', 'document', 'verify'].includes(ref.targetKind)) {
+            continue;
+          }
           const target = lookup(ref.artifactId);
           if (!target) {
             issues.push({

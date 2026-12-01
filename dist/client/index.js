@@ -5668,10 +5668,29 @@ const DocAskSchema = objectType({
     submitted: booleanType().default(false)
 });
 const DocRefSchema = objectType({
-    targetKind: ArtifactTypeSchema,
+    targetKind: stringType(),
     artifactId: stringType(),
     subId: stringType().optional(),
-    label: stringType().optional()
+    label: stringType().optional(),
+    group: stringType().optional(),
+    block: stringType().optional(),
+    frame: stringType().optional(),
+    to: stringType().optional(),
+    shot: stringType().optional(),
+    embed: booleanType().optional()
+});
+const DocStepItemSchema = objectType({
+    id: stringType(),
+    title: stringType(),
+    bodyXml: stringType()
+});
+const DocTableCellSchema = objectType({
+    isHeader: booleanType().default(false),
+    contentXml: stringType()
+});
+const DocFootnoteDefSchema = objectType({
+    ref: stringType(),
+    contentXml: stringType()
 });
 const DocBlockSchema = objectType({
     blockId: StableIdSchema,
@@ -5686,12 +5705,46 @@ const DocBlockSchema = objectType({
         'chart',
         'callout',
         'details',
-        'question'
+        'question',
+        'steps',
+        'table',
+        'hr',
+        'image',
+        'footnote_section',
+        'quote'
     ]),
     level: numberType().int().min(1).max(4).optional(),
-    markdown: stringType(),
+    markdown: stringType().default(''),
+    rawXml: stringType().optional(),
     summary: stringType().optional(),
+    alertType: enumType([
+        'note',
+        'tip',
+        'important',
+        'warning',
+        'caution'
+    ]).optional(),
+    codeLang: stringType().optional(),
+    ordered: booleanType().optional(),
+    listStart: numberType().int().optional(),
+    listItems: arrayType(objectType({
+        checked: booleanType().optional(),
+        contentXml: stringType()
+    })).optional(),
     chartSpec: recordType(stringType(), unknownType()).optional(),
+    steps: arrayType(DocStepItemSchema).optional(),
+    tableRows: arrayType(arrayType(DocTableCellSchema)).optional(),
+    footnotes: arrayType(DocFootnoteDefSchema).optional(),
+    imageSrc: stringType().optional(),
+    imageWidth: unionType([
+        numberType(),
+        stringType()
+    ]).optional(),
+    imageHeight: unionType([
+        numberType(),
+        stringType()
+    ]).optional(),
+    imageCaption: stringType().optional(),
     asks: arrayType(DocAskSchema).optional(),
     refs: arrayType(DocRefSchema).optional(),
     options: arrayType(stringType()).optional(),
@@ -5699,7 +5752,9 @@ const DocBlockSchema = objectType({
 });
 const DocumentPayloadSchema = objectType({
     kind: literalType('document'),
-    blocks: arrayType(DocBlockSchema)
+    xml: stringType().optional(),
+    blocks: arrayType(DocBlockSchema).default([]),
+    embeddedWhiteboards: recordType(stringType(), unknownType()).optional()
 });
 // ============================================================================
 // 5. Verify Payload
@@ -28895,12 +28950,12 @@ function gapCursor() {
     });
 }
 const handleKeyDown = keydownHandler({
-    "ArrowLeft": arrow("horiz", -1),
-    "ArrowRight": arrow("horiz", 1),
-    "ArrowUp": arrow("vert", -1),
-    "ArrowDown": arrow("vert", 1)
+    "ArrowLeft": dist_arrow("horiz", -1),
+    "ArrowRight": dist_arrow("horiz", 1),
+    "ArrowUp": dist_arrow("vert", -1),
+    "ArrowDown": dist_arrow("vert", 1)
 });
-function arrow(axis, dir) {
+function dist_arrow(axis, dir) {
     const dirStr = axis == "vert" ? (dir > 0 ? "down" : "up") : (dir > 0 ? "right" : "left");
     return function (state, dispatch, view) {
         let sel = state.selection;
@@ -30440,7 +30495,1910 @@ const StarterKit = Extension.create({
 
 //# sourceMappingURL=index.js.map
 
+;// CONCATENATED MODULE: ./src/shared/doc-xml.ts
+const VOID_TAGS = new Set([
+    'hr',
+    'br',
+    'img',
+    'ref',
+    'footnote'
+]);
+function decodeXmlEntities(input) {
+    return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
+}
+function escapeXmlAttr(value) {
+    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function escapeXmlText(value) {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function parseAttributes(raw) {
+    const attrs = {};
+    const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let m;
+    while((m = attrRe.exec(raw)) !== null){
+        attrs[m[1]] = decodeXmlEntities(m[2] ?? m[3] ?? '');
+    }
+    return attrs;
+}
+/**
+ * Pure TypeScript LiteXML tokenizer supporting nested tags, self-closing tags,
+ * attributes, and `<![CDATA[...]]>` sections without relying on browser DOMParser.
+ */ function parseXmlFragment(xml) {
+    const root = [];
+    const stack = [];
+    const pushNode = (node)=>{
+        const parent = stack[stack.length - 1];
+        if (parent) parent.children.push(node);
+        else root.push(node);
+    };
+    let i = 0;
+    const len = xml.length;
+    while(i < len){
+        if (xml.startsWith('<!--', i)) {
+            const end = xml.indexOf('-->', i + 4);
+            i = end === -1 ? len : end + 3;
+            continue;
+        }
+        if (xml.startsWith('<![CDATA[', i)) {
+            const end = xml.indexOf(']]>', i + 9);
+            const cdata = end === -1 ? xml.slice(i + 9) : xml.slice(i + 9, end);
+            pushNode(cdata);
+            i = end === -1 ? len : end + 3;
+            continue;
+        }
+        const lt = xml.indexOf('<', i);
+        if (lt === -1) {
+            const txt = decodeXmlEntities(xml.slice(i));
+            if (txt) pushNode(txt);
+            break;
+        }
+        if (lt > i) {
+            const txt = decodeXmlEntities(xml.slice(i, lt));
+            if (txt) pushNode(txt);
+        }
+        if (xml.startsWith('</', lt)) {
+            const gt = xml.indexOf('>', lt + 2);
+            if (gt === -1) break;
+            const closeTag = xml.slice(lt + 2, gt).trim().toLowerCase();
+            // Unwind matching tag cleanly even if an inner tag wasn't closed.
+            let matchIdx = -1;
+            for(let s = stack.length - 1; s >= 0; s--){
+                if (stack[s].tag === closeTag) {
+                    matchIdx = s;
+                    break;
+                }
+            }
+            if (matchIdx !== -1) {
+                while(stack.length > matchIdx){
+                    const popped = stack.pop();
+                    const finished = {
+                        tag: popped.tag,
+                        attrs: popped.attrs,
+                        children: popped.children,
+                        rawInner: xml.slice(popped.innerStartIdx, lt),
+                        rawOuter: xml.slice(popped.startIdx, gt + 1)
+                    };
+                    pushNode(finished);
+                }
+            }
+            i = gt + 1;
+            continue;
+        }
+        // Opening or self-closing tag
+        let gt = lt + 1;
+        let inQuote = null;
+        while(gt < len){
+            const ch = xml[gt];
+            if (inQuote) {
+                if (ch === inQuote) inQuote = null;
+            } else if (ch === '"' || ch === "'") {
+                inQuote = ch;
+            } else if (ch === '>') {
+                break;
+            }
+            gt++;
+        }
+        if (gt >= len) break;
+        const rawTagContent = xml.slice(lt + 1, gt).trim();
+        const selfClosing = rawTagContent.endsWith('/') || VOID_TAGS.has(rawTagContent.split(/\s/)[0].toLowerCase());
+        const cleanContent = rawTagContent.endsWith('/') ? rawTagContent.slice(0, -1).trim() : rawTagContent;
+        const spaceIdx = cleanContent.search(/\s/);
+        const tagName = (spaceIdx === -1 ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
+        const attrStr = spaceIdx === -1 ? '' : cleanContent.slice(spaceIdx + 1);
+        const attrs = parseAttributes(attrStr);
+        if (!tagName) {
+            i = gt + 1;
+            continue;
+        }
+        if (selfClosing) {
+            pushNode({
+                tag: tagName,
+                attrs,
+                children: [],
+                rawInner: '',
+                rawOuter: xml.slice(lt, gt + 1)
+            });
+        } else {
+            stack.push({
+                tag: tagName,
+                attrs,
+                children: [],
+                startIdx: lt,
+                innerStartIdx: gt + 1
+            });
+        }
+        i = gt + 1;
+    }
+    while(stack.length > 0){
+        const popped = stack.pop();
+        pushNode({
+            tag: popped.tag,
+            attrs: popped.attrs,
+            children: popped.children,
+            rawInner: xml.slice(popped.innerStartIdx),
+            rawOuter: xml.slice(popped.startIdx)
+        });
+    }
+    return root;
+}
+function extractPlainText(nodes) {
+    const parts = [];
+    for (const n of nodes){
+        if (typeof n === 'string') {
+            parts.push(n);
+        } else if (n.tag === 'ref') {
+            const inner = extractPlainText(n.children).trim();
+            const target = n.attrs.whiteboard ?? n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
+            parts.push(inner || target);
+        } else if (n.tag === 'ask') {
+            const opts = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((c)=>extractPlainText(c.children).trim());
+            parts.push(`[${opts.join(' / ')}]`);
+        } else {
+            parts.push(extractPlainText(n.children));
+        }
+    }
+    return parts.join('').replace(/\s+/g, ' ').trim();
+}
+const REF_KIND_KEYS = [
+    'whiteboard',
+    'artboard',
+    'html',
+    'document',
+    'slides',
+    'verify',
+    'report',
+    'storyboard'
+];
+function parseRefAttrs(node) {
+    for (const kindKey of REF_KIND_KEYS){
+        const artifactId = node.attrs[kindKey];
+        if (artifactId) {
+            const label = extractPlainText(node.children).trim() || undefined;
+            return {
+                targetKind: kindKey,
+                artifactId,
+                subId: node.attrs.block ?? node.attrs.group ?? node.attrs.frame ?? node.attrs.shot ?? undefined,
+                label,
+                group: node.attrs.group,
+                block: node.attrs.block,
+                frame: node.attrs.frame,
+                to: node.attrs.to,
+                shot: node.attrs.shot,
+                embed: node.attrs.embed === 'true'
+            };
+        }
+    }
+    return null;
+}
+function collectAsksAndRefs(nodes, asks, refs) {
+    for (const n of nodes){
+        if (typeof n === 'string') continue;
+        if (n.tag === 'ask' && n.attrs.id) {
+            const options = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
+                    value: opt.attrs.value ?? extractPlainText(opt.children).trim(),
+                    label: extractPlainText(opt.children).trim() || opt.attrs.value || ''
+                }));
+            asks.push({
+                askId: n.attrs.id,
+                prompt: n.attrs.prompt ?? n.attrs.id,
+                options: options.length > 0 ? options : undefined,
+                recommend: n.attrs.recommend,
+                chosenValue: n.attrs.chosen,
+                submitted: n.attrs.submitted === 'true'
+            });
+        } else if (n.tag === 'ref') {
+            const ref = parseRefAttrs(n);
+            if (ref) refs.push(ref);
+        }
+        if (n.children.length > 0) {
+            collectAsksAndRefs(n.children, asks, refs);
+        }
+    }
+}
+function makeStableBlockId(rawId, idx, prefix) {
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
+}
+function parseDocXml(xml) {
+    const warnings = [];
+    const topNodes = parseXmlFragment(xml);
+    const docNode = topNodes.find((n)=>typeof n !== 'string' && n.tag === 'doc');
+    const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : topNodes.filter((n)=>typeof n !== 'string');
+    const blocks = [];
+    elements.forEach((node, idx)=>{
+        const tag = node.tag;
+        const blockId = makeStableBlockId(node.attrs.id, idx, tag || 'blk');
+        const asks = [];
+        const refs = [];
+        collectAsksAndRefs(node.children, asks, refs);
+        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+            const level = Number(tag.slice(1));
+            blocks.push({
+                blockId,
+                type: 'heading',
+                level,
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'p') {
+            blocks.push({
+                blockId,
+                type: 'paragraph',
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'alert') {
+            const t = node.attrs.type;
+            const alertType = t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
+            blocks.push({
+                blockId,
+                type: 'callout',
+                alertType,
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'mermaid') {
+            blocks.push({
+                blockId,
+                type: 'mermaid',
+                markdown: decodeXmlEntities(node.rawInner).trim(),
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'math') {
+            blocks.push({
+                blockId,
+                type: 'math',
+                markdown: decodeXmlEntities(node.rawInner).trim(),
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'codeblock' || tag === 'pre') {
+            const codeChild = node.children.find((c)=>typeof c !== 'string' && c.tag === 'code');
+            const codeText = codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner);
+            blocks.push({
+                blockId,
+                type: 'code',
+                codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
+                markdown: codeText.replace(/^\n+|\n+$/g, ''),
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'chart') {
+            const rawJson = node.children.map((c)=>typeof c === 'string' ? c : c.rawOuter).join('').trim();
+            let chartSpec;
+            try {
+                chartSpec = JSON.parse(rawJson);
+            } catch (err) {
+                warnings.push(`Chart block "${blockId}" JSON parse failed: ${String(err)}`);
+            }
+            blocks.push({
+                blockId,
+                type: 'chart',
+                markdown: typeof chartSpec?.title === 'string' ? chartSpec.title : 'Chart',
+                chartSpec,
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'steps') {
+            const steps = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'step').map((st, sIdx)=>({
+                    id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
+                    title: st.attrs.title ?? `Step ${sIdx + 1}`,
+                    bodyXml: st.rawInner
+                }));
+            blocks.push({
+                blockId,
+                type: 'steps',
+                steps,
+                markdown: steps.map((s)=>`${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
+                rawXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'table') {
+            const tableRows = [];
+            const rowNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr');
+            for (const tr of rowNodes){
+                const row = tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td')).map((cell)=>({
+                        isHeader: cell.tag === 'th',
+                        contentXml: cell.rawInner.trim()
+                    }));
+                if (row.length > 0) tableRows.push(row);
+            }
+            blocks.push({
+                blockId,
+                type: 'table',
+                tableRows,
+                markdown: tableRows.map((r)=>`| ${r.map((c)=>extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
+                rawXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'details') {
+            const innerCode = node.children.find((c)=>typeof c !== 'string' && c.tag === 'codeblock');
+            const codeLang = innerCode?.attrs.lang;
+            const markdown = innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : extractPlainText(node.children);
+            blocks.push({
+                blockId,
+                type: 'details',
+                summary: node.attrs.summary ?? '详情',
+                codeLang,
+                markdown,
+                rawXml: node.rawInner,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'ul' || tag === 'ol') {
+            const liNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'li');
+            const hasCheckbox = liNodes.some((li)=>li.attrs.checked !== undefined);
+            const listItems = liNodes.map((li)=>({
+                    checked: li.attrs.checked === 'true' ? true : li.attrs.checked === 'false' ? false : undefined,
+                    contentXml: li.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: hasCheckbox ? 'checklist' : 'list',
+                ordered: tag === 'ol',
+                listStart: node.attrs.start ? Number(node.attrs.start) : undefined,
+                listItems,
+                markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${extractPlainText(parseXmlFragment(li.contentXml))}` : tag === 'ol' ? `${(Number(node.attrs.start) || 1) + lIdx}. ${extractPlainText(parseXmlFragment(li.contentXml))}` : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`).join('\n'),
+                rawXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'blockquote') {
+            blocks.push({
+                blockId,
+                type: 'quote',
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'hr') {
+            blocks.push({
+                blockId,
+                type: 'hr',
+                markdown: '---',
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'img') {
+            blocks.push({
+                blockId,
+                type: 'image',
+                imageSrc: node.attrs.src ?? '',
+                imageWidth: node.attrs.width,
+                imageHeight: node.attrs.height,
+                imageCaption: node.attrs.caption,
+                markdown: node.attrs.caption ?? node.attrs.alt ?? '',
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'footnote-section') {
+            const footnotes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'def').map((def, fIdx)=>({
+                    ref: def.attrs.ref ?? String(fIdx + 1),
+                    contentXml: def.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: 'footnote_section',
+                footnotes,
+                markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
+                rawXml: node.rawOuter
+            });
+            return;
+        }
+        // Fallback generic block
+        warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
+        blocks.push({
+            blockId,
+            type: 'paragraph',
+            markdown: extractPlainText(node.children),
+            rawXml: node.rawOuter,
+            ...asks.length ? {
+                asks
+            } : {},
+            ...refs.length ? {
+                refs
+            } : {}
+        });
+    });
+    return {
+        blocks,
+        warnings
+    };
+}
+function serializeDocToXml(blocks) {
+    const lines = [
+        '<doc>'
+    ];
+    for (const b of blocks){
+        const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
+        if (b.type === 'heading') {
+            const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
+            const inner = b.rawXml && b.rawXml.startsWith('<h') ? parseXmlFragment(b.rawXml).find((n)=>typeof n !== 'string')?.rawInner ?? escapeXmlText(b.markdown) : escapeXmlText(b.markdown);
+            lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
+        } else if (b.type === 'paragraph') {
+            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            lines.push(`  <p${idAttr}>${inner}</p>`);
+        } else if (b.type === 'callout') {
+            const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
+            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
+        } else if (b.type === 'mermaid') {
+            lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
+        } else if (b.type === 'chart' && b.chartSpec) {
+            lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
+        } else if (b.type === 'code') {
+            const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
+            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
+        } else if (b.type === 'math') {
+            lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
+        } else if (b.type === 'details') {
+            const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
+            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <details${idAttr}${sumAttr}>${inner}</details>`);
+        } else if (b.type === 'steps' && b.steps) {
+            lines.push(`  <steps${idAttr}>`);
+            for (const st of b.steps){
+                lines.push(`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`);
+            }
+            lines.push('  </steps>');
+        } else if (b.type === 'table' && b.tableRows) {
+            lines.push(`  <table${idAttr}>`);
+            for (const row of b.tableRows){
+                lines.push('    <tr>');
+                for (const cell of row){
+                    const ct = cell.isHeader ? 'th' : 'td';
+                    lines.push(`      <${ct}>${cell.contentXml}</${ct}>`);
+                }
+                lines.push('    </tr>');
+            }
+            lines.push('  </table>');
+        } else if ((b.type === 'list' || b.type === 'checklist') && b.listItems) {
+            const tag = b.ordered ? 'ol' : 'ul';
+            const startAttr = b.ordered && b.listStart ? ` start="${b.listStart}"` : '';
+            lines.push(`  <${tag}${idAttr}${startAttr}>`);
+            for (const item of b.listItems){
+                const chk = item.checked !== undefined ? ` checked="${item.checked}"` : '';
+                lines.push(`    <li${chk}>${item.contentXml}</li>`);
+            }
+            lines.push(`  </${tag}>`);
+        } else if (b.type === 'quote') {
+            lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
+        } else if (b.type === 'hr') {
+            lines.push(`  <hr${idAttr} />`);
+        } else if (b.type === 'image') {
+            const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
+            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${cap} />`);
+        } else if (b.type === 'footnote_section' && b.footnotes) {
+            lines.push(`  <footnote-section${idAttr}>`);
+            for (const f of b.footnotes){
+                lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
+            }
+            lines.push('  </footnote-section>');
+        } else if (b.rawXml) {
+            lines.push(`  ${b.rawXml}`);
+        } else {
+            lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
+        }
+    }
+    lines.push('</doc>');
+    return lines.join('\n');
+}
+function updateAskInXml(xml, askId, chosenValue) {
+    const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
+    return xml.replace(re, (_m, prefix, suffix)=>{
+        const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
+        return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
+    });
+}
+function extractMarkdownFromBlocks(blocks) {
+    return blocks.map((b)=>{
+        if (b.type === 'heading') {
+            return `${'#'.repeat(b.level ?? 1)} ${b.markdown}`;
+        }
+        if (b.type === 'code') {
+            return `\`\`\`${b.codeLang ?? ''}\n${b.markdown}\n\`\`\``;
+        }
+        if (b.type === 'mermaid') {
+            return `\`\`\`mermaid\n${b.markdown}\n\`\`\``;
+        }
+        if (b.type === 'callout') {
+            return `> [!${(b.alertType ?? 'note').toUpperCase()}]\n> ${b.markdown}`;
+        }
+        return b.markdown;
+    }).filter(Boolean).join('\n\n');
+}
+
+;// CONCATENATED MODULE: ./src/client/components/DocRichRenderers.tsx
+
+
+
+
+// ============================================================================
+// 1. MathML TeX Renderer (Zero External Font / Bundle Overhead)
+// ============================================================================
+const TEX_SYMBOLS = {
+    '\\min': 'min',
+    '\\max': 'max',
+    '\\log': 'log',
+    '\\ln': 'ln',
+    '\\exp': 'exp',
+    '\\sin': 'sin',
+    '\\cos': 'cos',
+    '\\lim': 'lim',
+    '\\cdot': '·',
+    '\\times': '×',
+    '\\div': '÷',
+    '\\pm': '±',
+    '\\le': '≤',
+    '\\leq': '≤',
+    '\\ge': '≥',
+    '\\geq': '≥',
+    '\\neq': '≠',
+    '\\ne': '≠',
+    '\\approx': '≈',
+    '\\equiv': '≡',
+    '\\to': '→',
+    '\\rightarrow': '→',
+    '\\leftarrow': '←',
+    '\\Rightarrow': '⇒',
+    '\\infty': '∞',
+    '\\sum': '∑',
+    '\\prod': '∏',
+    '\\alpha': 'α',
+    '\\beta': 'β',
+    '\\gamma': 'γ',
+    '\\delta': 'δ',
+    '\\epsilon': 'ε',
+    '\\theta': 'θ',
+    '\\lambda': 'λ',
+    '\\mu': 'μ',
+    '\\pi': 'π',
+    '\\sigma': 'σ',
+    '\\tau': 'τ',
+    '\\phi': 'φ',
+    '\\omega': 'ω',
+    '\\Delta': 'Δ',
+    '\\Sigma': 'Σ',
+    '\\Omega': 'Ω',
+    '\\ ': ' ',
+    '\\,': ' ',
+    '\\;': ' '
+};
+function formatMathUnicode(tex) {
+    let out = tex.trim();
+    for (const [cmd, sym] of Object.entries(TEX_SYMBOLS)){
+        out = out.split(cmd).join(sym);
+    }
+    out = out.replace(/\\text\{([^}]*)\}/g, '$1');
+    out = out.replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)');
+    out = out.replace(/\\sqrt\{([^}]*)\}/g, '√($1)');
+    out = out.replace(/\\left\(/g, '(').replace(/\\right\)/g, ')');
+    out = out.replace(/\\left\[/g, '[').replace(/\\right\]/g, ']');
+    return out;
+}
+const MathExpr = ({ tex, display })=>{
+    const formatted = (0,external_react_namespaceObject.useMemo)(()=>{
+        const clean = formatMathUnicode(tex);
+        // Split base_{sub} and base^{sup} cleanly into JSX spans for crisp rendering across WebViews
+        const tokens = [];
+        const re = /([A-Za-z0-9\u0391-\u03C9)+]+)(?:_\{([^}]+)\}|_([A-Za-z0-9])|\^\{([^}]+)\}|\^([A-Za-z0-9]))/g;
+        let last = 0;
+        let m;
+        let k = 0;
+        while((m = re.exec(clean)) !== null){
+            if (m.index > last) tokens.push(clean.slice(last, m.index));
+            const base = m[1];
+            const sub = m[2] ?? m[3];
+            const sup = m[4] ?? m[5];
+            tokens.push(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                children: [
+                    base,
+                    sub && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sub", {
+                        style: {
+                            fontSize: '0.72em',
+                            lineHeight: 0
+                        },
+                        children: sub
+                    }),
+                    sup && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sup", {
+                        style: {
+                            fontSize: '0.72em',
+                            lineHeight: 0
+                        },
+                        children: sup
+                    })
+                ]
+            }, k++));
+            last = re.lastIndex;
+        }
+        if (last < clean.length) tokens.push(clean.slice(last));
+        return tokens;
+    }, [
+        tex
+    ]);
+    if (display) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-math-block",
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                className: "adk-math-expr",
+                children: formatted
+            })
+        });
+    }
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+        className: "adk-math-inline",
+        children: formatted
+    });
+};
+const CHART_PALETTE = [
+    '#94a3b8',
+    '#c9643b',
+    '#0f766e',
+    '#3b82f6',
+    '#8b5cf6'
+];
+const ChartRenderer = ({ spec })=>{
+    const [hoverIdx, setHoverIdx] = (0,external_react_namespaceObject.useState)(null);
+    const s = spec ?? {};
+    const rows = Array.isArray(s.data) ? s.data : [];
+    const xKey = s.x ?? 'x';
+    const series = Array.isArray(s.series) ? s.series : [];
+    const refs = Array.isArray(s.refs) ? s.refs : [];
+    const unit = s.format?.unit ?? '';
+    const decimals = s.format?.decimals ?? 0;
+    if (rows.length === 0 || series.length === 0) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            className: "adk-doc-card",
+            style: {
+                padding: 14,
+                color: 'var(--adk-muted)',
+                fontSize: 12
+            },
+            children: [
+                "空图表数据 (",
+                s.title ?? 'Chart',
+                ")"
+            ]
+        });
+    }
+    let maxVal = 0;
+    for (const r of rows){
+        for (const ser of series){
+            const v = Number(r[ser.key] ?? 0);
+            if (Number.isFinite(v)) maxVal = Math.max(maxVal, v);
+        }
+    }
+    for (const rf of refs){
+        if (typeof rf.y === 'number') maxVal = Math.max(maxVal, rf.y);
+    }
+    const niceMax = maxVal > 0 ? Math.ceil(maxVal * 1.15 / 10) * 10 : 100;
+    const width = 620;
+    const height = 250;
+    const pad = {
+        top: 22,
+        right: 20,
+        bottom: 38,
+        left: 48
+    };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+    const seriesColor = (ser, idx)=>{
+        if (ser.color) return ser.color;
+        if (s.highlight && ser.key === s.highlight) return 'var(--adk-accent)';
+        return CHART_PALETTE[idx % CHART_PALETTE.length];
+    };
+    const chartType = s.type ?? 'bar';
+    const yToPx = (val)=>pad.top + plotH - val / niceMax * plotH;
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-card",
+        style: {
+            padding: '14px 16px'
+        },
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                    marginBottom: 10
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        children: [
+                            s.title && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    fontSize: 13.5,
+                                    fontWeight: 600
+                                },
+                                children: s.title
+                            }),
+                            s.subtitle && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    fontSize: 11.5,
+                                    color: 'var(--adk-muted)',
+                                    marginTop: 2
+                                },
+                                children: s.subtitle
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            display: 'flex',
+                            gap: 12,
+                            flexWrap: 'wrap',
+                            fontSize: 11.5
+                        },
+                        children: series.map((ser, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                style: {
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 5,
+                                    color: 'var(--adk-ink-2)'
+                                },
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                        style: {
+                                            width: 8,
+                                            height: 8,
+                                            borderRadius: 2,
+                                            background: seriesColor(ser, idx)
+                                        }
+                                    }),
+                                    ser.label ?? ser.key
+                                ]
+                            }, ser.key))
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                viewBox: `0 0 ${width} ${height}`,
+                style: {
+                    width: '100%',
+                    height: 'auto',
+                    display: 'block',
+                    overflow: 'visible'
+                },
+                children: [
+                    [
+                        0,
+                        0.25,
+                        0.5,
+                        0.75,
+                        1
+                    ].map((t)=>{
+                        const val = Math.round(niceMax * t);
+                        const y = yToPx(val);
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                    x1: pad.left,
+                                    x2: width - pad.right,
+                                    y1: y,
+                                    y2: y,
+                                    stroke: "var(--adk-border)",
+                                    strokeDasharray: t === 0 ? undefined : '3 3'
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                    x: pad.left - 8,
+                                    y: y + 3.5,
+                                    textAnchor: "end",
+                                    fontSize: 10.5,
+                                    fill: "var(--adk-muted)",
+                                    style: {
+                                        fontVariantNumeric: 'tabular-nums'
+                                    },
+                                    children: val
+                                })
+                            ]
+                        }, t);
+                    }),
+                    chartType === 'line' || chartType === 'area' ? series.map((ser, sIdx)=>{
+                        const pts = rows.map((r, rIdx)=>{
+                            const x = pad.left + (rIdx + 0.5) / rows.length * plotW;
+                            const y = yToPx(Number(r[ser.key] ?? 0));
+                            return {
+                                x,
+                                y,
+                                val: Number(r[ser.key] ?? 0)
+                            };
+                        });
+                        const d = pts.map((p, i)=>`${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
+                        const color = seriesColor(ser, sIdx);
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                            children: [
+                                chartType === 'area' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                    d: `${d} L${pts[pts.length - 1].x},${pad.top + plotH} L${pts[0].x},${pad.top + plotH} Z`,
+                                    fill: color,
+                                    opacity: 0.14
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                    d: d,
+                                    fill: "none",
+                                    stroke: color,
+                                    strokeWidth: 2.2,
+                                    strokeLinejoin: "round"
+                                }),
+                                pts.map((p, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("circle", {
+                                        cx: p.x,
+                                        cy: p.y,
+                                        r: hoverIdx === rIdx ? 5 : 3.2,
+                                        fill: color,
+                                        stroke: "var(--adk-surface)",
+                                        strokeWidth: 1.5,
+                                        onMouseEnter: ()=>setHoverIdx(rIdx),
+                                        onMouseLeave: ()=>setHoverIdx(null)
+                                    }, rIdx))
+                            ]
+                        }, ser.key);
+                    }) : rows.map((r, rIdx)=>{
+                        const catW = plotW / rows.length;
+                        const groupW = Math.min(catW * 0.68, series.length * 36);
+                        const barW = Math.max(10, (groupW - (series.length - 1) * 6) / series.length);
+                        const groupStart = pad.left + rIdx * catW + (catW - groupW) / 2;
+                        const label = String(r[xKey] ?? '');
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                            onMouseEnter: ()=>setHoverIdx(rIdx),
+                            onMouseLeave: ()=>setHoverIdx(null),
+                            children: [
+                                hoverIdx === rIdx && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                    x: pad.left + rIdx * catW + 4,
+                                    y: pad.top,
+                                    width: catW - 8,
+                                    height: plotH,
+                                    rx: 6,
+                                    fill: "var(--adk-surface-subtle)"
+                                }),
+                                series.map((ser, sIdx)=>{
+                                    const val = Number(r[ser.key] ?? 0);
+                                    const barH = Math.max(2, val / niceMax * plotH);
+                                    const bx = groupStart + sIdx * (barW + 6);
+                                    const by = pad.top + plotH - barH;
+                                    const fill = seriesColor(ser, sIdx);
+                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                                x: bx,
+                                                y: by,
+                                                width: barW,
+                                                height: barH,
+                                                rx: 4,
+                                                fill: fill,
+                                                opacity: s.highlight && ser.key !== s.highlight ? 0.55 : 0.94
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                                x: bx + barW / 2,
+                                                y: by - 5,
+                                                textAnchor: "middle",
+                                                fontSize: 10,
+                                                fontWeight: s.highlight === ser.key ? 600 : 500,
+                                                fill: s.highlight === ser.key ? 'var(--adk-accent)' : 'var(--adk-muted)',
+                                                style: {
+                                                    fontVariantNumeric: 'tabular-nums'
+                                                },
+                                                children: val.toFixed(decimals)
+                                            })
+                                        ]
+                                    }, ser.key);
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                    x: pad.left + rIdx * catW + catW / 2,
+                                    y: height - 14,
+                                    textAnchor: "middle",
+                                    fontSize: 11.5,
+                                    fontWeight: hoverIdx === rIdx ? 600 : 500,
+                                    fill: "var(--adk-ink-2)",
+                                    children: label
+                                })
+                            ]
+                        }, rIdx);
+                    }),
+                    refs.map((rf, idx)=>{
+                        if (typeof rf.y !== 'number') return null;
+                        const ry = yToPx(rf.y);
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                    x1: pad.left,
+                                    x2: width - pad.right,
+                                    y1: ry,
+                                    y2: ry,
+                                    stroke: rf.color ?? '#dc2626',
+                                    strokeWidth: 1.4,
+                                    strokeDasharray: "5 4"
+                                }),
+                                rf.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                    x: width - pad.right - 4,
+                                    y: ry - 5,
+                                    textAnchor: "end",
+                                    fontSize: 10.5,
+                                    fontWeight: 600,
+                                    fill: rf.color ?? '#dc2626',
+                                    children: rf.label
+                                })
+                            ]
+                        }, idx);
+                    })
+                ]
+            }),
+            hoverIdx !== null && rows[hoverIdx] && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    marginTop: 6,
+                    paddingTop: 6,
+                    borderTop: '1px solid var(--adk-border)',
+                    display: 'flex',
+                    gap: 14,
+                    flexWrap: 'wrap',
+                    fontSize: 11.5
+                },
+                className: "adk-tabular",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                        children: String(rows[hoverIdx][xKey] ?? '')
+                    }),
+                    series.map((ser, sIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                            style: {
+                                color: 'var(--adk-ink-2)'
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    style: {
+                                        color: seriesColor(ser, sIdx),
+                                        fontWeight: 600
+                                    },
+                                    children: "●"
+                                }),
+                                ' ',
+                                ser.label ?? ser.key,
+                                ": ",
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("strong", {
+                                    children: [
+                                        Number(rows[hoverIdx][ser.key] ?? 0).toFixed(decimals),
+                                        unit
+                                    ]
+                                })
+                            ]
+                        }, ser.key))
+                ]
+            })
+        ]
+    });
+};
+function parseSequenceDiagram(code) {
+    const lines = code.split('\n').map((l)=>l.trim()).filter((l)=>l && !l.startsWith('%%'));
+    if (!lines[0]?.toLowerCase().startsWith('sequencediagram')) return null;
+    const participants = [];
+    const seen = new Set();
+    const ensure = (id, label)=>{
+        if (!seen.has(id)) {
+            seen.add(id);
+            participants.push({
+                id,
+                label: label ?? id
+            });
+        } else if (label) {
+            const p = participants.find((x)=>x.id === id);
+            if (p) p.label = label;
+        }
+    };
+    const messages = [];
+    for (const line of lines.slice(1)){
+        const pMatch = line.match(/^participant\s+(\S+)(?:\s+as\s+(.+))?$/i);
+        if (pMatch) {
+            ensure(pMatch[1], pMatch[2]?.trim());
+            continue;
+        }
+        const mMatch = line.match(/^([A-Za-z0-9_-]+)\s*(--?>>?)\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+        if (mMatch) {
+            const from = mMatch[1];
+            const arrow = mMatch[2];
+            const to = mMatch[3];
+            const label = decodeXmlEntities(mMatch[4].trim());
+            ensure(from);
+            ensure(to);
+            messages.push({
+                from,
+                to,
+                label,
+                dashed: arrow.startsWith('--')
+            });
+        }
+    }
+    return participants.length > 0 ? {
+        participants,
+        messages
+    } : null;
+}
+function parseFlowchart(code) {
+    const lines = code.split('\n').map((l)=>l.trim()).filter((l)=>l && !l.startsWith('%%'));
+    const head = lines[0]?.match(/^(?:flowchart|graph)\s+(LR|RL|TD|TB)/i);
+    if (!head) return null;
+    const direction = head[1].toUpperCase().startsWith('L') || head[1].toUpperCase().startsWith('R') ? 'LR' : 'TD';
+    const nodes = new Map();
+    const edges = [];
+    const parseEndpoint = (raw)=>{
+        const m = raw.trim().match(/^([A-Za-z0-9_-]+)\s*(?:[\[\(\{]+([^\]\)\}]+)[\]\)\}]+)?/);
+        if (!m) return raw.trim();
+        const id = m[1];
+        if (m[2]) nodes.set(id, m[2].replace(/^["']|["']$/g, ''));
+        else if (!nodes.has(id)) nodes.set(id, id);
+        return id;
+    };
+    for (const line of lines.slice(1)){
+        const edgeMatch = line.match(/^(.+?)\s*(--?>|-.->|==>)(?:\|([^|]+)\|)?\s*(.+)$/);
+        if (edgeMatch) {
+            const from = parseEndpoint(edgeMatch[1]);
+            const to = parseEndpoint(edgeMatch[4]);
+            edges.push({
+                from,
+                to,
+                label: edgeMatch[3]?.trim(),
+                dashed: edgeMatch[2].includes('.')
+            });
+        } else if (/^[A-Za-z0-9_-]+[\[\(\{]/.test(line)) {
+            parseEndpoint(line);
+        }
+    }
+    return nodes.size > 0 ? {
+        direction,
+        nodes,
+        edges
+    } : null;
+}
+const MermaidRenderer = ({ code })=>{
+    const [showSource, setShowSource] = (0,external_react_namespaceObject.useState)(false);
+    const seq = (0,external_react_namespaceObject.useMemo)(()=>parseSequenceDiagram(code), [
+        code
+    ]);
+    const flow = (0,external_react_namespaceObject.useMemo)(()=>!seq ? parseFlowchart(code) : null, [
+        code,
+        seq
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-card",
+        style: {
+            padding: '12px 14px'
+        },
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 8
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                        style: {
+                            fontSize: 11,
+                            fontWeight: 600,
+                            letterSpacing: '0.05em',
+                            color: 'var(--adk-muted)',
+                            textTransform: 'uppercase'
+                        },
+                        children: [
+                            "Mermaid \xb7 ",
+                            seq ? 'Sequence' : flow ? 'Flowchart' : 'Diagram'
+                        ]
+                    }),
+                    (seq || flow) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-seg",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-seg-btn",
+                                style: {
+                                    height: 20,
+                                    fontSize: 11,
+                                    padding: '0 7px'
+                                },
+                                "data-active": !showSource,
+                                onClick: ()=>setShowSource(false),
+                                children: "图表"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-seg-btn",
+                                style: {
+                                    height: 20,
+                                    fontSize: 11,
+                                    padding: '0 7px'
+                                },
+                                "data-active": showSource,
+                                onClick: ()=>setShowSource(true),
+                                children: "源码"
+                            })
+                        ]
+                    })
+                ]
+            }),
+            !showSource && seq ? (()=>{
+                const colW = Math.max(125, Math.min(165, 640 / Math.max(seq.participants.length, 1)));
+                const svgW = Math.max(540, seq.participants.length * colW + 40);
+                const topBoxY = 12;
+                const rowStartY = 76;
+                const rowH = 44;
+                const bottomBoxY = rowStartY + seq.messages.length * rowH + 14;
+                const svgH = bottomBoxY + 46;
+                const xFor = (id)=>{
+                    const idx = seq.participants.findIndex((p)=>p.id === id);
+                    return 20 + (idx + 0.5) * colW;
+                };
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        overflowX: 'auto'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                        viewBox: `0 0 ${svgW} ${svgH}`,
+                        style: {
+                            width: '100%',
+                            minWidth: Math.min(svgW, 460),
+                            height: 'auto',
+                            display: 'block'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                                    id: "adk-seq-arrow",
+                                    viewBox: "0 0 10 10",
+                                    refX: "8",
+                                    refY: "5",
+                                    markerWidth: "6",
+                                    markerHeight: "6",
+                                    orient: "auto-start-reverse",
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                        d: "M 0 1 L 8 5 L 0 9 z",
+                                        fill: "var(--adk-ink-2)"
+                                    })
+                                })
+                            }),
+                            seq.participants.map((p)=>{
+                                const cx = xFor(p.id);
+                                const bw = Math.min(126, colW - 18);
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                            x1: cx,
+                                            x2: cx,
+                                            y1: topBoxY + 34,
+                                            y2: bottomBoxY,
+                                            stroke: "var(--adk-border-strong)",
+                                            strokeDasharray: "4 4"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                            x: cx - bw / 2,
+                                            y: topBoxY,
+                                            width: bw,
+                                            height: 34,
+                                            rx: 7,
+                                            fill: "var(--adk-surface-2)",
+                                            stroke: "var(--adk-border-strong)"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: cx,
+                                            y: topBoxY + 21,
+                                            textAnchor: "middle",
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            fill: "var(--adk-ink)",
+                                            children: p.label
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                            x: cx - bw / 2,
+                                            y: bottomBoxY,
+                                            width: bw,
+                                            height: 30,
+                                            rx: 7,
+                                            fill: "var(--adk-surface-2)",
+                                            stroke: "var(--adk-border)"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: cx,
+                                            y: bottomBoxY + 19,
+                                            textAnchor: "middle",
+                                            fontSize: 11.5,
+                                            fontWeight: 500,
+                                            fill: "var(--adk-ink-2)",
+                                            children: p.label
+                                        })
+                                    ]
+                                }, p.id);
+                            }),
+                            seq.messages.map((m, idx)=>{
+                                const y = rowStartY + idx * rowH;
+                                const x1 = xFor(m.from);
+                                const x2 = xFor(m.to);
+                                const isSelf = m.from === m.to;
+                                if (isSelf) {
+                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                                d: `M ${x1} ${y} L ${x1 + 36} ${y} L ${x1 + 36} ${y + 20} L ${x1 + 4} ${y + 20}`,
+                                                fill: "none",
+                                                stroke: "var(--adk-accent)",
+                                                strokeWidth: 1.6,
+                                                strokeDasharray: m.dashed ? '4 3' : undefined,
+                                                markerEnd: "url(#adk-seq-arrow)"
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                                x: x1 + 42,
+                                                y: y + 14,
+                                                fontSize: 11,
+                                                fontWeight: 500,
+                                                fill: "var(--adk-ink)",
+                                                children: m.label
+                                            })
+                                        ]
+                                    }, idx);
+                                }
+                                const midX = (x1 + x2) / 2;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                            x1: x1,
+                                            x2: x2 + (x2 > x1 ? -4 : 4),
+                                            y1: y + 12,
+                                            y2: y + 12,
+                                            stroke: "var(--adk-ink-2)",
+                                            strokeWidth: 1.5,
+                                            strokeDasharray: m.dashed ? '4 3' : undefined,
+                                            markerEnd: "url(#adk-seq-arrow)"
+                                        }),
+                                        m.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: midX,
+                                            y: y + 5,
+                                            textAnchor: "middle",
+                                            fontSize: 11,
+                                            fontWeight: 500,
+                                            fill: "var(--adk-ink)",
+                                            children: m.label
+                                        })
+                                    ]
+                                }, idx);
+                            })
+                        ]
+                    })
+                });
+            })() : !showSource && flow ? (()=>{
+                const ids = Array.from(flow.nodes.keys());
+                const stepX = flow.direction === 'LR' ? 170 : 0;
+                const stepY = flow.direction === 'TD' ? 88 : 0;
+                const svgW = flow.direction === 'LR' ? Math.max(520, ids.length * stepX + 40) : 520;
+                const svgH = flow.direction === 'TD' ? Math.max(200, ids.length * stepY + 40) : 160;
+                const pos = new Map();
+                ids.forEach((id, i)=>{
+                    pos.set(id, flow.direction === 'LR' ? {
+                        x: 24 + i * stepX,
+                        y: 52
+                    } : {
+                        x: 185,
+                        y: 20 + i * stepY
+                    });
+                });
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        overflowX: 'auto'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                        viewBox: `0 0 ${svgW} ${svgH}`,
+                        style: {
+                            width: '100%',
+                            height: 'auto',
+                            display: 'block'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                                    id: "adk-flow-arrow",
+                                    viewBox: "0 0 10 10",
+                                    refX: "8",
+                                    refY: "5",
+                                    markerWidth: "6",
+                                    markerHeight: "6",
+                                    orient: "auto",
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                        d: "M 0 1 L 8 5 L 0 9 z",
+                                        fill: "var(--adk-ink-2)"
+                                    })
+                                })
+                            }),
+                            flow.edges.map((e, i)=>{
+                                const p1 = pos.get(e.from);
+                                const p2 = pos.get(e.to);
+                                if (!p1 || !p2) return null;
+                                const x1 = flow.direction === 'LR' ? p1.x + 128 : p1.x + 75;
+                                const y1 = flow.direction === 'LR' ? p1.y + 22 : p1.y + 42;
+                                const x2 = flow.direction === 'LR' ? p2.x - 4 : p2.x + 75;
+                                const y2 = flow.direction === 'LR' ? p2.y + 22 : p2.y - 4;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                            x1: x1,
+                                            y1: y1,
+                                            x2: x2,
+                                            y2: y2,
+                                            stroke: "var(--adk-ink-2)",
+                                            strokeWidth: 1.5,
+                                            strokeDasharray: e.dashed ? '4 3' : undefined,
+                                            markerEnd: "url(#adk-flow-arrow)"
+                                        }),
+                                        e.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: (x1 + x2) / 2,
+                                            y: (y1 + y2) / 2 - 5,
+                                            textAnchor: "middle",
+                                            fontSize: 10.5,
+                                            fill: "var(--adk-muted)",
+                                            children: e.label
+                                        })
+                                    ]
+                                }, i);
+                            }),
+                            ids.map((id)=>{
+                                const p = pos.get(id);
+                                const w = flow.direction === 'LR' ? 128 : 150;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                            x: p.x,
+                                            y: p.y,
+                                            width: w,
+                                            height: 42,
+                                            rx: 8,
+                                            fill: "var(--adk-surface-2)",
+                                            stroke: "var(--adk-border-strong)"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: p.x + w / 2,
+                                            y: p.y + 25,
+                                            textAnchor: "middle",
+                                            fontSize: 12,
+                                            fontWeight: 500,
+                                            fill: "var(--adk-ink)",
+                                            children: flow.nodes.get(id)
+                                        })
+                                    ]
+                                }, id);
+                            })
+                        ]
+                    })
+                });
+            })() : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
+                style: {
+                    margin: 0,
+                    padding: 12,
+                    borderRadius: 8,
+                    background: 'var(--adk-code-bg)',
+                    fontSize: 12,
+                    overflowX: 'auto'
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                    children: code
+                })
+            })
+        ]
+    });
+};
+function renderLexicalRichTextPlainLines(rt) {
+    const out = [];
+    const blocks = rt?.root?.children ?? [];
+    for (const blk of blocks){
+        if (blk.type === 'list' && blk.children) {
+            blk.children.forEach((li, idx)=>{
+                const text = (li.children ?? []).map((t)=>t.text ?? '').join('');
+                if (text) out.push(`${idx + 1}. ${text}`);
+            });
+        } else if (blk.children) {
+            const text = blk.children.map((t)=>t.text ?? '').join('');
+            if (text) out.push(text);
+        }
+    }
+    return out;
+}
+const ExcalidrawRenderer = ({ scene, frameId, title })=>{
+    const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
+    const elements = (Array.isArray(scene.elements) ? scene.elements : []).filter((e)=>!e.isDeleted);
+    const targetFrame = frameId ? elements.find((e)=>e.id === frameId && e.type === 'frame') : undefined;
+    const visible = targetFrame ? elements.filter((e)=>e.id === targetFrame.id || e.frameId === targetFrame.id) : elements;
+    if (visible.length === 0) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-doc-card",
+            style: {
+                padding: 14,
+                color: 'var(--adk-muted)',
+                fontSize: 12
+            },
+            children: "白板内容为空"
+        });
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of visible){
+        const w = el.width ?? 0;
+        const h = el.height ?? 0;
+        minX = Math.min(minX, el.x);
+        minY = Math.min(minY, el.y);
+        maxX = Math.max(maxX, el.x + Math.max(w, 0));
+        maxY = Math.max(maxY, el.y + Math.max(h, 0));
+        if (el.points) {
+            for (const [px, py] of el.points){
+                minX = Math.min(minX, el.x + px);
+                minY = Math.min(minY, el.y + py);
+                maxX = Math.max(maxX, el.x + px);
+                maxY = Math.max(maxY, el.y + py);
+            }
+        }
+    }
+    const pad = 20;
+    const vbX = (Number.isFinite(minX) ? minX : 0) - pad;
+    const vbY = (Number.isFinite(minY) ? minY : 0) - pad;
+    const vbW = Math.max(200, (Number.isFinite(maxX) ? maxX - minX : 600) + pad * 2);
+    const vbH = Math.max(120, (Number.isFinite(maxY) ? maxY - minY : 300) + pad * 2);
+    const renderSvgContent = (maxH)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+            viewBox: `${vbX} ${vbY} ${vbW} ${vbH}`,
+            style: {
+                width: '100%',
+                maxHeight: maxH,
+                height: 'auto',
+                display: 'block'
+            },
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                        id: "adk-ex-arrow",
+                        viewBox: "0 0 10 10",
+                        refX: "8",
+                        refY: "5",
+                        markerWidth: "6",
+                        markerHeight: "6",
+                        orient: "auto-start-reverse",
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                            d: "M 0 1.5 L 8.5 5 L 0 8.5 z",
+                            fill: "#334155"
+                        })
+                    })
+                }),
+                visible.map((el)=>{
+                    const w = el.width ?? 0;
+                    const h = el.height ?? 0;
+                    const stroke = el.strokeColor && el.strokeColor !== 'transparent' ? el.strokeColor : '#1e1e1e';
+                    const fill = el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
+                    const sw = el.strokeWidth ?? 1.8;
+                    const dash = el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
+                    if (el.type === 'frame') {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                    x: el.x,
+                                    y: el.y,
+                                    width: w,
+                                    height: h,
+                                    rx: 10,
+                                    fill: "none",
+                                    stroke: "var(--adk-border-strong)",
+                                    strokeWidth: 1.5
+                                }),
+                                el.name && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                    x: el.x + 8,
+                                    y: el.y - 8,
+                                    fontSize: 14,
+                                    fontWeight: 600,
+                                    fill: "var(--adk-ink-2)",
+                                    children: el.name
+                                })
+                            ]
+                        }, el.id);
+                    }
+                    if (el.type === 'rectangle') {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                            x: el.x,
+                            y: el.y,
+                            width: w,
+                            height: h,
+                            rx: 10,
+                            fill: fill,
+                            stroke: stroke,
+                            strokeWidth: sw,
+                            strokeDasharray: dash
+                        }, el.id);
+                    }
+                    if (el.type === 'diamond') {
+                        const cx = el.x + w / 2;
+                        const cy = el.y + h / 2;
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polygon", {
+                            points: `${cx},${el.y} ${el.x + w},${cy} ${cx},${el.y + h} ${el.x},${cy}`,
+                            fill: fill,
+                            stroke: stroke,
+                            strokeWidth: sw
+                        }, el.id);
+                    }
+                    if (el.type === 'ellipse') {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ellipse", {
+                            cx: el.x + w / 2,
+                            cy: el.y + h / 2,
+                            rx: w / 2,
+                            ry: h / 2,
+                            fill: fill,
+                            stroke: stroke,
+                            strokeWidth: sw
+                        }, el.id);
+                    }
+                    if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
+                        const pts = el.points.map(([px, py])=>`${el.x + px},${el.y + py}`).join(' ');
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
+                            points: pts,
+                            fill: "none",
+                            stroke: stroke,
+                            strokeWidth: sw,
+                            strokeDasharray: dash,
+                            markerEnd: el.type === 'arrow' && el.endArrowhead !== null ? 'url(#adk-ex-arrow)' : undefined
+                        }, el.id);
+                    }
+                    if (el.type === 'text' && el.text) {
+                        const lines = el.text.split('\n');
+                        const fs = el.fontSize ?? 16;
+                        const lh = fs * 1.25;
+                        const totalH = lines.length * lh;
+                        const startY = el.y + (h > totalH ? (h - totalH) / 2 : 0) + fs;
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                            x: el.x + w / 2,
+                            textAnchor: "middle",
+                            fontSize: fs,
+                            fontWeight: el.containerId ? 600 : 500,
+                            fill: stroke,
+                            children: lines.map((line, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tspan", {
+                                    x: el.x + w / 2,
+                                    y: startY + i * lh,
+                                    children: line
+                                }, i))
+                        }, el.id);
+                    }
+                    if (el.type === 'richtext' && el.richText) {
+                        const rtLines = renderLexicalRichTextPlainLines(el.richText);
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                    x: el.x,
+                                    y: el.y,
+                                    width: w,
+                                    height: h,
+                                    rx: 10,
+                                    fill: el.backgroundColor ?? '#ffffff',
+                                    stroke: "var(--adk-border-strong)",
+                                    strokeWidth: 1.5
+                                }),
+                                rtLines.map((ln, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                        x: el.x + 14,
+                                        y: el.y + 24 + idx * 20,
+                                        fontSize: 13.5,
+                                        fill: "#18181b",
+                                        children: ln
+                                    }, idx))
+                            ]
+                        }, el.id);
+                    }
+                    if (el.type === 'svg' && el.svg) {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
+                            x: el.x,
+                            y: el.y,
+                            width: w,
+                            height: h,
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                dangerouslySetInnerHTML: {
+                                    __html: el.svg
+                                }
+                            })
+                        }, el.id);
+                    }
+                    return null;
+                })
+            ]
+        });
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-card",
+        style: {
+            padding: '12px 14px'
+        },
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 8
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                        style: {
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: 'var(--adk-ink-2)'
+                        },
+                        children: [
+                            title ?? targetFrame?.name ?? 'Whiteboard',
+                            frameId && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge",
+                                style: {
+                                    marginLeft: 8
+                                },
+                                children: frameId
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                        type: "button",
+                        className: "adk-btn adk-btn-ghost adk-btn-sm",
+                        onClick: ()=>setExpanded((v)=>!v),
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
+                                size: 12
+                            }),
+                            expanded ? '收起高度' : '放大查看'
+                        ]
+                    })
+                ]
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    borderRadius: 8,
+                    background: '#fafaf9',
+                    border: '1px solid var(--adk-border)',
+                    padding: 8,
+                    overflowX: 'auto'
+                },
+                children: renderSvgContent(expanded ? 640 : 320)
+            })
+        ]
+    });
+};
+const RichInlineXml = ({ xml, ctx })=>{
+    const nodes = (0,external_react_namespaceObject.useMemo)(()=>parseXmlFragment(xml), [
+        xml
+    ]);
+    const renderNodes = (list, keyPrefix)=>list.map((node, idx)=>{
+            const k = `${keyPrefix}-${idx}`;
+            if (typeof node === 'string') return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
+                children: node
+            }, k);
+            switch(node.tag){
+                case 'p':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 'b':
+                case 'strong':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 'i':
+                case 'em':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("em", {
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 'u':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("u", {
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 's':
+                case 'del':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("del", {
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 'code':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                        className: "adk-inline-code",
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 'mark':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("mark", {
+                        className: "adk-inline-mark",
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 'a':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
+                        href: node.attrs.href ?? '#',
+                        target: "_blank",
+                        rel: "noreferrer",
+                        style: {
+                            color: 'var(--adk-accent)',
+                            textDecoration: 'underline'
+                        },
+                        children: renderNodes(node.children, k)
+                    }, k);
+                case 'math':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
+                        tex: decodeXmlEntities(node.rawInner),
+                        display: node.attrs.display === 'block'
+                    }, k);
+                case 'footnote':
+                    {
+                        const r = node.attrs.ref ?? '1';
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sup", {
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-footnote-sup",
+                                onClick: ()=>ctx.onJumpFootnote?.(r),
+                                children: [
+                                    "[",
+                                    r,
+                                    "]"
+                                ]
+                            })
+                        }, k);
+                    }
+                case 'ref':
+                    {
+                        const ref = parseRefAttrs(node);
+                        if (!ref) return null;
+                        if (ref.embed && ref.targetKind === 'whiteboard') {
+                            const scene = ctx.embeddedWhiteboards?.[ref.artifactId];
+                            if (scene) {
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    style: {
+                                        margin: '10px 0'
+                                    },
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                                        scene: scene,
+                                        frameId: ref.frame,
+                                        title: ref.label ?? `Whiteboard · ${ref.artifactId}`
+                                    })
+                                }, k);
+                            }
+                        }
+                        const displayLabel = ref.label ?? `${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`;
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                            type: "button",
+                            className: "adk-ref-chip",
+                            onClick: ()=>ctx.onOpenRef?.(ref),
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
+                                    size: 11
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    children: displayLabel
+                                })
+                            ]
+                        }, k);
+                    }
+                case 'ask':
+                    {
+                        const askId = node.attrs.id ?? k;
+                        const stored = ctx.asks?.find((a)=>a.askId === askId);
+                        const recommend = node.attrs.recommend ?? stored?.recommend;
+                        const chosen = stored?.chosenValue ?? node.attrs.chosen;
+                        const options = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
+                                value: opt.attrs.value ?? '',
+                                label: opt.rawInner.trim() || opt.attrs.value || ''
+                            }));
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                            className: "adk-inline-ask",
+                            children: options.map((opt)=>{
+                                const isChosen = chosen === opt.value;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    type: "button",
+                                    className: "adk-ask-pill",
+                                    "data-chosen": isChosen ? 'true' : undefined,
+                                    onClick: ()=>ctx.onSelectAsk?.(askId, opt.value),
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-radio-dot",
+                                            "data-checked": isChosen,
+                                            style: {
+                                                width: 12,
+                                                height: 12
+                                            }
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: opt.label
+                                        }),
+                                        recommend === opt.value && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-ask-rec",
+                                            children: "推荐"
+                                        }),
+                                        isChosen && stored?.submitted && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
+                                            size: 11
+                                        })
+                                    ]
+                                }, opt.value);
+                            })
+                        }, k);
+                    }
+                case 'br':
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("br", {}, k);
+                default:
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
+                        children: renderNodes(node.children, k)
+                    }, k);
+            }
+        });
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, {
+        children: renderNodes(nodes, 'root')
+    });
+};
+
 ;// CONCATENATED MODULE: ./src/client/components/DocumentView.tsx
+
+
 
 
 
@@ -30482,306 +32440,1003 @@ const TiptapBlockEditor = ({ block, onSaveMarkdown })=>{
         }, []);
     const isHeading = block.type === 'heading';
     const lvl = block.level ?? 1;
-    const fontSize = isHeading ? Math.max(15, 25 - lvl * 3) : 14.5;
+    const fontSize = isHeading ? Math.max(15, 27 - lvl * 3.5) : 14.5;
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+        className: "adk-doc-edit-box",
         style: {
             fontSize,
             fontWeight: isHeading ? 650 : 400,
-            letterSpacing: isHeading ? '-0.015em' : undefined,
-            lineHeight: isHeading ? 1.3 : 1.7
+            letterSpacing: isHeading ? '-0.02em' : undefined
         },
         children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(EditorContent, {
             editor: editor
         })
     });
 };
-function blockGutterTag(block) {
-    switch(block.type){
-        case 'heading':
-            return `H${block.level ?? 1}`;
-        case 'code':
-            return '</>';
-        case 'mermaid':
-            return '◇';
-        case 'math':
-            return '∑';
-        case 'callout':
-            return '!';
-        case 'question':
-            return '?';
-        case 'details':
-            return '▸';
+function downloadText(filename, content, mime = 'text/plain;charset=utf-8') {
+    const blob = new Blob([
+        content
+    ], {
+        type: mime
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+function alertStyle(alertType) {
+    switch(alertType){
+        case 'tip':
+            return {
+                border: '#16a34a',
+                bg: 'rgba(22, 163, 74, 0.08)',
+                label: 'TIP'
+            };
+        case 'important':
+            return {
+                border: '#7c3aed',
+                bg: 'rgba(124, 58, 237, 0.08)',
+                label: 'IMPORTANT'
+            };
+        case 'warning':
+            return {
+                border: '#d97706',
+                bg: 'rgba(245, 158, 11, 0.11)',
+                label: 'WARNING'
+            };
+        case 'caution':
+            return {
+                border: '#dc2626',
+                bg: 'rgba(220, 38, 38, 0.09)',
+                label: 'CAUTION'
+            };
         default:
-            return '¶';
+            return {
+                border: 'var(--adk-accent)',
+                bg: 'var(--adk-accent-soft)',
+                label: 'NOTE'
+            };
     }
 }
 const DocumentView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpenReferencedArtifact })=>{
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-        className: "adk-scroll-area",
-        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            className: "adk-doc-paper",
-            children: payload.blocks.map((block)=>{
-                const openComments = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId);
-                const isSpecial = block.type === 'callout' || block.type === 'code' || block.type === 'mermaid' || block.type === 'math';
+    const [mode, setMode] = (0,external_react_namespaceObject.useState)('read');
+    const [showOutline, setShowOutline] = (0,external_react_namespaceObject.useState)(false);
+    const [copiedId, setCopiedId] = (0,external_react_namespaceObject.useState)(null);
+    const [statusNotice, setStatusNotice] = (0,external_react_namespaceObject.useState)(null);
+    const [selectionPop, setSelectionPop] = (0,external_react_namespaceObject.useState)(null);
+    const xmlFileInputRef = (0,external_react_namespaceObject.useRef)(null);
+    const wbFileInputRef = (0,external_react_namespaceObject.useRef)(null);
+    const scrollRef = (0,external_react_namespaceObject.useRef)(null);
+    const blocks = (0,external_react_namespaceObject.useMemo)(()=>{
+        if (payload.blocks && payload.blocks.length > 0) return payload.blocks;
+        if (payload.xml) return parseDocXml(payload.xml).blocks;
+        return [];
+    }, [
+        payload.blocks,
+        payload.xml
+    ]);
+    const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeDocToXml(blocks), [
+        blocks,
+        payload.xml
+    ]);
+    const [xmlDraft, setXmlDraft] = (0,external_react_namespaceObject.useState)(currentXml);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        setXmlDraft(currentXml);
+    }, [
+        currentXml
+    ]);
+    const headings = (0,external_react_namespaceObject.useMemo)(()=>blocks.filter((b)=>b.type === 'heading'), [
+        blocks
+    ]);
+    const handleOpenRef = (ref)=>{
+        if (onOpenReferencedArtifact && [
+            'slides',
+            'artboard',
+            'html',
+            'document',
+            'verify'
+        ].includes(ref.targetKind)) {
+            onOpenReferencedArtifact(ref.artifactId);
+            return;
+        }
+        setStatusNotice(ref.targetKind === 'whiteboard' && !payload.embeddedWhiteboards?.[ref.artifactId] ? `引用白板 "${ref.artifactId}" 尚未挂载，可点击右上角「挂载白板」导入 scene.excalidraw。` : `外部产物引用：${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`);
+    };
+    const handleJumpFootnote = (refNum)=>{
+        const el = scrollRef.current?.querySelector(`[data-footnote-ref="${refNum}"]`);
+        el?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center'
+        });
+    };
+    const scrollToBlock = (blockId)=>{
+        const el = scrollRef.current?.querySelector(`[data-block-id="${blockId}"]`);
+        el?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start'
+        });
+        setShowOutline(false);
+    };
+    const handleReaderMouseUp = ()=>{
+        if (mode !== 'read') return;
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed) {
+            setSelectionPop(null);
+            return;
+        }
+        const text = sel.toString().trim();
+        if (text.length < 2) {
+            setSelectionPop(null);
+            return;
+        }
+        const anchorNode = sel.anchorNode;
+        const el = anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement;
+        const blockEl = el?.closest('[data-block-id]');
+        const blockId = blockEl?.getAttribute('data-block-id');
+        if (!blockId) {
+            setSelectionPop(null);
+            return;
+        }
+        const rect = sel.getRangeAt(0).getBoundingClientRect();
+        setSelectionPop({
+            x: rect.left + rect.width / 2,
+            y: Math.max(44, rect.top - 8),
+            blockId,
+            quote: text.slice(0, 180)
+        });
+    };
+    const handleXmlUpload = async (e)=>{
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        const xml = await file.text();
+        await onCommitEdit({
+            kind: 'doc_xml_replace',
+            xml
+        });
+        setStatusNotice(`已导入 ${file.name}`);
+    };
+    const handleWhiteboardUpload = async (e)=>{
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            const scene = JSON.parse(await file.text());
+            // Infer whiteboard id from doc.xml embedded <ref whiteboard="..."> if any, or filename.
+            const wbRef = blocks.flatMap((b)=>b.refs ?? []).find((r)=>r.targetKind === 'whiteboard');
+            const whiteboardId = wbRef?.artifactId ?? file.name.replace(/\.excalidraw$/i, '');
+            await onCommitEdit({
+                kind: 'doc_attach_whiteboard',
+                whiteboardId,
+                scene
+            });
+            setStatusNotice(`已挂载白板 "${whiteboardId}"`);
+        } catch (err) {
+            setStatusNotice(`白板 JSON 解析失败: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    };
+    const renderInlineThreads = (openComments, resolvedCount)=>{
+        if (openComments.length === 0 && resolvedCount === 0) return null;
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            style: {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                marginTop: 6
+            },
+            children: openComments.map((c)=>{
+                const lastReply = c.replies[c.replies.length - 1];
+                const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    "data-block-id": block.blockId,
-                    "data-has-comments": openComments.length > 0 ? 'true' : undefined,
-                    className: "adk-doc-block",
+                    className: "adk-doc-inline-thread",
                     children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            className: "adk-doc-gutter adk-tabular",
-                            title: block.blockId,
-                            children: blockGutterTag(block)
-                        }),
                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                             style: {
-                                minWidth: 0,
                                 display: 'flex',
-                                flexDirection: 'column',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
                                 gap: 8
                             },
                             children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                     style: {
-                                        display: 'flex',
-                                        alignItems: 'flex-start',
-                                        justifyContent: 'space-between',
-                                        gap: 10
+                                        fontSize: 11.5,
+                                        color: 'var(--adk-ink-2)',
+                                        fontWeight: 500
                                     },
+                                    children: quote ? `“${quote.slice(0, 48)}${quote.length > 48 ? '…' : ''}”` : '段落批注'
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    className: `adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`,
+                                    children: c.waitingOn === 'agent' ? '待 Agent' : 'Waiting on you'
+                                })
+                            ]
+                        }),
+                        c.body && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            style: {
+                                color: 'var(--adk-ink)'
+                            },
+                            children: c.body
+                        }),
+                        lastReply && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                color: lastReply.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-ink-2)'
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                    children: lastReply.author === 'agent' ? '↳ Agent ' : '↳ 你 '
+                                }),
+                                lastReply.body
+                            ]
+                        })
+                    ]
+                }, c.id);
+            })
+        });
+    };
+    const renderReadBlock = (block)=>{
+        const inlineCtx = {
+            asks: block.asks,
+            embeddedWhiteboards: payload.embeddedWhiteboards,
+            onSelectAsk: (askId, chosenValue)=>void onCommitEdit({
+                    kind: 'doc_ask_select',
+                    blockId: block.blockId,
+                    askId,
+                    chosenValue
+                }),
+            onOpenRef: handleOpenRef,
+            onJumpFootnote: handleJumpFootnote
+        };
+        const xmlContent = block.rawXml ?? block.markdown;
+        if (block.type === 'heading') {
+            const lvl = block.level ?? 1;
+            const fs = lvl === 1 ? 26 : lvl === 2 ? 19.5 : lvl === 3 ? 16 : 14.5;
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    fontSize: fs,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                    lineHeight: 1.3,
+                    marginTop: lvl === 1 ? 4 : lvl === 2 ? 14 : 8,
+                    color: 'var(--adk-ink)'
+                },
+                children: block.rawXml ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                    xml: block.rawXml,
+                    ctx: inlineCtx
+                }) : block.markdown
+            });
+        }
+        if (block.type === 'hr') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("hr", {
+                style: {
+                    border: 0,
+                    borderTop: '1px solid var(--adk-border)',
+                    margin: '10px 0'
+                }
+            });
+        }
+        if (block.type === 'callout') {
+            const st = alertStyle(block.alertType);
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    padding: '11px 15px',
+                    borderRadius: 10,
+                    border: '1px solid var(--adk-border)',
+                    borderLeft: `3.5px solid ${st.border}`,
+                    background: st.bg,
+                    fontSize: 14,
+                    lineHeight: 1.65
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            letterSpacing: '0.07em',
+                            color: st.border,
+                            marginBottom: 4
+                        },
+                        children: st.label
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                        xml: xmlContent,
+                        ctx: inlineCtx
+                    })
+                ]
+            });
+        }
+        if (block.type === 'mermaid') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MermaidRenderer, {
+                code: block.markdown
+            });
+        }
+        if (block.type === 'chart') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ChartRenderer, {
+                spec: block.chartSpec
+            });
+        }
+        if (block.type === 'math') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
+                tex: block.markdown,
+                display: true
+            });
+        }
+        if (block.type === 'code') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-doc-card",
+                style: {
+                    overflow: 'hidden'
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '5px 12px',
+                            background: 'var(--adk-surface-2)',
+                            borderBottom: '1px solid var(--adk-border)',
+                            fontSize: 11,
+                            color: 'var(--adk-muted)'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                children: block.codeLang || 'code'
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                style: {
+                                    height: 20,
+                                    fontSize: 11
+                                },
+                                onClick: ()=>{
+                                    void navigator.clipboard?.writeText(block.markdown);
+                                    setCopiedId(block.blockId);
+                                    setTimeout(()=>setCopiedId((c)=>c === block.blockId ? null : c), 1500);
+                                },
+                                children: copiedId === block.blockId ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
                                     children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                            style: {
-                                                flex: 1,
-                                                minWidth: 0,
-                                                ...block.type === 'callout' ? {
-                                                    padding: '10px 14px',
-                                                    borderRadius: 9,
-                                                    border: '1px solid var(--adk-note-border)',
-                                                    borderLeft: '3px solid var(--adk-accent)',
-                                                    background: 'var(--adk-note-bg)'
-                                                } : block.type === 'code' || block.type === 'mermaid' || block.type === 'math' ? {
-                                                    padding: '12px 14px',
-                                                    borderRadius: 9,
-                                                    background: 'var(--adk-code-bg)',
-                                                    border: '1px solid var(--adk-border)'
-                                                } : {}
-                                            },
-                                            children: block.type === 'code' || block.type === 'mermaid' || block.type === 'math' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                                                style: {
-                                                    margin: 0,
-                                                    whiteSpace: 'pre-wrap',
-                                                    fontSize: 12.5,
-                                                    lineHeight: 1.55
-                                                },
-                                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                                                    children: block.markdown
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
+                                            size: 11
+                                        }),
+                                        "已复制"
+                                    ]
+                                }) : '复制'
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
+                        style: {
+                            margin: 0,
+                            padding: 13,
+                            fontSize: 12.5,
+                            lineHeight: 1.55,
+                            overflowX: 'auto',
+                            background: 'var(--adk-code-bg)'
+                        },
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                            children: block.markdown
+                        })
+                    })
+                ]
+            });
+        }
+        if (block.type === 'steps' && block.steps) {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-doc-steps",
+                children: block.steps.map((st, sIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-step-item",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-doc-step-num",
+                                children: sIdx + 1
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        style: {
+                                            fontSize: 14.5,
+                                            fontWeight: 600,
+                                            marginBottom: 4
+                                        },
+                                        children: st.title
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        className: "adk-doc-prose",
+                                        style: {
+                                            fontSize: 14
+                                        },
+                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                            xml: st.bodyXml,
+                                            ctx: inlineCtx
+                                        })
+                                    })
+                                ]
+                            })
+                        ]
+                    }, st.id))
+            });
+        }
+        if (block.type === 'table' && block.tableRows) {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-doc-card",
+                style: {
+                    overflowX: 'auto'
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("table", {
+                    className: "adk-doc-table",
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tbody", {
+                        children: block.tableRows.map((row, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tr", {
+                                children: row.map((cell, cIdx)=>cell.isHeader ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("th", {
+                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                            xml: cell.contentXml,
+                                            ctx: inlineCtx
+                                        })
+                                    }, cIdx) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("td", {
+                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                            xml: cell.contentXml,
+                                            ctx: inlineCtx
+                                        })
+                                    }, cIdx))
+                            }, rIdx))
+                    })
+                })
+            });
+        }
+        if ((block.type === 'list' || block.type === 'checklist') && block.listItems) {
+            const ListTag = block.ordered ? 'ol' : 'ul';
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ListTag, {
+                start: block.listStart,
+                style: {
+                    margin: 0,
+                    paddingLeft: block.type === 'checklist' ? 4 : 22,
+                    listStyle: block.type === 'checklist' ? 'none' : undefined
+                },
+                children: block.listItems.map((li, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("li", {
+                        className: "adk-doc-prose",
+                        style: {
+                            marginBottom: 4,
+                            display: block.type === 'checklist' ? 'flex' : undefined,
+                            alignItems: 'baseline',
+                            gap: 8
+                        },
+                        children: [
+                            block.type === 'checklist' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                type: "checkbox",
+                                checked: Boolean(li.checked),
+                                readOnly: true
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                    xml: li.contentXml,
+                                    ctx: inlineCtx
+                                })
+                            })
+                        ]
+                    }, i))
+            });
+        }
+        if (block.type === 'details') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("details", {
+                className: "adk-doc-card",
+                style: {
+                    padding: '10px 14px'
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("summary", {
+                        style: {
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                            fontSize: 13.5,
+                            userSelect: 'none'
+                        },
+                        children: block.summary ?? '查看详情'
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        style: {
+                            marginTop: 10
+                        },
+                        children: block.codeLang ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
+                            style: {
+                                margin: 0,
+                                padding: 12,
+                                borderRadius: 8,
+                                background: 'var(--adk-code-bg)',
+                                fontSize: 12.5,
+                                lineHeight: 1.55,
+                                overflowX: 'auto'
+                            },
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                                children: block.markdown
+                            })
+                        }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                            className: "adk-doc-prose",
+                            style: {
+                                fontSize: 13.5
+                            },
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                xml: block.rawXml ?? block.markdown,
+                                ctx: inlineCtx
+                            })
+                        })
+                    })
+                ]
+            });
+        }
+        if (block.type === 'quote') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("blockquote", {
+                style: {
+                    margin: 0,
+                    padding: '4px 0 4px 16px',
+                    borderLeft: '3px solid var(--adk-border-strong)',
+                    color: 'var(--adk-ink-2)',
+                    fontSize: 14.5,
+                    lineHeight: 1.65
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                    xml: xmlContent,
+                    ctx: inlineCtx
+                })
+            });
+        }
+        if (block.type === 'image') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("figure", {
+                style: {
+                    margin: 0
+                },
+                children: [
+                    block.imageSrc && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("img", {
+                        src: block.imageSrc,
+                        alt: block.imageCaption ?? '',
+                        style: {
+                            maxWidth: '100%',
+                            borderRadius: 10,
+                            border: '1px solid var(--adk-border)'
+                        }
+                    }),
+                    block.imageCaption && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("figcaption", {
+                        style: {
+                            fontSize: 12,
+                            color: 'var(--adk-muted)',
+                            marginTop: 6
+                        },
+                        children: block.imageCaption
+                    })
+                ]
+            });
+        }
+        if (block.type === 'footnote_section' && block.footnotes) {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    paddingTop: 8,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    fontSize: 12.5,
+                    color: 'var(--adk-muted)',
+                    lineHeight: 1.55
+                },
+                children: block.footnotes.map((fn)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        "data-footnote-ref": fn.ref,
+                        style: {
+                            display: 'flex',
+                            gap: 6
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                className: "adk-tabular",
+                                style: {
+                                    fontWeight: 600,
+                                    color: 'var(--adk-accent)'
+                                },
+                                children: [
+                                    "[",
+                                    fn.ref,
+                                    "]"
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                    xml: fn.contentXml,
+                                    ctx: inlineCtx
+                                })
+                            })
+                        ]
+                    }, fn.ref))
+            });
+        }
+        // Default paragraph (clean prose + inline tags + fallback ask/refs if structured blocks)
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            className: "adk-doc-prose",
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                    xml: xmlContent,
+                    ctx: inlineCtx
+                }),
+                !block.rawXml && block.asks && block.asks.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        marginTop: 8
+                    },
+                    children: block.asks.map((ask)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            className: "adk-doc-card",
+                            style: {
+                                padding: '9px 12px'
+                            },
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    style: {
+                                        fontSize: 12.5,
+                                        fontWeight: 600,
+                                        marginBottom: 6
+                                    },
+                                    children: ask.prompt
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    className: "adk-inline-ask",
+                                    style: {
+                                        margin: 0
+                                    },
+                                    children: (ask.options ?? []).map((opt)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                            type: "button",
+                                            className: "adk-ask-pill",
+                                            "data-chosen": ask.chosenValue === opt.value ? 'true' : undefined,
+                                            onClick: ()=>void onCommitEdit({
+                                                    kind: 'doc_ask_select',
+                                                    blockId: block.blockId,
+                                                    askId: ask.askId,
+                                                    chosenValue: opt.value
+                                                }),
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                    className: "adk-radio-dot",
+                                                    "data-checked": ask.chosenValue === opt.value,
+                                                    style: {
+                                                        width: 12,
+                                                        height: 12
+                                                    }
+                                                }),
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                    children: opt.label
                                                 })
-                                            }) : block.type === 'details' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("details", {
-                                                children: [
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("summary", {
-                                                        style: {
-                                                            cursor: 'pointer',
-                                                            fontWeight: 600,
-                                                            fontSize: 13.5
-                                                        },
-                                                        children: block.summary ?? '详情'
-                                                    }),
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                        style: {
-                                                            marginTop: 8,
-                                                            whiteSpace: 'pre-wrap',
-                                                            fontSize: 13.5,
-                                                            lineHeight: 1.65
-                                                        },
-                                                        children: block.markdown
-                                                    })
-                                                ]
-                                            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(TiptapBlockEditor, {
+                                            ]
+                                        }, opt.value))
+                                })
+                            ]
+                        }, ask.askId))
+                }),
+                !block.rawXml && block.refs && block.refs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        display: 'flex',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                        marginTop: 6
+                    },
+                    children: block.refs.map((ref, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                            type: "button",
+                            className: "adk-ref-chip",
+                            onClick: ()=>handleOpenRef(ref),
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
+                                    size: 11
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    children: ref.label ?? `${ref.targetKind}/${ref.artifactId}`
+                                })
+                            ]
+                        }, idx))
+                })
+            ]
+        });
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-shell",
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-doc-toolbar",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            position: 'relative'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-seg",
+                                children: [
+                                    [
+                                        'read',
+                                        '阅读'
+                                    ],
+                                    [
+                                        'edit',
+                                        '编辑'
+                                    ],
+                                    [
+                                        'xml',
+                                        'XML'
+                                    ]
+                                ].map(([m, label])=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        "data-active": mode === m,
+                                        onClick: ()=>{
+                                            setSelectionPop(null);
+                                            setMode(m);
+                                        },
+                                        children: label
+                                    }, m))
+                            }),
+                            headings.length > 0 && mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: `adk-btn adk-btn-sm ${showOutline ? 'adk-btn-accent' : ''}`,
+                                onClick: ()=>setShowOutline((v)=>!v),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDocument, {
+                                        size: 12
+                                    }),
+                                    "大纲 (",
+                                    headings.length,
+                                    ")"
+                                ]
+                            }),
+                            statusNotice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge adk-badge-accent",
+                                children: statusNotice
+                            }),
+                            showOutline && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-doc-card",
+                                style: {
+                                    position: 'absolute',
+                                    top: 34,
+                                    left: 0,
+                                    zIndex: 40,
+                                    width: 280,
+                                    maxHeight: 320,
+                                    overflowY: 'auto',
+                                    padding: 8,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 2
+                                },
+                                children: headings.map((h)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                        style: {
+                                            justifyContent: 'flex-start',
+                                            paddingLeft: ((h.level ?? 1) - 1) * 12 + 8,
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis'
+                                        },
+                                        onClick: ()=>scrollToBlock(h.blockId),
+                                        children: h.markdown
+                                    }, h.blockId))
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            flexWrap: 'wrap'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                ref: xmlFileInputRef,
+                                type: "file",
+                                accept: ".xml,text/xml",
+                                style: {
+                                    display: 'none'
+                                },
+                                onChange: (e)=>void handleXmlUpload(e)
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                ref: wbFileInputRef,
+                                type: "file",
+                                accept: ".excalidraw,.json,application/json",
+                                style: {
+                                    display: 'none'
+                                },
+                                onChange: (e)=>void handleWhiteboardUpload(e)
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>xmlFileInputRef.current?.click(),
+                                title: "导入 Artideck doc.xml 文件",
+                                children: "导入 XML"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>wbFileInputRef.current?.click(),
+                                title: "挂载 scene.excalidraw 白板供嵌入式 ref 渲染",
+                                children: "挂载白板"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>downloadText(`${artifact.id}.xml`, currentXml, 'application/xml'),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
+                                        size: 12
+                                    }),
+                                    "XML"
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>downloadText(`${artifact.id}.md`, extractMarkdownFromBlocks(blocks), 'text/markdown'),
+                                children: "MD"
+                            })
+                        ]
+                    })
+                ]
+            }),
+            mode === 'xml' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-scroll-area",
+                style: {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                style: {
+                                    fontSize: 12,
+                                    color: 'var(--adk-muted)'
+                                },
+                                children: "Artideck LiteXML (`doc.xml`) 源码 \xb7 编辑后点击应用即时渲染"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-primary adk-btn-sm",
+                                onClick: ()=>{
+                                    void onCommitEdit({
+                                        kind: 'doc_xml_replace',
+                                        xml: xmlDraft
+                                    });
+                                    setMode('read');
+                                },
+                                children: "应用并渲染"
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                        className: "adk-notes-textarea",
+                        value: xmlDraft,
+                        onChange: (e)=>setXmlDraft(e.target.value),
+                        style: {
+                            flex: 1,
+                            minHeight: 420,
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                            fontSize: 12.5,
+                            lineHeight: 1.55,
+                            padding: 14
+                        }
+                    })
+                ]
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                ref: scrollRef,
+                className: "adk-scroll-area",
+                onMouseUp: handleReaderMouseUp,
+                onScroll: ()=>selectionPop && setSelectionPop(null),
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    className: "adk-doc-reader-wrap",
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-doc-paper",
+                        children: blocks.map((block)=>{
+                            const openComments = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId);
+                            const resolvedCount = artifact.comments.filter((c)=>c.status === 'resolved' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId).length;
+                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                "data-block-id": block.blockId,
+                                className: "adk-doc-row",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        className: "adk-doc-gutter adk-tabular",
+                                        children: block.type === 'heading' ? `H${block.level ?? 1}` : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm adk-doc-row-trigger",
+                                            style: {
+                                                width: 22,
+                                                height: 22
+                                            },
+                                            title: "对此段落添加批注",
+                                            onClick: ()=>onRequestComment({
+                                                    kind: 'block',
+                                                    blockId: block.blockId,
+                                                    quote: block.markdown.slice(0, 120)
+                                                }),
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                                                size: 12
+                                            })
+                                        })
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        style: {
+                                            minWidth: 0
+                                        },
+                                        children: [
+                                            mode === 'edit' && (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(TiptapBlockEditor, {
                                                 block: block,
                                                 onSaveMarkdown: (md)=>void onCommitEdit({
                                                         kind: 'doc_block_edit',
                                                         blockId: block.blockId,
                                                         markdown: md
                                                     })
+                                            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                "data-commented": openComments.length > 0 ? 'true' : undefined,
+                                                children: renderReadBlock(block)
+                                            }),
+                                            renderInlineThreads(openComments, resolvedCount),
+                                            payload.embeddedWhiteboards && block.refs?.some((r)=>r.targetKind === 'whiteboard' && !r.embed) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                style: {
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: 8,
+                                                    marginTop: 8
+                                                },
+                                                children: block.refs.filter((r)=>r.targetKind === 'whiteboard' && !r.embed && payload.embeddedWhiteboards?.[r.artifactId]).map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                                                        scene: payload.embeddedWhiteboards[r.artifactId],
+                                                        frameId: r.frame,
+                                                        title: `Whiteboard · ${r.artifactId}`
+                                                    }, rIdx))
                                             })
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                display: 'flex',
-                                                gap: 4,
-                                                alignItems: 'center',
-                                                flexShrink: 0,
-                                                paddingTop: isSpecial ? 4 : 1
-                                            },
-                                            children: [
-                                                openComments.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                    className: "adk-badge adk-badge-warn",
-                                                    title: "待处理批注",
-                                                    children: [
-                                                        openComments.length,
-                                                        " 批注"
-                                                    ]
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                                    type: "button",
-                                                    className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                                    title: `批注 #${block.blockId}`,
-                                                    onClick: ()=>onRequestComment({
-                                                            kind: 'block',
-                                                            blockId: block.blockId,
-                                                            quote: block.markdown.slice(0, 120)
-                                                        }),
-                                                    children: [
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
-                                                            size: 12
-                                                        }),
-                                                        "批注"
-                                                    ]
-                                                })
-                                            ]
-                                        })
-                                    ]
-                                }),
-                                block.type === 'question' && block.options && block.options.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        gap: 6,
-                                        flexWrap: 'wrap'
-                                    },
-                                    children: block.options.map((opt)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                            type: "button",
-                                            className: `adk-btn adk-btn-sm ${block.chosenOption === opt ? 'adk-btn-primary' : ''}`,
-                                            onClick: ()=>void onCommitEdit({
-                                                    kind: 'doc_question_select',
-                                                    blockId: block.blockId,
-                                                    chosenOption: opt
-                                                }),
-                                            children: opt
-                                        }, opt))
-                                }),
-                                block.asks && block.asks.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: 8
-                                    },
-                                    children: block.asks.map((ask)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                padding: '10px 12px',
-                                                borderRadius: 9,
-                                                border: '1px solid var(--adk-border)',
-                                                background: 'var(--adk-surface-2)'
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                    style: {
-                                                        fontSize: 12.5,
-                                                        fontWeight: 600,
-                                                        marginBottom: 8,
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        gap: 8
-                                                    },
-                                                    children: [
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                            children: ask.prompt
-                                                        }),
-                                                        ask.submitted && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                            className: "adk-badge adk-badge-ok",
-                                                            children: "已记录"
-                                                        })
-                                                    ]
-                                                }),
-                                                ask.options && ask.options.length > 0 ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                    style: {
-                                                        display: 'flex',
-                                                        gap: 6,
-                                                        flexWrap: 'wrap'
-                                                    },
-                                                    children: ask.options.map((opt)=>{
-                                                        const chosen = ask.chosenValue === opt.value;
-                                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                                            type: "button",
-                                                            className: `adk-btn adk-btn-sm ${chosen ? 'adk-btn-primary' : ''}`,
-                                                            onClick: ()=>void onCommitEdit({
-                                                                    kind: 'doc_ask_select',
-                                                                    blockId: block.blockId,
-                                                                    askId: ask.askId,
-                                                                    chosenValue: opt.value
-                                                                }),
-                                                            children: [
-                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                                    className: "adk-radio-dot",
-                                                                    "data-checked": chosen,
-                                                                    style: {
-                                                                        width: 12,
-                                                                        height: 12
-                                                                    }
-                                                                }),
-                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                                    children: opt.label
-                                                                }),
-                                                                ask.recommend === opt.value && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                                    style: {
-                                                                        opacity: 0.72,
-                                                                        fontSize: 10.5
-                                                                    },
-                                                                    children: "(推荐)"
-                                                                })
-                                                            ]
-                                                        }, opt.value);
-                                                    })
-                                                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                                    type: "text",
-                                                    defaultValue: ask.chosenValue ?? '',
-                                                    placeholder: "输入你的回答...",
-                                                    className: "adk-input",
-                                                    style: {
-                                                        width: '100%'
-                                                    },
-                                                    onBlur: (e)=>{
-                                                        if (e.target.value !== (ask.chosenValue ?? '')) {
-                                                            void onCommitEdit({
-                                                                kind: 'doc_ask_select',
-                                                                blockId: block.blockId,
-                                                                askId: ask.askId,
-                                                                chosenValue: e.target.value
-                                                            });
-                                                        }
-                                                    }
-                                                })
-                                            ]
-                                        }, ask.askId))
-                                }),
-                                block.refs && block.refs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        gap: 6,
-                                        flexWrap: 'wrap'
-                                    },
-                                    children: block.refs.map((ref, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                            type: "button",
-                                            className: "adk-ref-chip",
-                                            onClick: ()=>onOpenReferencedArtifact?.(ref.artifactId),
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
-                                                    size: 11
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                    children: [
-                                                        ref.label ?? `${ref.targetKind}/${ref.artifactId}`,
-                                                        ref.subId ? `#${ref.subId}` : ''
-                                                    ]
-                                                })
-                                            ]
-                                        }, `${ref.artifactId}-${idx}`))
-                                })
-                            ]
+                                        ]
+                                    })
+                                ]
+                            }, block.blockId);
                         })
+                    })
+                })
+            }),
+            selectionPop && mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-doc-selection-pop",
+                style: {
+                    left: selectionPop.x,
+                    top: selectionPop.y
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                    type: "button",
+                    className: "adk-btn adk-btn-primary adk-btn-sm",
+                    style: {
+                        borderRadius: 999,
+                        height: 26,
+                        padding: '0 10px'
+                    },
+                    onMouseDown: (e)=>{
+                        e.preventDefault();
+                        onRequestComment({
+                            kind: 'block',
+                            blockId: selectionPop.blockId,
+                            quote: selectionPop.quote
+                        });
+                        setSelectionPop(null);
+                    },
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                            size: 12
+                        }),
+                        "批注选中文字"
                     ]
-                }, block.blockId);
+                })
             })
-        })
+        ]
     });
 };
 
@@ -41418,8 +44073,8 @@ const CRAFT_RECIPES = [
         badge: 'DOCUMENT',
         title: 'Document 评审文档',
         subtitle: 'PRD / 设计书 / 调研报告 · 边栏批注与引用',
-        defaultTopic: 'Craft 交互式工作区系统设计方案',
-        template: '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档，包含背景目标、核心架构、关键流程与风险评估四个章节，使用 Craft Document 工具展示以便我逐节审核与批注。'
+        defaultTopic: 'PulseWatch 边缘延迟与可用性监控架构',
+        template: '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档：优先使用 Craft Document 的 Artideck LiteXML (`xml` 字段 `<doc>...</doc>`) 编写，包含章节标题 (`<h1>`/`<h2>`)、提示框 (`<alert type="note">`)、Mermaid 时序/流程图 (`<mermaid>`)、延迟或指标对比图表 (`<chart>`)、分步流程 (`<steps>`)、表格 (`<table>`)、行内决策问题 (`<ask>`) 与可折叠代码 (`<details><codeblock>`)。'
     },
     {
         id: 'verify',
@@ -43664,37 +46319,51 @@ html.dark {
   border-color: var(--adk-accent);
 }
 
-/* ── Document Editorial Canvas ─────────────────────────────────────────── */
-.adk-doc-paper {
-  max-width: 760px;
-  margin: 0 auto;
-  background: var(--adk-surface);
-  border: 1px solid var(--adk-border);
-  border-radius: 14px;
-  padding: 28px 34px;
-  box-shadow: var(--adk-shadow-sm);
+/* ── Document Editorial Canvas (Artideck LiteXML) ──────────────────────── */
+.adk-doc-shell {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  background: var(--adk-canvas);
 }
 
-.adk-doc-block {
+.adk-doc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--adk-border);
+  background: var(--adk-surface);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.adk-doc-reader-wrap {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 28px 24px 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.adk-doc-paper {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adk-doc-row {
   position: relative;
   display: grid;
-  grid-template-columns: 34px 1fr;
+  grid-template-columns: 32px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
-  padding: 8px 10px;
-  border-radius: 9px;
-  transition: background 0.14s ease;
-}
-
-.adk-doc-block:hover {
-  background: var(--adk-surface-subtle);
-}
-
-.adk-doc-block[data-has-comments='true'] {
-  background: var(--adk-warn-soft);
 }
 
 .adk-doc-gutter {
@@ -43702,40 +46371,255 @@ html.dark {
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--adk-muted);
-  padding-top: 4px;
+  padding-top: 5px;
   user-select: none;
   text-align: right;
-  opacity: 0.65;
+  opacity: 0.55;
 }
 
-.adk-doc-block .ProseMirror {
-  outline: none;
-  line-height: 1.65;
+.adk-doc-row-trigger {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.adk-doc-row:hover .adk-doc-row-trigger {
+  opacity: 0.85;
+}
+
+.adk-doc-card {
+  border-radius: 11px;
+  border: 1px solid var(--adk-border);
+  background: var(--adk-surface);
+  box-shadow: var(--adk-shadow-sm);
+}
+
+.adk-doc-prose {
+  font-size: 15px;
+  line-height: 1.72;
+  color: var(--adk-ink);
+  word-break: break-word;
+}
+
+.adk-doc-prose[data-commented='true'] {
+  background: var(--adk-warn-soft);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: -4px -8px;
+}
+
+.adk-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86em;
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  background: var(--adk-code-bg);
+  border: 1px solid var(--adk-border);
   color: var(--adk-ink);
 }
 
-.adk-doc-block .ProseMirror p {
+.adk-inline-mark {
+  background: rgba(250, 204, 21, 0.34);
+  color: inherit;
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+
+.adk-math-inline {
+  font-family: 'Times New Roman', Georgia, serif;
+  font-style: italic;
+  padding: 0 2px;
+}
+
+.adk-math-block {
+  margin: 8px 0;
+  padding: 12px 16px;
+  border-radius: 9px;
+  background: var(--adk-surface-2);
+  border: 1px solid var(--adk-border);
+  text-align: center;
+  font-family: 'Times New Roman', Georgia, serif;
+  font-size: 16px;
+  overflow-x: auto;
+}
+
+.adk-footnote-sup {
+  border: 0;
+  background: transparent;
+  color: var(--adk-accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.adk-inline-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  vertical-align: middle;
+  margin: 2px 4px;
+}
+
+.adk-ask-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--adk-border-strong);
+  background: var(--adk-surface);
+  color: var(--adk-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.adk-ask-pill:hover {
+  border-color: var(--adk-accent);
+}
+
+.adk-ask-pill[data-chosen='true'] {
+  border-color: var(--adk-accent);
+  background: var(--adk-accent-soft);
+}
+
+.adk-ask-rec {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--adk-surface-subtle);
+  color: var(--adk-muted);
+}
+
+.adk-doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.adk-doc-table th,
+.adk-doc-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--adk-border);
+  vertical-align: top;
+}
+
+.adk-doc-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--adk-muted);
+  background: var(--adk-surface-2);
+}
+
+.adk-doc-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 4px 0;
+}
+
+.adk-doc-step-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+
+.adk-doc-step-item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 11.5px;
+  top: 26px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--adk-border-strong);
+}
+
+.adk-doc-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--adk-surface);
+  border: 1.5px solid var(--adk-accent);
+  color: var(--adk-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.adk-doc-inline-thread {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--adk-note-border);
+  background: var(--adk-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.adk-doc-selection-pop {
+  position: fixed;
+  z-index: 10010;
+  transform: translate(-50%, -100%);
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--adk-cta-bg);
+  color: var(--adk-cta-ink);
+  box-shadow: var(--adk-shadow-dock);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.adk-doc-edit-box .ProseMirror {
+  outline: none;
+  line-height: 1.65;
+  color: var(--adk-ink);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--adk-border);
+  background: var(--adk-surface);
+}
+
+.adk-doc-edit-box .ProseMirror:focus {
+  border-color: var(--adk-accent);
+}
+
+.adk-doc-edit-box .ProseMirror p {
   margin: 0;
 }
 
 .adk-ref-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--adk-border);
-  background: var(--adk-surface-2);
-  color: var(--adk-ink-2);
-  font-size: 11.5px;
+  gap: 4px;
+  padding: 1.5px 8px;
+  margin: 0 2px;
+  border-radius: 6px;
+  border: 1px solid var(--adk-border-strong);
+  background: var(--adk-surface);
+  color: var(--adk-ink);
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  vertical-align: baseline;
   transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
 }
 
 .adk-ref-chip:hover {
   border-color: var(--adk-accent);
-  color: var(--adk-ink);
+  color: var(--adk-accent);
   background: var(--adk-accent-soft);
 }
 

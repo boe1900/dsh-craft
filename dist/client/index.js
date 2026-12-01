@@ -25107,7 +25107,7 @@ const unsetMark = (typeOrName, options = {}) => ({ tr, state, dispatch }) => {
     return true;
 };
 
-const updateAttributes = (typeOrName, attributes = {}) => ({ tr, state, dispatch }) => {
+const dist_updateAttributes = (typeOrName, attributes = {}) => ({ tr, state, dispatch }) => {
     let nodeType = null;
     let markType = null;
     const schemaType = getSchemaTypeNameByName(typeof typeOrName === 'string' ? typeOrName : typeOrName.name, state.schema);
@@ -25258,7 +25258,7 @@ var dist_commands = /*#__PURE__*/Object.freeze({
   undoInputRule: undoInputRule,
   unsetAllMarks: unsetAllMarks,
   unsetMark: unsetMark,
-  updateAttributes: updateAttributes,
+  updateAttributes: dist_updateAttributes,
   wrapIn: dist_wrapIn,
   wrapInList: dist_wrapInList
 });
@@ -27662,7 +27662,7 @@ const NodeViewContent = props => {
     const { nodeViewContentRef } = useReactNodeView();
     return (
     // @ts-ignore
-    React.createElement(Tag, { ...props, ref: nodeViewContentRef, "data-node-view-content": "", style: {
+    external_react_namespaceObject.createElement(Tag, { ...props, ref: nodeViewContentRef, "data-node-view-content": "", style: {
             whiteSpace: 'pre-wrap',
             ...props.style,
         } }));
@@ -28082,6 +28082,1292 @@ function ReactNodeViewRenderer(component, options) {
 
 
 //# sourceMappingURL=index.js.map
+
+;// CONCATENATED MODULE: ./src/shared/doc-xml.ts
+const VOID_TAGS = new Set([
+    'hr',
+    'br',
+    'img',
+    'ref',
+    'footnote'
+]);
+const RAW_TEXT_TAGS = new Set([
+    'mermaid',
+    'codeblock',
+    'math'
+]);
+// ============================================================================
+// URL / SVG Sanitization (XSS & Protocol Allowlist)
+// ============================================================================
+function sanitizeSafeHref(raw) {
+    if (!raw) return '#';
+    const trimmed = raw.trim();
+    if (!trimmed) return '#';
+    if (trimmed.startsWith('#') || trimmed.startsWith('/')) {
+        return trimmed.startsWith('//') ? '#' : trimmed;
+    }
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx === -1) return trimmed;
+    const scheme = trimmed.slice(0, colonIdx + 1).toLowerCase();
+    if (scheme === 'http:' || scheme === 'https:' || scheme === 'mailto:') {
+        return trimmed;
+    }
+    return '#';
+}
+function sanitizeSafeImageSrc(raw) {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('assets/') || trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+        return trimmed;
+    }
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith('https://') || lower.startsWith('http://')) {
+        return trimmed;
+    }
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+        return trimmed;
+    }
+    return null;
+}
+function sanitizeSvgMarkup(rawSvg) {
+    return rawSvg.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '').replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'href="#"');
+}
+// ============================================================================
+// LiteXML Entity Helpers & Dirty-Input Tolerant Tokenizer
+// ============================================================================
+function decodeXmlEntities(input) {
+    return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
+}
+function escapeXmlAttr(value) {
+    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function escapeXmlText(value) {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function parseAttributes(raw) {
+    const attrs = {};
+    const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let m;
+    while((m = attrRe.exec(raw)) !== null){
+        attrs[m[1]] = decodeXmlEntities(m[2] ?? m[3] ?? '');
+    }
+    return attrs;
+}
+function findTagClose(xml, openLt) {
+    let gt = openLt + 1;
+    let inQuote = null;
+    while(gt < xml.length){
+        const ch = xml[gt];
+        if (inQuote) {
+            if (ch === inQuote) inQuote = null;
+        } else if (ch === '"' || ch === "'") {
+            inQuote = ch;
+        } else if (ch === '>') {
+            return gt;
+        } else if (ch === '<' && !inQuote) {
+            // Unescaped '<' encountered before '>', meaning openLt was likely a literal comparison operator.
+            return -1;
+        }
+        gt++;
+    }
+    return -1;
+}
+function isPlausibleOpenTag(inner) {
+    return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
+}
+/**
+ * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
+ * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
+ */ function parseXmlFragment(xml) {
+    const root = [];
+    const stack = [];
+    const pushNode = (node)=>{
+        const parent = stack[stack.length - 1];
+        if (parent) parent.children.push(node);
+        else root.push(node);
+    };
+    let i = 0;
+    const len = xml.length;
+    while(i < len){
+        if (xml.startsWith('<!--', i)) {
+            const end = xml.indexOf('-->', i + 4);
+            i = end === -1 ? len : end + 3;
+            continue;
+        }
+        if (xml.startsWith('<![CDATA[', i)) {
+            const end = xml.indexOf(']]>', i + 9);
+            const cdata = end === -1 ? xml.slice(i + 9) : xml.slice(i + 9, end);
+            pushNode(cdata);
+            i = end === -1 ? len : end + 3;
+            continue;
+        }
+        const lt = xml.indexOf('<', i);
+        if (lt === -1) {
+            const txt = decodeXmlEntities(xml.slice(i));
+            if (txt) pushNode(txt);
+            break;
+        }
+        if (lt > i) {
+            const txt = decodeXmlEntities(xml.slice(i, lt));
+            if (txt) pushNode(txt);
+        }
+        // Closing tag `</tag>`
+        if (xml.startsWith('</', lt)) {
+            const closeMatch = xml.slice(lt).match(/^<\/([A-Za-z_][A-Za-z0-9_:-]*)\s*>/);
+            if (closeMatch) {
+                const closeTag = closeMatch[1].toLowerCase();
+                const closeEnd = lt + closeMatch[0].length;
+                let matchIdx = -1;
+                for(let s = stack.length - 1; s >= 0; s--){
+                    if (stack[s].tag === closeTag) {
+                        matchIdx = s;
+                        break;
+                    }
+                }
+                if (matchIdx !== -1) {
+                    while(stack.length > matchIdx){
+                        const popped = stack.pop();
+                        pushNode({
+                            tag: popped.tag,
+                            attrs: popped.attrs,
+                            children: popped.children,
+                            rawInner: xml.slice(popped.innerStartIdx, lt),
+                            rawOuter: xml.slice(popped.startIdx, closeEnd)
+                        });
+                    }
+                }
+                i = closeEnd;
+                continue;
+            }
+            // Malformed closing sequence: emit literal '<'
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        // Must start with `[A-Za-z_]` to be an XML opening tag; otherwise treat `<` as literal (e.g. `x < 10`)
+        const nextCh = xml[lt + 1] ?? '';
+        if (!/[A-Za-z_]/.test(nextCh)) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        const gt = findTagClose(xml, lt);
+        if (gt === -1) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        const rawTagContent = xml.slice(lt + 1, gt).trim();
+        const selfClosingExplicit = rawTagContent.endsWith('/');
+        const cleanContent = selfClosingExplicit ? rawTagContent.slice(0, -1).trim() : rawTagContent;
+        if (!isPlausibleOpenTag(cleanContent)) {
+            pushNode('<');
+            i = lt + 1;
+            continue;
+        }
+        const spaceIdx = cleanContent.search(/\s/);
+        const tagName = (spaceIdx === -1 ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
+        const attrStr = spaceIdx === -1 ? '' : cleanContent.slice(spaceIdx + 1);
+        const attrs = parseAttributes(attrStr);
+        const isVoid = selfClosingExplicit || VOID_TAGS.has(tagName);
+        if (isVoid) {
+            pushNode({
+                tag: tagName,
+                attrs,
+                children: [],
+                rawInner: '',
+                rawOuter: xml.slice(lt, gt + 1)
+            });
+            i = gt + 1;
+            continue;
+        }
+        // For raw-text tags (<math>, <mermaid>, <codeblock>), scan directly for their matching `</tag>`
+        // so expressions like `<math>a < b && c > d</math>` don't parse `< b` as markup.
+        if (RAW_TEXT_TAGS.has(tagName)) {
+            const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
+            const rest = xml.slice(gt + 1);
+            const closeHit = closeRe.exec(rest);
+            if (closeHit) {
+                const rawInner = rest.slice(0, closeHit.index);
+                const endPos = gt + 1 + closeHit.index + closeHit[0].length;
+                pushNode({
+                    tag: tagName,
+                    attrs,
+                    children: [
+                        decodeXmlEntities(rawInner)
+                    ],
+                    rawInner,
+                    rawOuter: xml.slice(lt, endPos)
+                });
+                i = endPos;
+                continue;
+            }
+        }
+        stack.push({
+            tag: tagName,
+            attrs,
+            children: [],
+            startIdx: lt,
+            innerStartIdx: gt + 1
+        });
+        i = gt + 1;
+    }
+    while(stack.length > 0){
+        const popped = stack.pop();
+        pushNode({
+            tag: popped.tag,
+            attrs: popped.attrs,
+            children: popped.children,
+            rawInner: xml.slice(popped.innerStartIdx),
+            rawOuter: xml.slice(popped.startIdx)
+        });
+    }
+    return root;
+}
+function extractPlainText(nodes) {
+    const parts = [];
+    for (const n of nodes){
+        if (typeof n === 'string') {
+            parts.push(n);
+        } else if (n.tag === 'ref') {
+            const inner = extractPlainText(n.children).trim();
+            const target = n.attrs.whiteboard ?? n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
+            parts.push(inner || target);
+        } else if (n.tag === 'ask') {
+            const opts = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((c)=>extractPlainText(c.children).trim());
+            parts.push(`[${opts.join(' / ')}]`);
+        } else {
+            parts.push(extractPlainText(n.children));
+        }
+    }
+    return parts.join('').replace(/\s+/g, ' ').trim();
+}
+const REF_KIND_KEYS = [
+    'whiteboard',
+    'artboard',
+    'html',
+    'document',
+    'slides',
+    'verify',
+    'report',
+    'storyboard'
+];
+function parseRefAttrs(node) {
+    for (const kindKey of REF_KIND_KEYS){
+        const artifactId = node.attrs[kindKey];
+        if (artifactId) {
+            const label = extractPlainText(node.children).trim() || undefined;
+            return {
+                targetKind: kindKey,
+                artifactId,
+                subId: node.attrs.block ?? node.attrs.group ?? node.attrs.frame ?? node.attrs.shot ?? undefined,
+                label,
+                group: node.attrs.group,
+                block: node.attrs.block,
+                frame: node.attrs.frame,
+                to: node.attrs.to,
+                shot: node.attrs.shot,
+                embed: node.attrs.embed === 'true'
+            };
+        }
+    }
+    return null;
+}
+function collectAsksAndRefs(nodes, asks, refs) {
+    for (const n of nodes){
+        if (typeof n === 'string') continue;
+        if (n.tag === 'ask' && n.attrs.id) {
+            const options = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
+                    value: opt.attrs.value ?? extractPlainText(opt.children).trim(),
+                    label: extractPlainText(opt.children).trim() || opt.attrs.value || ''
+                }));
+            asks.push({
+                askId: n.attrs.id,
+                prompt: n.attrs.prompt ?? n.attrs.id,
+                options: options.length > 0 ? options : undefined,
+                recommend: n.attrs.recommend,
+                chosenValue: n.attrs.chosen,
+                submitted: n.attrs.submitted === 'true'
+            });
+        } else if (n.tag === 'ref') {
+            const ref = parseRefAttrs(n);
+            if (ref) refs.push(ref);
+        }
+        if (n.children.length > 0) {
+            collectAsksAndRefs(n.children, asks, refs);
+        }
+    }
+}
+function makeStableBlockId(rawId, idx, prefix) {
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
+}
+function parseDocXml(xml) {
+    const warnings = [];
+    const topNodes = parseXmlFragment(xml);
+    const docNode = topNodes.find((n)=>typeof n !== 'string' && n.tag === 'doc');
+    // Detect unclosed or dangling root structure if non-trivial text ended up outside tags
+    if (docNode) {
+        const danglingText = docNode.children.filter((n)=>typeof n === 'string' && n.trim().length > 0);
+        if (danglingText.length > 0) {
+            warnings.push(`Document contains unwrapped text outside block tags: "${danglingText[0].trim().slice(0, 60)}"`);
+        }
+    }
+    const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : topNodes.filter((n)=>typeof n !== 'string');
+    const blocks = [];
+    elements.forEach((node, idx)=>{
+        const tag = node.tag;
+        const blockId = makeStableBlockId(node.attrs.id, idx, tag || 'blk');
+        const asks = [];
+        const refs = [];
+        collectAsksAndRefs(node.children, asks, refs);
+        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+            const level = Number(tag.slice(1));
+            blocks.push({
+                blockId,
+                type: 'heading',
+                level,
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'p') {
+            blocks.push({
+                blockId,
+                type: 'paragraph',
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'alert') {
+            const t = node.attrs.type;
+            const alertType = t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
+            blocks.push({
+                blockId,
+                type: 'callout',
+                alertType,
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'mermaid') {
+            blocks.push({
+                blockId,
+                type: 'mermaid',
+                markdown: decodeXmlEntities(node.rawInner).trim(),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'math') {
+            blocks.push({
+                blockId,
+                type: 'math',
+                markdown: decodeXmlEntities(node.rawInner).trim(),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'codeblock' || tag === 'pre') {
+            const codeChild = node.children.find((c)=>typeof c !== 'string' && c.tag === 'code');
+            const codeText = codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner);
+            blocks.push({
+                blockId,
+                type: 'code',
+                codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
+                markdown: codeText.replace(/^\n+|\n+$/g, ''),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'chart') {
+            const rawJson = node.children.map((c)=>typeof c === 'string' ? c : c.rawOuter).join('').trim();
+            let chartSpec;
+            try {
+                chartSpec = JSON.parse(rawJson);
+            } catch (err) {
+                warnings.push(`Chart block "${blockId}" JSON parse failed: ${String(err)}`);
+            }
+            blocks.push({
+                blockId,
+                type: 'chart',
+                markdown: typeof chartSpec?.title === 'string' ? chartSpec.title : 'Chart',
+                chartSpec,
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'steps') {
+            const steps = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'step').map((st, sIdx)=>({
+                    id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
+                    title: st.attrs.title ?? `Step ${sIdx + 1}`,
+                    bodyXml: st.rawInner
+                }));
+            blocks.push({
+                blockId,
+                type: 'steps',
+                steps,
+                markdown: steps.map((s)=>`${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'table') {
+            const tableRows = [];
+            const rowNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr');
+            for (const tr of rowNodes){
+                const row = tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td')).map((cell)=>({
+                        isHeader: cell.tag === 'th',
+                        contentXml: cell.rawInner.trim()
+                    }));
+                if (row.length > 0) tableRows.push(row);
+            }
+            blocks.push({
+                blockId,
+                type: 'table',
+                tableRows,
+                markdown: tableRows.map((r)=>`| ${r.map((c)=>extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
+                rawOuterXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'details') {
+            const innerCode = node.children.find((c)=>typeof c !== 'string' && c.tag === 'codeblock');
+            const codeLang = innerCode?.attrs.lang;
+            const markdown = innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : extractPlainText(node.children);
+            blocks.push({
+                blockId,
+                type: 'details',
+                summary: node.attrs.summary ?? '详情',
+                detailsOpen: node.attrs.open === 'true',
+                codeLang,
+                markdown,
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'ul' || tag === 'ol') {
+            const liNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'li');
+            const hasCheckbox = liNodes.some((li)=>li.attrs.checked !== undefined);
+            const listItems = liNodes.map((li)=>({
+                    checked: li.attrs.checked === 'true' ? true : li.attrs.checked === 'false' ? false : undefined,
+                    contentXml: li.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: hasCheckbox ? 'checklist' : 'list',
+                ordered: tag === 'ol',
+                listStart: node.attrs.start ? Number(node.attrs.start) : undefined,
+                listItems,
+                markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${extractPlainText(parseXmlFragment(li.contentXml))}` : tag === 'ol' ? `${(Number(node.attrs.start) || 1) + lIdx}. ${extractPlainText(parseXmlFragment(li.contentXml))}` : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`).join('\n'),
+                rawOuterXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'blockquote') {
+            blocks.push({
+                blockId,
+                type: 'quote',
+                markdown: extractPlainText(node.children),
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'hr') {
+            blocks.push({
+                blockId,
+                type: 'hr',
+                markdown: '---',
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'img') {
+            blocks.push({
+                blockId,
+                type: 'image',
+                imageSrc: node.attrs.src ?? '',
+                imageAlt: node.attrs.alt,
+                imageWidth: node.attrs.width,
+                imageHeight: node.attrs.height,
+                imageCaption: node.attrs.caption,
+                markdown: node.attrs.caption ?? node.attrs.alt ?? '',
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'footnote-section') {
+            const footnotes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'def').map((def, fIdx)=>({
+                    ref: def.attrs.ref ?? String(fIdx + 1),
+                    contentXml: def.rawInner.trim()
+                }));
+            blocks.push({
+                blockId,
+                type: 'footnote_section',
+                footnotes,
+                markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
+        blocks.push({
+            blockId,
+            type: 'paragraph',
+            markdown: extractPlainText(node.children),
+            rawXml: node.rawInner,
+            rawOuterXml: node.rawOuter,
+            ...asks.length ? {
+                asks
+            } : {},
+            ...refs.length ? {
+                refs
+            } : {}
+        });
+    });
+    return {
+        blocks,
+        warnings
+    };
+}
+/**
+ * Lossless serialization: whenever a block still carries `rawOuterXml`
+ * (untouched since parse/creation), emit its exact original outer XML verbatim
+ * instead of lossily regenerating tags/attributes/comments.
+ */ function serializeDocToXml(blocks) {
+    const lines = [
+        '<doc>'
+    ];
+    for (const b of blocks){
+        if (b.rawOuterXml) {
+            lines.push(`  ${b.rawOuterXml.trim()}`);
+            continue;
+        }
+        const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
+        if (b.type === 'heading') {
+            const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
+            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
+        } else if (b.type === 'paragraph') {
+            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            lines.push(`  <p${idAttr}>${inner}</p>`);
+        } else if (b.type === 'callout') {
+            const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
+            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
+        } else if (b.type === 'mermaid') {
+            lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
+        } else if (b.type === 'chart' && b.chartSpec) {
+            lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
+        } else if (b.type === 'code') {
+            const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
+            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
+        } else if (b.type === 'math') {
+            lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
+        } else if (b.type === 'details') {
+            const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
+            const openAttr = b.detailsOpen !== undefined ? ` open="${b.detailsOpen}"` : '';
+            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
+        } else if (b.type === 'steps' && b.steps) {
+            lines.push(`  <steps${idAttr}>`);
+            for (const st of b.steps){
+                lines.push(`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`);
+            }
+            lines.push('  </steps>');
+        } else if (b.type === 'table' && b.tableRows) {
+            lines.push(`  <table${idAttr}>`);
+            for (const row of b.tableRows){
+                lines.push('    <tr>');
+                for (const cell of row){
+                    const ct = cell.isHeader ? 'th' : 'td';
+                    lines.push(`      <${ct}>${cell.contentXml}</${ct}>`);
+                }
+                lines.push('    </tr>');
+            }
+            lines.push('  </table>');
+        } else if ((b.type === 'list' || b.type === 'checklist') && b.listItems) {
+            const tag = b.ordered ? 'ol' : 'ul';
+            const startAttr = b.ordered && b.listStart ? ` start="${b.listStart}"` : '';
+            lines.push(`  <${tag}${idAttr}${startAttr}>`);
+            for (const item of b.listItems){
+                const chk = item.checked !== undefined ? ` checked="${item.checked}"` : '';
+                lines.push(`    <li${chk}>${item.contentXml}</li>`);
+            }
+            lines.push(`  </${tag}>`);
+        } else if (b.type === 'quote') {
+            lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
+        } else if (b.type === 'hr') {
+            lines.push(`  <hr${idAttr} />`);
+        } else if (b.type === 'image') {
+            const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
+            const alt = b.imageAlt ? ` alt="${escapeXmlAttr(b.imageAlt)}"` : '';
+            const w = b.imageWidth !== undefined ? ` width="${escapeXmlAttr(String(b.imageWidth))}"` : '';
+            const h = b.imageHeight !== undefined ? ` height="${escapeXmlAttr(String(b.imageHeight))}"` : '';
+            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${alt}${w}${h}${cap} />`);
+        } else if (b.type === 'footnote_section' && b.footnotes) {
+            lines.push(`  <footnote-section${idAttr}>`);
+            for (const f of b.footnotes){
+                lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
+            }
+            lines.push('  </footnote-section>');
+        } else {
+            lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
+        }
+    }
+    lines.push('</doc>');
+    return lines.join('\n');
+}
+function updateAskInXml(xml, askId, chosenValue) {
+    const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
+    return xml.replace(re, (_m, prefix, suffix)=>{
+        const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
+        return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
+    });
+}
+function extractMarkdownFromBlocks(blocks) {
+    return blocks.map((b)=>{
+        if (b.type === 'heading') {
+            return `${'#'.repeat(b.level ?? 1)} ${b.markdown}`;
+        }
+        if (b.type === 'code') {
+            return `\`\`\`${b.codeLang ?? ''}\n${b.markdown}\n\`\`\``;
+        }
+        if (b.type === 'mermaid') {
+            return `\`\`\`mermaid\n${b.markdown}\n\`\`\``;
+        }
+        if (b.type === 'callout') {
+            return `> [!${(b.alertType ?? 'note').toUpperCase()}]\n> ${b.markdown}`;
+        }
+        return b.markdown;
+    }).filter(Boolean).join('\n\n');
+}
+
+;// CONCATENATED MODULE: ./src/client/components/doc/tiptapCodec.ts
+
+function newStableId(prefix = 'blk') {
+    return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+function inlineXmlToTiptapNodes(nodes, activeMarks = []) {
+    const out = [];
+    for (const node of nodes){
+        if (typeof node === 'string') {
+            if (node.length > 0) {
+                out.push({
+                    type: 'text',
+                    text: node,
+                    ...activeMarks.length > 0 ? {
+                        marks: activeMarks.map((m)=>({
+                                ...m
+                            }))
+                    } : {}
+                });
+            }
+            continue;
+        }
+        const tag = node.tag;
+        if (tag === 'b' || tag === 'strong') {
+            out.push(...inlineXmlToTiptapNodes(node.children, [
+                ...activeMarks,
+                {
+                    type: 'bold'
+                }
+            ]));
+        } else if (tag === 'i' || tag === 'em') {
+            out.push(...inlineXmlToTiptapNodes(node.children, [
+                ...activeMarks,
+                {
+                    type: 'italic'
+                }
+            ]));
+        } else if (tag === 'u') {
+            out.push(...inlineXmlToTiptapNodes(node.children, [
+                ...activeMarks,
+                {
+                    type: 'underline'
+                }
+            ]));
+        } else if (tag === 's' || tag === 'del') {
+            out.push(...inlineXmlToTiptapNodes(node.children, [
+                ...activeMarks,
+                {
+                    type: 'strike'
+                }
+            ]));
+        } else if (tag === 'code') {
+            out.push(...inlineXmlToTiptapNodes(node.children, [
+                ...activeMarks,
+                {
+                    type: 'code'
+                }
+            ]));
+        } else if (tag === 'mark') {
+            out.push(...inlineXmlToTiptapNodes(node.children, [
+                ...activeMarks,
+                {
+                    type: 'highlight'
+                }
+            ]));
+        } else if (tag === 'a') {
+            const href = sanitizeSafeHref(node.attrs.href);
+            out.push(...inlineXmlToTiptapNodes(node.children, [
+                ...activeMarks,
+                {
+                    type: 'link',
+                    attrs: {
+                        href
+                    }
+                }
+            ]));
+        } else if (tag === 'br') {
+            out.push({
+                type: 'hardBreak'
+            });
+        } else if (tag === 'math') {
+            out.push({
+                type: 'inlineMath',
+                attrs: {
+                    tex: decodeXmlEntities(node.rawInner),
+                    display: node.attrs.display === 'block'
+                }
+            });
+        } else if (tag === 'footnote') {
+            out.push({
+                type: 'footnoteRef',
+                attrs: {
+                    ref: node.attrs.ref ?? '1'
+                }
+            });
+        } else if (tag === 'ref') {
+            const parsed = parseRefAttrs(node);
+            if (parsed) {
+                out.push({
+                    type: 'docRef',
+                    attrs: {
+                        targetKind: parsed.targetKind,
+                        artifactId: parsed.artifactId,
+                        label: parsed.label ?? '',
+                        subId: parsed.subId ?? '',
+                        group: parsed.group ?? '',
+                        block: parsed.block ?? '',
+                        frame: parsed.frame ?? '',
+                        to: parsed.to ?? '',
+                        shot: parsed.shot ?? '',
+                        embed: Boolean(parsed.embed)
+                    }
+                });
+            }
+        } else if (tag === 'ask') {
+            const options = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
+                    value: opt.attrs.value ?? opt.rawInner.trim(),
+                    label: opt.rawInner.trim() || opt.attrs.value || ''
+                }));
+            out.push({
+                type: 'docAsk',
+                attrs: {
+                    askId: node.attrs.id ?? newStableId('ask'),
+                    prompt: node.attrs.prompt ?? '',
+                    recommend: node.attrs.recommend ?? '',
+                    chosen: node.attrs.chosen ?? '',
+                    submitted: node.attrs.submitted === 'true',
+                    optionsJson: JSON.stringify(options)
+                }
+            });
+        } else {
+            out.push(...inlineXmlToTiptapNodes(node.children, activeMarks));
+        }
+    }
+    return out;
+}
+function xmlBlockToTiptapNode(node, fallbackIdx) {
+    const tag = node.tag;
+    const blockId = node.attrs.id || `${tag}_${fallbackIdx + 1}`;
+    if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+        const level = Number(tag.slice(1));
+        const content = inlineXmlToTiptapNodes(node.children);
+        return {
+            type: 'heading',
+            attrs: {
+                level,
+                blockId
+            },
+            ...content.length > 0 ? {
+                content
+            } : {}
+        };
+    }
+    if (tag === 'p') {
+        const content = inlineXmlToTiptapNodes(node.children);
+        return {
+            type: 'paragraph',
+            attrs: {
+                blockId
+            },
+            ...content.length > 0 ? {
+                content
+            } : {}
+        };
+    }
+    if (tag === 'alert') {
+        const innerEls = node.children.filter((c)=>typeof c !== 'string');
+        const content = innerEls.length > 0 ? innerEls.map((ch, idx)=>ch.tag === 'p' ? {
+                type: 'paragraph',
+                attrs: {
+                    blockId: ch.attrs.id || `${blockId}_p${idx}`
+                },
+                content: inlineXmlToTiptapNodes(ch.children)
+            } : xmlBlockToTiptapNode(ch, idx)) : [
+            {
+                type: 'paragraph',
+                content: inlineXmlToTiptapNodes(node.children)
+            }
+        ];
+        return {
+            type: 'docAlert',
+            attrs: {
+                blockId,
+                alertType: node.attrs.type ?? 'note'
+            },
+            content
+        };
+    }
+    if (tag === 'blockquote') {
+        const innerEls = node.children.filter((c)=>typeof c !== 'string');
+        const content = innerEls.length > 0 ? innerEls.map((ch, idx)=>xmlBlockToTiptapNode(ch, idx)) : [
+            {
+                type: 'paragraph',
+                content: inlineXmlToTiptapNodes(node.children)
+            }
+        ];
+        return {
+            type: 'blockquote',
+            attrs: {
+                blockId
+            },
+            content
+        };
+    }
+    if (tag === 'ul' || tag === 'ol') {
+        const liNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'li');
+        return {
+            type: tag === 'ol' ? 'orderedList' : 'bulletList',
+            attrs: {
+                blockId,
+                ...tag === 'ol' && node.attrs.start ? {
+                    start: Number(node.attrs.start)
+                } : {}
+            },
+            content: liNodes.map((li)=>({
+                    type: 'listItem',
+                    content: [
+                        {
+                            type: 'paragraph',
+                            content: inlineXmlToTiptapNodes(li.children)
+                        }
+                    ]
+                }))
+        };
+    }
+    if (tag === 'codeblock' || tag === 'pre') {
+        const codeChild = node.children.find((c)=>typeof c !== 'string' && c.tag === 'code');
+        const text = (codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner)).replace(/^\n+|\n+$/g, '');
+        return {
+            type: 'codeBlock',
+            attrs: {
+                blockId,
+                language: node.attrs.lang ?? codeChild?.attrs.lang ?? null
+            },
+            ...text ? {
+                content: [
+                    {
+                        type: 'text',
+                        text
+                    }
+                ]
+            } : {}
+        };
+    }
+    if (tag === 'hr') {
+        return {
+            type: 'horizontalRule',
+            attrs: {
+                blockId
+            }
+        };
+    }
+    if (tag === 'mermaid') {
+        return {
+            type: 'docMermaid',
+            attrs: {
+                blockId,
+                code: decodeXmlEntities(node.rawInner).trim()
+            }
+        };
+    }
+    if (tag === 'chart') {
+        const rawJson = node.children.map((c)=>typeof c === 'string' ? c : c.rawOuter).join('').trim();
+        return {
+            type: 'docChart',
+            attrs: {
+                blockId,
+                specJson: rawJson
+            }
+        };
+    }
+    if (tag === 'steps') {
+        const steps = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'step').map((st, sIdx)=>({
+                id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
+                title: st.attrs.title ?? `Step ${sIdx + 1}`,
+                bodyXml: st.rawInner
+            }));
+        return {
+            type: 'docSteps',
+            attrs: {
+                blockId,
+                stepsJson: JSON.stringify(steps)
+            }
+        };
+    }
+    if (tag === 'table') {
+        const rows = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr').map((tr)=>tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td')).map((cell)=>({
+                    isHeader: cell.tag === 'th',
+                    contentXml: cell.rawInner.trim()
+                }))).filter((r)=>r.length > 0);
+        return {
+            type: 'docTable',
+            attrs: {
+                blockId,
+                rowsJson: JSON.stringify(rows)
+            }
+        };
+    }
+    if (tag === 'details') {
+        const innerCode = node.children.find((c)=>typeof c !== 'string' && c.tag === 'codeblock');
+        return {
+            type: 'docDetails',
+            attrs: {
+                blockId,
+                summary: node.attrs.summary ?? '查看详情',
+                open: node.attrs.open === 'true',
+                codeLang: innerCode?.attrs.lang ?? '',
+                code: innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : '',
+                bodyXml: innerCode ? '' : node.rawInner
+            }
+        };
+    }
+    if (tag === 'math') {
+        return {
+            type: 'docMathBlock',
+            attrs: {
+                blockId,
+                tex: decodeXmlEntities(node.rawInner).trim()
+            }
+        };
+    }
+    if (tag === 'img') {
+        return {
+            type: 'docImage',
+            attrs: {
+                blockId,
+                src: node.attrs.src ?? '',
+                alt: node.attrs.alt ?? '',
+                width: node.attrs.width ?? '',
+                height: node.attrs.height ?? '',
+                caption: node.attrs.caption ?? ''
+            }
+        };
+    }
+    if (tag === 'footnote-section') {
+        const defs = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'def').map((d, fIdx)=>({
+                ref: d.attrs.ref ?? String(fIdx + 1),
+                contentXml: d.rawInner.trim()
+            }));
+        return {
+            type: 'docFootnoteSection',
+            attrs: {
+                blockId,
+                defsJson: JSON.stringify(defs)
+            }
+        };
+    }
+    // Fallback paragraph
+    const content = inlineXmlToTiptapNodes(node.children);
+    return {
+        type: 'paragraph',
+        attrs: {
+            blockId
+        },
+        ...content.length > 0 ? {
+            content
+        } : {}
+    };
+}
+function docXmlToTiptapJson(xml, fallbackBlocks = []) {
+    if (xml && xml.trim()) {
+        const top = parseXmlFragment(xml);
+        const docNode = top.find((n)=>typeof n !== 'string' && n.tag === 'doc');
+        const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : top.filter((n)=>typeof n !== 'string');
+        if (elements.length > 0) {
+            return {
+                type: 'doc',
+                content: elements.map((el, idx)=>xmlBlockToTiptapNode(el, idx))
+            };
+        }
+    }
+    if (fallbackBlocks.length > 0) {
+        const xmlFromBlocks = `<doc>\n${fallbackBlocks.map((b)=>b.rawOuterXml ? b.rawOuterXml : b.type === 'heading' ? `<h${b.level ?? 2} id="${escapeXmlAttr(b.blockId)}">${escapeXmlText(b.markdown)}</h${b.level ?? 2}>` : `<p id="${escapeXmlAttr(b.blockId)}">${escapeXmlText(b.markdown)}</p>`).join('\n')}\n</doc>`;
+        return docXmlToTiptapJson(xmlFromBlocks);
+    }
+    return {
+        type: 'doc',
+        content: [
+            {
+                type: 'paragraph',
+                attrs: {
+                    blockId: newStableId('p')
+                }
+            }
+        ]
+    };
+}
+// ============================================================================
+// Tiptap JSONContent -> Artideck LiteXML (`<doc>...</doc>`)
+// ============================================================================
+function serializeTiptapMarks(text, marks = []) {
+    let out = escapeXmlText(text);
+    for (const m of marks){
+        if (m.type === 'code') out = `<code>${out}</code>`;
+        else if (m.type === 'bold') out = `<b>${out}</b>`;
+        else if (m.type === 'italic') out = `<i>${out}</i>`;
+        else if (m.type === 'underline') out = `<u>${out}</u>`;
+        else if (m.type === 'strike') out = `<s>${out}</s>`;
+        else if (m.type === 'highlight') out = `<mark>${out}</mark>`;
+        else if (m.type === 'link') {
+            const href = sanitizeSafeHref(String(m.attrs?.href ?? '#'));
+            out = `<a href="${escapeXmlAttr(href)}">${out}</a>`;
+        }
+    }
+    return out;
+}
+function serializeTiptapInline(content = []) {
+    const parts = [];
+    for (const n of content){
+        if (n.type === 'text') {
+            parts.push(serializeTiptapMarks(n.text ?? '', n.marks ?? []));
+        } else if (n.type === 'hardBreak') {
+            parts.push('<br />');
+        } else if (n.type === 'inlineMath') {
+            const disp = n.attrs?.display ? ' display="block"' : '';
+            parts.push(`<math${disp}>${escapeXmlText(String(n.attrs?.tex ?? ''))}</math>`);
+        } else if (n.type === 'footnoteRef') {
+            parts.push(`<footnote ref="${escapeXmlAttr(String(n.attrs?.ref ?? '1'))}" />`);
+        } else if (n.type === 'docRef') {
+            const a = n.attrs ?? {};
+            const kind = String(a.targetKind || 'document');
+            const attrs = [
+                `${kind}="${escapeXmlAttr(String(a.artifactId ?? ''))}"`
+            ];
+            if (a.to) attrs.push(`to="${escapeXmlAttr(String(a.to))}"`);
+            if (a.frame) attrs.push(`frame="${escapeXmlAttr(String(a.frame))}"`);
+            if (a.group) attrs.push(`group="${escapeXmlAttr(String(a.group))}"`);
+            if (a.block) attrs.push(`block="${escapeXmlAttr(String(a.block))}"`);
+            if (a.shot) attrs.push(`shot="${escapeXmlAttr(String(a.shot))}"`);
+            if (a.embed) attrs.push(`embed="true"`);
+            const label = String(a.label ?? '').trim();
+            parts.push(label ? `<ref ${attrs.join(' ')}>${escapeXmlText(label)}</ref>` : `<ref ${attrs.join(' ')} />`);
+        } else if (n.type === 'docAsk') {
+            const a = n.attrs ?? {};
+            const attrs = [
+                `id="${escapeXmlAttr(String(a.askId ?? 'ask'))}"`
+            ];
+            if (a.prompt) attrs.push(`prompt="${escapeXmlAttr(String(a.prompt))}"`);
+            if (a.recommend) attrs.push(`recommend="${escapeXmlAttr(String(a.recommend))}"`);
+            if (a.chosen) attrs.push(`chosen="${escapeXmlAttr(String(a.chosen))}"`);
+            if (a.submitted) attrs.push(`submitted="true"`);
+            let options = [];
+            try {
+                options = JSON.parse(String(a.optionsJson ?? '[]'));
+            } catch  {
+                options = [];
+            }
+            const optsXml = options.map((o)=>`<option value="${escapeXmlAttr(o.value)}">${escapeXmlText(o.label)}</option>`).join('');
+            parts.push(`<ask ${attrs.join(' ')}>${optsXml}</ask>`);
+        }
+    }
+    return parts.join('');
+}
+function serializeTiptapBlock(node) {
+    const id = String(node.attrs?.blockId || newStableId('b'));
+    const idAttr = ` id="${escapeXmlAttr(id)}"`;
+    switch(node.type){
+        case 'heading':
+            {
+                const lvl = Math.min(Math.max(Number(node.attrs?.level ?? 2), 1), 4);
+                return `  <h${lvl}${idAttr}>${serializeTiptapInline(node.content)}</h${lvl}>`;
+            }
+        case 'paragraph':
+            return `  <p${idAttr}>${serializeTiptapInline(node.content)}</p>`;
+        case 'docAlert':
+            {
+                const typeAttr = ` type="${escapeXmlAttr(String(node.attrs?.alertType ?? 'note'))}"`;
+                const inner = (node.content ?? []).map((c)=>serializeTiptapBlock(c).trim()).join('');
+                return `  <alert${idAttr}${typeAttr}>${inner}</alert>`;
+            }
+        case 'blockquote':
+            {
+                const inner = (node.content ?? []).map((c)=>serializeTiptapBlock(c).trim()).join('');
+                return `  <blockquote${idAttr}>${inner}</blockquote>`;
+            }
+        case 'bulletList':
+        case 'orderedList':
+            {
+                const tag = node.type === 'orderedList' ? 'ol' : 'ul';
+                const startAttr = tag === 'ol' && node.attrs?.start ? ` start="${node.attrs.start}"` : '';
+                const items = (node.content ?? []).map((li)=>{
+                    const inner = (li.content ?? []).map((p)=>serializeTiptapInline(p.content)).join(' ');
+                    return `    <li>${inner}</li>`;
+                }).join('\n');
+                return `  <${tag}${idAttr}${startAttr}>\n${items}\n  </${tag}>`;
+            }
+        case 'codeBlock':
+            {
+                const lang = node.attrs?.language ? ` lang="${escapeXmlAttr(String(node.attrs.language))}"` : '';
+                const text = (node.content ?? []).map((c)=>c.text ?? '').join('');
+                return `  <codeblock${idAttr}${lang}>${escapeXmlText(text)}</codeblock>`;
+            }
+        case 'horizontalRule':
+            return `  <hr${idAttr} />`;
+        case 'docMermaid':
+            return `  <mermaid${idAttr}>\n${escapeXmlText(String(node.attrs?.code ?? ''))}\n  </mermaid>`;
+        case 'docChart':
+            return `  <chart${idAttr}><![CDATA[${String(node.attrs?.specJson ?? '{}')}]]></chart>`;
+        case 'docSteps':
+            {
+                let steps = [];
+                try {
+                    steps = JSON.parse(String(node.attrs?.stepsJson ?? '[]'));
+                } catch  {
+                    steps = [];
+                }
+                const body = steps.map((st)=>`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`).join('\n');
+                return `  <steps${idAttr}>\n${body}\n  </steps>`;
+            }
+        case 'docTable':
+            {
+                let rows = [];
+                try {
+                    rows = JSON.parse(String(node.attrs?.rowsJson ?? '[]'));
+                } catch  {
+                    rows = [];
+                }
+                const rowsXml = rows.map((r)=>`    <tr>\n${r.map((c)=>`      <${c.isHeader ? 'th' : 'td'}>${c.contentXml}</${c.isHeader ? 'th' : 'td'}>`).join('\n')}\n    </tr>`).join('\n');
+                return `  <table${idAttr}>\n${rowsXml}\n  </table>`;
+            }
+        case 'docDetails':
+            {
+                const summary = escapeXmlAttr(String(node.attrs?.summary ?? '查看详情'));
+                const openAttr = node.attrs?.open ? ' open="true"' : ' open="false"';
+                const inner = node.attrs?.codeLang || node.attrs?.code ? `<codeblock lang="${escapeXmlAttr(String(node.attrs?.codeLang ?? 'ts'))}">${escapeXmlText(String(node.attrs?.code ?? ''))}</codeblock>` : String(node.attrs?.bodyXml ?? '');
+                return `  <details${idAttr} summary="${summary}"${openAttr}>${inner}</details>`;
+            }
+        case 'docMathBlock':
+            return `  <math${idAttr} display="block">${escapeXmlText(String(node.attrs?.tex ?? ''))}</math>`;
+        case 'docImage':
+            {
+                const attrs = [
+                    `src="${escapeXmlAttr(String(node.attrs?.src ?? ''))}"`
+                ];
+                if (node.attrs?.alt) attrs.push(`alt="${escapeXmlAttr(String(node.attrs.alt))}"`);
+                if (node.attrs?.width) attrs.push(`width="${escapeXmlAttr(String(node.attrs.width))}"`);
+                if (node.attrs?.height) attrs.push(`height="${escapeXmlAttr(String(node.attrs.height))}"`);
+                if (node.attrs?.caption) attrs.push(`caption="${escapeXmlAttr(String(node.attrs.caption))}"`);
+                return `  <img${idAttr} ${attrs.join(' ')} />`;
+            }
+        case 'docFootnoteSection':
+            {
+                let defs = [];
+                try {
+                    defs = JSON.parse(String(node.attrs?.defsJson ?? '[]'));
+                } catch  {
+                    defs = [];
+                }
+                const defsXml = defs.map((d)=>`    <def ref="${escapeXmlAttr(d.ref)}">${d.contentXml}</def>`).join('\n');
+                return `  <footnote-section${idAttr}>\n${defsXml}\n  </footnote-section>`;
+            }
+        default:
+            return '';
+    }
+}
+function tiptapJsonToDocXml(doc) {
+    const body = (doc.content ?? []).map((n)=>serializeTiptapBlock(n)).filter(Boolean).join('\n');
+    return `<doc>\n${body}\n</doc>`;
+}
+function tiptapJsonToLiveHeadings(doc) {
+    const out = [];
+    for (const n of doc.content ?? []){
+        if (n.type === 'heading') {
+            const blockId = String(n.attrs?.blockId ?? '');
+            const level = Number(n.attrs?.level ?? 2);
+            const text = (n.content ?? []).map((c)=>c.text ?? '').join('').trim();
+            if (text) out.push({
+                blockId,
+                level,
+                text
+            });
+        }
+    }
+    return out;
+}
+
 
 ;// CONCATENATED MODULE: ./node_modules/@tiptap/extension-blockquote/dist/index.js
 
@@ -30552,715 +31838,6 @@ const StarterKit = Extension.create({
 
 //# sourceMappingURL=index.js.map
 
-;// CONCATENATED MODULE: ./src/shared/doc-xml.ts
-const VOID_TAGS = new Set([
-    'hr',
-    'br',
-    'img',
-    'ref',
-    'footnote'
-]);
-const RAW_TEXT_TAGS = new Set([
-    'mermaid',
-    'codeblock',
-    'math'
-]);
-// ============================================================================
-// URL / SVG Sanitization (XSS & Protocol Allowlist)
-// ============================================================================
-function sanitizeSafeHref(raw) {
-    if (!raw) return '#';
-    const trimmed = raw.trim();
-    if (!trimmed) return '#';
-    if (trimmed.startsWith('#') || trimmed.startsWith('/')) {
-        return trimmed.startsWith('//') ? '#' : trimmed;
-    }
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) return trimmed;
-    const scheme = trimmed.slice(0, colonIdx + 1).toLowerCase();
-    if (scheme === 'http:' || scheme === 'https:' || scheme === 'mailto:') {
-        return trimmed;
-    }
-    return '#';
-}
-function sanitizeSafeImageSrc(raw) {
-    if (!raw) return null;
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    if (trimmed.startsWith('assets/') || trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-        return trimmed;
-    }
-    const lower = trimmed.toLowerCase();
-    if (lower.startsWith('https://') || lower.startsWith('http://')) {
-        return trimmed;
-    }
-    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
-        return trimmed;
-    }
-    return null;
-}
-function sanitizeSvgMarkup(rawSvg) {
-    return rawSvg.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '').replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, 'href="#"');
-}
-// ============================================================================
-// LiteXML Entity Helpers & Dirty-Input Tolerant Tokenizer
-// ============================================================================
-function decodeXmlEntities(input) {
-    return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
-}
-function escapeXmlAttr(value) {
-    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-function escapeXmlText(value) {
-    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-function parseAttributes(raw) {
-    const attrs = {};
-    const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-    let m;
-    while((m = attrRe.exec(raw)) !== null){
-        attrs[m[1]] = decodeXmlEntities(m[2] ?? m[3] ?? '');
-    }
-    return attrs;
-}
-function findTagClose(xml, openLt) {
-    let gt = openLt + 1;
-    let inQuote = null;
-    while(gt < xml.length){
-        const ch = xml[gt];
-        if (inQuote) {
-            if (ch === inQuote) inQuote = null;
-        } else if (ch === '"' || ch === "'") {
-            inQuote = ch;
-        } else if (ch === '>') {
-            return gt;
-        } else if (ch === '<' && !inQuote) {
-            // Unescaped '<' encountered before '>', meaning openLt was likely a literal comparison operator.
-            return -1;
-        }
-        gt++;
-    }
-    return -1;
-}
-function isPlausibleOpenTag(inner) {
-    return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
-}
-/**
- * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
- * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
- */ function parseXmlFragment(xml) {
-    const root = [];
-    const stack = [];
-    const pushNode = (node)=>{
-        const parent = stack[stack.length - 1];
-        if (parent) parent.children.push(node);
-        else root.push(node);
-    };
-    let i = 0;
-    const len = xml.length;
-    while(i < len){
-        if (xml.startsWith('<!--', i)) {
-            const end = xml.indexOf('-->', i + 4);
-            i = end === -1 ? len : end + 3;
-            continue;
-        }
-        if (xml.startsWith('<![CDATA[', i)) {
-            const end = xml.indexOf(']]>', i + 9);
-            const cdata = end === -1 ? xml.slice(i + 9) : xml.slice(i + 9, end);
-            pushNode(cdata);
-            i = end === -1 ? len : end + 3;
-            continue;
-        }
-        const lt = xml.indexOf('<', i);
-        if (lt === -1) {
-            const txt = decodeXmlEntities(xml.slice(i));
-            if (txt) pushNode(txt);
-            break;
-        }
-        if (lt > i) {
-            const txt = decodeXmlEntities(xml.slice(i, lt));
-            if (txt) pushNode(txt);
-        }
-        // Closing tag `</tag>`
-        if (xml.startsWith('</', lt)) {
-            const closeMatch = xml.slice(lt).match(/^<\/([A-Za-z_][A-Za-z0-9_:-]*)\s*>/);
-            if (closeMatch) {
-                const closeTag = closeMatch[1].toLowerCase();
-                const closeEnd = lt + closeMatch[0].length;
-                let matchIdx = -1;
-                for(let s = stack.length - 1; s >= 0; s--){
-                    if (stack[s].tag === closeTag) {
-                        matchIdx = s;
-                        break;
-                    }
-                }
-                if (matchIdx !== -1) {
-                    while(stack.length > matchIdx){
-                        const popped = stack.pop();
-                        pushNode({
-                            tag: popped.tag,
-                            attrs: popped.attrs,
-                            children: popped.children,
-                            rawInner: xml.slice(popped.innerStartIdx, lt),
-                            rawOuter: xml.slice(popped.startIdx, closeEnd)
-                        });
-                    }
-                }
-                i = closeEnd;
-                continue;
-            }
-            // Malformed closing sequence: emit literal '<'
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        // Must start with `[A-Za-z_]` to be an XML opening tag; otherwise treat `<` as literal (e.g. `x < 10`)
-        const nextCh = xml[lt + 1] ?? '';
-        if (!/[A-Za-z_]/.test(nextCh)) {
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        const gt = findTagClose(xml, lt);
-        if (gt === -1) {
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        const rawTagContent = xml.slice(lt + 1, gt).trim();
-        const selfClosingExplicit = rawTagContent.endsWith('/');
-        const cleanContent = selfClosingExplicit ? rawTagContent.slice(0, -1).trim() : rawTagContent;
-        if (!isPlausibleOpenTag(cleanContent)) {
-            pushNode('<');
-            i = lt + 1;
-            continue;
-        }
-        const spaceIdx = cleanContent.search(/\s/);
-        const tagName = (spaceIdx === -1 ? cleanContent : cleanContent.slice(0, spaceIdx)).toLowerCase();
-        const attrStr = spaceIdx === -1 ? '' : cleanContent.slice(spaceIdx + 1);
-        const attrs = parseAttributes(attrStr);
-        const isVoid = selfClosingExplicit || VOID_TAGS.has(tagName);
-        if (isVoid) {
-            pushNode({
-                tag: tagName,
-                attrs,
-                children: [],
-                rawInner: '',
-                rawOuter: xml.slice(lt, gt + 1)
-            });
-            i = gt + 1;
-            continue;
-        }
-        // For raw-text tags (<math>, <mermaid>, <codeblock>), scan directly for their matching `</tag>`
-        // so expressions like `<math>a < b && c > d</math>` don't parse `< b` as markup.
-        if (RAW_TEXT_TAGS.has(tagName)) {
-            const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
-            const rest = xml.slice(gt + 1);
-            const closeHit = closeRe.exec(rest);
-            if (closeHit) {
-                const rawInner = rest.slice(0, closeHit.index);
-                const endPos = gt + 1 + closeHit.index + closeHit[0].length;
-                pushNode({
-                    tag: tagName,
-                    attrs,
-                    children: [
-                        decodeXmlEntities(rawInner)
-                    ],
-                    rawInner,
-                    rawOuter: xml.slice(lt, endPos)
-                });
-                i = endPos;
-                continue;
-            }
-        }
-        stack.push({
-            tag: tagName,
-            attrs,
-            children: [],
-            startIdx: lt,
-            innerStartIdx: gt + 1
-        });
-        i = gt + 1;
-    }
-    while(stack.length > 0){
-        const popped = stack.pop();
-        pushNode({
-            tag: popped.tag,
-            attrs: popped.attrs,
-            children: popped.children,
-            rawInner: xml.slice(popped.innerStartIdx),
-            rawOuter: xml.slice(popped.startIdx)
-        });
-    }
-    return root;
-}
-function extractPlainText(nodes) {
-    const parts = [];
-    for (const n of nodes){
-        if (typeof n === 'string') {
-            parts.push(n);
-        } else if (n.tag === 'ref') {
-            const inner = extractPlainText(n.children).trim();
-            const target = n.attrs.whiteboard ?? n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
-            parts.push(inner || target);
-        } else if (n.tag === 'ask') {
-            const opts = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((c)=>extractPlainText(c.children).trim());
-            parts.push(`[${opts.join(' / ')}]`);
-        } else {
-            parts.push(extractPlainText(n.children));
-        }
-    }
-    return parts.join('').replace(/\s+/g, ' ').trim();
-}
-const REF_KIND_KEYS = [
-    'whiteboard',
-    'artboard',
-    'html',
-    'document',
-    'slides',
-    'verify',
-    'report',
-    'storyboard'
-];
-function parseRefAttrs(node) {
-    for (const kindKey of REF_KIND_KEYS){
-        const artifactId = node.attrs[kindKey];
-        if (artifactId) {
-            const label = extractPlainText(node.children).trim() || undefined;
-            return {
-                targetKind: kindKey,
-                artifactId,
-                subId: node.attrs.block ?? node.attrs.group ?? node.attrs.frame ?? node.attrs.shot ?? undefined,
-                label,
-                group: node.attrs.group,
-                block: node.attrs.block,
-                frame: node.attrs.frame,
-                to: node.attrs.to,
-                shot: node.attrs.shot,
-                embed: node.attrs.embed === 'true'
-            };
-        }
-    }
-    return null;
-}
-function collectAsksAndRefs(nodes, asks, refs) {
-    for (const n of nodes){
-        if (typeof n === 'string') continue;
-        if (n.tag === 'ask' && n.attrs.id) {
-            const options = n.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
-                    value: opt.attrs.value ?? extractPlainText(opt.children).trim(),
-                    label: extractPlainText(opt.children).trim() || opt.attrs.value || ''
-                }));
-            asks.push({
-                askId: n.attrs.id,
-                prompt: n.attrs.prompt ?? n.attrs.id,
-                options: options.length > 0 ? options : undefined,
-                recommend: n.attrs.recommend,
-                chosenValue: n.attrs.chosen,
-                submitted: n.attrs.submitted === 'true'
-            });
-        } else if (n.tag === 'ref') {
-            const ref = parseRefAttrs(n);
-            if (ref) refs.push(ref);
-        }
-        if (n.children.length > 0) {
-            collectAsksAndRefs(n.children, asks, refs);
-        }
-    }
-}
-function makeStableBlockId(rawId, idx, prefix) {
-    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
-}
-function parseDocXml(xml) {
-    const warnings = [];
-    const topNodes = parseXmlFragment(xml);
-    const docNode = topNodes.find((n)=>typeof n !== 'string' && n.tag === 'doc');
-    // Detect unclosed or dangling root structure if non-trivial text ended up outside tags
-    if (docNode) {
-        const danglingText = docNode.children.filter((n)=>typeof n === 'string' && n.trim().length > 0);
-        if (danglingText.length > 0) {
-            warnings.push(`Document contains unwrapped text outside block tags: "${danglingText[0].trim().slice(0, 60)}"`);
-        }
-    }
-    const elements = docNode ? docNode.children.filter((n)=>typeof n !== 'string') : topNodes.filter((n)=>typeof n !== 'string');
-    const blocks = [];
-    elements.forEach((node, idx)=>{
-        const tag = node.tag;
-        const blockId = makeStableBlockId(node.attrs.id, idx, tag || 'blk');
-        const asks = [];
-        const refs = [];
-        collectAsksAndRefs(node.children, asks, refs);
-        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
-            const level = Number(tag.slice(1));
-            blocks.push({
-                blockId,
-                type: 'heading',
-                level,
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'p') {
-            blocks.push({
-                blockId,
-                type: 'paragraph',
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'alert') {
-            const t = node.attrs.type;
-            const alertType = t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
-            blocks.push({
-                blockId,
-                type: 'callout',
-                alertType,
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'mermaid') {
-            blocks.push({
-                blockId,
-                type: 'mermaid',
-                markdown: decodeXmlEntities(node.rawInner).trim(),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'math') {
-            blocks.push({
-                blockId,
-                type: 'math',
-                markdown: decodeXmlEntities(node.rawInner).trim(),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'codeblock' || tag === 'pre') {
-            const codeChild = node.children.find((c)=>typeof c !== 'string' && c.tag === 'code');
-            const codeText = codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner);
-            blocks.push({
-                blockId,
-                type: 'code',
-                codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
-                markdown: codeText.replace(/^\n+|\n+$/g, ''),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'chart') {
-            const rawJson = node.children.map((c)=>typeof c === 'string' ? c : c.rawOuter).join('').trim();
-            let chartSpec;
-            try {
-                chartSpec = JSON.parse(rawJson);
-            } catch (err) {
-                warnings.push(`Chart block "${blockId}" JSON parse failed: ${String(err)}`);
-            }
-            blocks.push({
-                blockId,
-                type: 'chart',
-                markdown: typeof chartSpec?.title === 'string' ? chartSpec.title : 'Chart',
-                chartSpec,
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'steps') {
-            const steps = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'step').map((st, sIdx)=>({
-                    id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
-                    title: st.attrs.title ?? `Step ${sIdx + 1}`,
-                    bodyXml: st.rawInner
-                }));
-            blocks.push({
-                blockId,
-                type: 'steps',
-                steps,
-                markdown: steps.map((s)=>`${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'table') {
-            const tableRows = [];
-            const rowNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr');
-            for (const tr of rowNodes){
-                const row = tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td')).map((cell)=>({
-                        isHeader: cell.tag === 'th',
-                        contentXml: cell.rawInner.trim()
-                    }));
-                if (row.length > 0) tableRows.push(row);
-            }
-            blocks.push({
-                blockId,
-                type: 'table',
-                tableRows,
-                markdown: tableRows.map((r)=>`| ${r.map((c)=>extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'details') {
-            const innerCode = node.children.find((c)=>typeof c !== 'string' && c.tag === 'codeblock');
-            const codeLang = innerCode?.attrs.lang;
-            const markdown = innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : extractPlainText(node.children);
-            blocks.push({
-                blockId,
-                type: 'details',
-                summary: node.attrs.summary ?? '详情',
-                detailsOpen: node.attrs.open === 'true',
-                codeLang,
-                markdown,
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'ul' || tag === 'ol') {
-            const liNodes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'li');
-            const hasCheckbox = liNodes.some((li)=>li.attrs.checked !== undefined);
-            const listItems = liNodes.map((li)=>({
-                    checked: li.attrs.checked === 'true' ? true : li.attrs.checked === 'false' ? false : undefined,
-                    contentXml: li.rawInner.trim()
-                }));
-            blocks.push({
-                blockId,
-                type: hasCheckbox ? 'checklist' : 'list',
-                ordered: tag === 'ol',
-                listStart: node.attrs.start ? Number(node.attrs.start) : undefined,
-                listItems,
-                markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${extractPlainText(parseXmlFragment(li.contentXml))}` : tag === 'ol' ? `${(Number(node.attrs.start) || 1) + lIdx}. ${extractPlainText(parseXmlFragment(li.contentXml))}` : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'blockquote') {
-            blocks.push({
-                blockId,
-                type: 'quote',
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if (tag === 'hr') {
-            blocks.push({
-                blockId,
-                type: 'hr',
-                markdown: '---',
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'img') {
-            blocks.push({
-                blockId,
-                type: 'image',
-                imageSrc: node.attrs.src ?? '',
-                imageAlt: node.attrs.alt,
-                imageWidth: node.attrs.width,
-                imageHeight: node.attrs.height,
-                imageCaption: node.attrs.caption,
-                markdown: node.attrs.caption ?? node.attrs.alt ?? '',
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if (tag === 'footnote-section') {
-            const footnotes = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'def').map((def, fIdx)=>({
-                    ref: def.attrs.ref ?? String(fIdx + 1),
-                    contentXml: def.rawInner.trim()
-                }));
-            blocks.push({
-                blockId,
-                type: 'footnote_section',
-                footnotes,
-                markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
-        blocks.push({
-            blockId,
-            type: 'paragraph',
-            markdown: extractPlainText(node.children),
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter,
-            ...asks.length ? {
-                asks
-            } : {},
-            ...refs.length ? {
-                refs
-            } : {}
-        });
-    });
-    return {
-        blocks,
-        warnings
-    };
-}
-/**
- * Lossless serialization: whenever a block still carries `rawOuterXml`
- * (untouched since parse/creation), emit its exact original outer XML verbatim
- * instead of lossily regenerating tags/attributes/comments.
- */ function serializeDocToXml(blocks) {
-    const lines = [
-        '<doc>'
-    ];
-    for (const b of blocks){
-        if (b.rawOuterXml) {
-            lines.push(`  ${b.rawOuterXml.trim()}`);
-            continue;
-        }
-        const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
-        if (b.type === 'heading') {
-            const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
-            lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
-        } else if (b.type === 'paragraph') {
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
-            lines.push(`  <p${idAttr}>${inner}</p>`);
-        } else if (b.type === 'callout') {
-            const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
-            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
-            lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
-        } else if (b.type === 'mermaid') {
-            lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
-        } else if (b.type === 'chart' && b.chartSpec) {
-            lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
-        } else if (b.type === 'code') {
-            const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
-            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
-        } else if (b.type === 'math') {
-            lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
-        } else if (b.type === 'details') {
-            const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
-            const openAttr = b.detailsOpen !== undefined ? ` open="${b.detailsOpen}"` : '';
-            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
-            lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
-        } else if (b.type === 'steps' && b.steps) {
-            lines.push(`  <steps${idAttr}>`);
-            for (const st of b.steps){
-                lines.push(`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`);
-            }
-            lines.push('  </steps>');
-        } else if (b.type === 'table' && b.tableRows) {
-            lines.push(`  <table${idAttr}>`);
-            for (const row of b.tableRows){
-                lines.push('    <tr>');
-                for (const cell of row){
-                    const ct = cell.isHeader ? 'th' : 'td';
-                    lines.push(`      <${ct}>${cell.contentXml}</${ct}>`);
-                }
-                lines.push('    </tr>');
-            }
-            lines.push('  </table>');
-        } else if ((b.type === 'list' || b.type === 'checklist') && b.listItems) {
-            const tag = b.ordered ? 'ol' : 'ul';
-            const startAttr = b.ordered && b.listStart ? ` start="${b.listStart}"` : '';
-            lines.push(`  <${tag}${idAttr}${startAttr}>`);
-            for (const item of b.listItems){
-                const chk = item.checked !== undefined ? ` checked="${item.checked}"` : '';
-                lines.push(`    <li${chk}>${item.contentXml}</li>`);
-            }
-            lines.push(`  </${tag}>`);
-        } else if (b.type === 'quote') {
-            lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
-        } else if (b.type === 'hr') {
-            lines.push(`  <hr${idAttr} />`);
-        } else if (b.type === 'image') {
-            const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
-            const alt = b.imageAlt ? ` alt="${escapeXmlAttr(b.imageAlt)}"` : '';
-            const w = b.imageWidth !== undefined ? ` width="${escapeXmlAttr(String(b.imageWidth))}"` : '';
-            const h = b.imageHeight !== undefined ? ` height="${escapeXmlAttr(String(b.imageHeight))}"` : '';
-            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${alt}${w}${h}${cap} />`);
-        } else if (b.type === 'footnote_section' && b.footnotes) {
-            lines.push(`  <footnote-section${idAttr}>`);
-            for (const f of b.footnotes){
-                lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
-            }
-            lines.push('  </footnote-section>');
-        } else {
-            lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
-        }
-    }
-    lines.push('</doc>');
-    return lines.join('\n');
-}
-function updateAskInXml(xml, askId, chosenValue) {
-    const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
-    return xml.replace(re, (_m, prefix, suffix)=>{
-        const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
-        return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
-    });
-}
-function extractMarkdownFromBlocks(blocks) {
-    return blocks.map((b)=>{
-        if (b.type === 'heading') {
-            return `${'#'.repeat(b.level ?? 1)} ${b.markdown}`;
-        }
-        if (b.type === 'code') {
-            return `\`\`\`${b.codeLang ?? ''}\n${b.markdown}\n\`\`\``;
-        }
-        if (b.type === 'mermaid') {
-            return `\`\`\`mermaid\n${b.markdown}\n\`\`\``;
-        }
-        if (b.type === 'callout') {
-            return `> [!${(b.alertType ?? 'note').toUpperCase()}]\n> ${b.markdown}`;
-        }
-        return b.markdown;
-    }).filter(Boolean).join('\n\n');
-}
-
 ;// CONCATENATED MODULE: ./src/client/components/doc/ChartRenderer.tsx
 
 
@@ -32753,12 +33330,1500 @@ const RichInlineXml = ({ xml, ctx })=>{
     });
 };
 
-;// CONCATENATED MODULE: ./src/client/components/DocRichRenderers.tsx
+;// CONCATENATED MODULE: ./src/client/components/doc/tiptapExtensions.tsx
 
 
 
 
 
+
+
+
+
+
+
+
+
+// ============================================================================
+// Custom Marks (Underline / Highlight / SafeLink)
+// ============================================================================
+const UnderlineMark = dist_Mark.create({
+    name: 'underline',
+    parseHTML () {
+        return [
+            {
+                tag: 'u'
+            },
+            {
+                style: 'text-decoration',
+                getAttrs: (v)=>String(v).includes('underline') ? {} : false
+            }
+        ];
+    },
+    renderHTML ({ HTMLAttributes }) {
+        return [
+            'u',
+            mergeAttributes(HTMLAttributes),
+            0
+        ];
+    }
+});
+const HighlightMark = dist_Mark.create({
+    name: 'highlight',
+    parseHTML () {
+        return [
+            {
+                tag: 'mark'
+            }
+        ];
+    },
+    renderHTML ({ HTMLAttributes }) {
+        return [
+            'mark',
+            mergeAttributes({
+                class: 'adk-inline-mark'
+            }, HTMLAttributes),
+            0
+        ];
+    }
+});
+const SafeLinkMark = dist_Mark.create({
+    name: 'link',
+    inclusive: false,
+    addAttributes () {
+        return {
+            href: {
+                default: '#',
+                parseHTML: (el)=>sanitizeSafeHref(el.getAttribute('href') ?? undefined),
+                renderHTML: (attrs)=>({
+                        href: sanitizeSafeHref(String(attrs.href ?? '#')),
+                        target: String(attrs.href ?? '').startsWith('#') ? undefined : '_blank',
+                        rel: 'noopener noreferrer',
+                        class: 'adk-inline-link'
+                    })
+            }
+        };
+    },
+    parseHTML () {
+        return [
+            {
+                tag: 'a[href]'
+            }
+        ];
+    },
+    renderHTML ({ HTMLAttributes }) {
+        return [
+            'a',
+            mergeAttributes(HTMLAttributes),
+            0
+        ];
+    }
+});
+// ============================================================================
+// BlockId + TextAlign Global Attributes & Duplicate-ID Deduplication
+// ============================================================================
+const BLOCK_ATTR_TYPES = [
+    'heading',
+    'paragraph',
+    'bulletList',
+    'orderedList',
+    'blockquote',
+    'codeBlock',
+    'horizontalRule'
+];
+const dedupKey = new PluginKey('adkBlockIdDedup');
+const ArtideckBlockAttrExtension = Extension.create({
+    name: 'artideckBlockAttrs',
+    addGlobalAttributes () {
+        return [
+            {
+                types: BLOCK_ATTR_TYPES,
+                attributes: {
+                    blockId: {
+                        default: null,
+                        parseHTML: (el)=>el.getAttribute('data-block-id'),
+                        renderHTML: (attrs)=>attrs.blockId ? {
+                                'data-block-id': attrs.blockId
+                            } : {}
+                    },
+                    textAlign: {
+                        default: null,
+                        parseHTML: (el)=>el.style?.textAlign ? el.style.textAlign : null,
+                        renderHTML: (attrs)=>attrs.textAlign ? {
+                                style: `text-align: ${attrs.textAlign}`
+                            } : {}
+                    }
+                }
+            }
+        ];
+    },
+    addProseMirrorPlugins () {
+        return [
+            new Plugin({
+                key: dedupKey,
+                appendTransaction (transactions, _oldState, newState) {
+                    if (!transactions.some((tr)=>tr.docChanged)) return null;
+                    const seen = new Set();
+                    let tr = null;
+                    let offset = 0;
+                    newState.doc.forEach((node, pos)=>{
+                        if (node.attrs && 'blockId' in node.attrs) {
+                            const cur = typeof node.attrs.blockId === 'string' ? node.attrs.blockId : '';
+                            if (!cur || seen.has(cur)) {
+                                const nextId = `b_${Date.now().toString(36)}_${(++offset).toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+                                seen.add(nextId);
+                                tr = (tr ?? newState.tr).setNodeMarkup(pos, undefined, {
+                                    ...node.attrs,
+                                    blockId: nextId
+                                });
+                            } else {
+                                seen.add(cur);
+                            }
+                        }
+                    });
+                    return tr;
+                }
+            })
+        ];
+    }
+});
+// ============================================================================
+// Inline Atom NodeViews
+// ============================================================================
+const InlineMathView = ({ node, updateAttributes, selected })=>{
+    const tex = String(node.attrs.tex ?? '');
+    const display = Boolean(node.attrs.display);
+    const [editing, setEditing] = (0,external_react_namespaceObject.useState)(false);
+    const [draft, setDraft] = (0,external_react_namespaceObject.useState)(tex);
+    (0,external_react_namespaceObject.useEffect)(()=>setDraft(tex), [
+        tex
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(NodeViewWrapper, {
+        as: "span",
+        className: `adk-tiptap-inline-node ${selected ? 'is-selected' : ''}`,
+        contentEditable: false,
+        onDoubleClick: (e)=>{
+            e.preventDefault();
+            setEditing(true);
+        },
+        title: "双击编辑 LaTeX 公式",
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
+                tex: tex,
+                display: display
+            }),
+            editing && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                className: "adk-inline-math-popover",
+                onClick: (e)=>e.stopPropagation(),
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                        type: "text",
+                        className: "adk-input",
+                        style: {
+                            width: 200,
+                            padding: '3px 7px',
+                            fontSize: 12
+                        },
+                        value: draft,
+                        autoFocus: true,
+                        onChange: (e)=>setDraft(e.target.value),
+                        onKeyDown: (e)=>{
+                            if (e.key === 'Enter') {
+                                updateAttributes({
+                                    tex: draft
+                                });
+                                setEditing(false);
+                            } else if (e.key === 'Escape') {
+                                setDraft(tex);
+                                setEditing(false);
+                            }
+                        }
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                        type: "button",
+                        className: "adk-btn adk-btn-primary",
+                        style: {
+                            padding: '3px 8px',
+                            fontSize: 11
+                        },
+                        onClick: ()=>{
+                            updateAttributes({
+                                tex: draft
+                            });
+                            setEditing(false);
+                        },
+                        children: "确定"
+                    })
+                ]
+            })
+        ]
+    });
+};
+const FootnoteView = ({ node, bridgeRef })=>{
+    const ref = String(node.attrs.ref ?? '1');
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+        as: "sup",
+        contentEditable: false,
+        className: "adk-tiptap-inline-node",
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+            type: "button",
+            className: "adk-footnote-sup",
+            onClick: (e)=>{
+                e.preventDefault();
+                bridgeRef.current.onJumpFootnote(ref);
+            },
+            children: [
+                "[",
+                ref,
+                "]"
+            ]
+        })
+    });
+};
+const DocRefView = ({ node, editor, getPos, bridgeRef, selected })=>{
+    const attrs = node.attrs;
+    const targetKind = String(attrs.targetKind || 'document');
+    const artifactId = String(attrs.artifactId ?? '');
+    const label = String(attrs.label ?? '');
+    const subId = String(attrs.subId ?? '');
+    const frame = String(attrs.frame ?? '');
+    const embed = Boolean(attrs.embed);
+    const refObj = (0,external_react_namespaceObject.useMemo)(()=>({
+            targetKind,
+            artifactId,
+            label: label || undefined,
+            subId: subId || undefined,
+            group: attrs.group ? String(attrs.group) : undefined,
+            block: attrs.block ? String(attrs.block) : undefined,
+            frame: frame || undefined,
+            to: attrs.to ? String(attrs.to) : undefined,
+            shot: attrs.shot ? String(attrs.shot) : undefined,
+            embed
+        }), [
+        attrs,
+        targetKind,
+        artifactId,
+        label,
+        subId,
+        frame,
+        embed
+    ]);
+    // Render standalone embedded whiteboard card when <p><ref embed="true" whiteboard="..." /></p> is alone in its paragraph
+    let isStandaloneInParent = false;
+    if (embed && targetKind === 'whiteboard' && typeof getPos === 'function') {
+        try {
+            const pos = getPos();
+            if (typeof pos === 'number') {
+                const $pos = editor.state.doc.resolve(pos);
+                const parent = $pos.parent;
+                const grandparent = $pos.depth >= 2 ? $pos.node($pos.depth - 1) : null;
+                if (parent.type.name === 'paragraph' && grandparent?.type.name !== 'docAlert') {
+                    let nonEmptyCount = 0;
+                    parent.forEach((child)=>{
+                        if (child.isText && !(child.text ?? '').trim()) return;
+                        nonEmptyCount += 1;
+                    });
+                    isStandaloneInParent = nonEmptyCount === 1;
+                }
+            }
+        } catch  {
+            isStandaloneInParent = false;
+        }
+    }
+    const scene = embed && targetKind === 'whiteboard' ? bridgeRef.current.getWhiteboards()?.[artifactId] : undefined;
+    if (embed && targetKind === 'whiteboard' && scene && isStandaloneInParent) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+            as: "div",
+            className: `adk-doc-embed-wb ${selected ? 'is-selected' : ''}`,
+            contentEditable: false,
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                scene: scene,
+                frameId: frame || undefined,
+                title: label || `Whiteboard · ${artifactId}`,
+                onOpenFull: ()=>bridgeRef.current.onOpenRef(refObj)
+            })
+        });
+    }
+    const displayLabel = label || artifactId;
+    const kindLabel = targetKind === 'whiteboard' ? '白板' : targetKind === 'verify' ? '验证报告' : targetKind === 'report' ? '数据报表' : targetKind === 'storyboard' ? '视频脚本' : kindDisplayName(targetKind);
+    const subTag = subId || kindLabel;
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+        as: "span",
+        contentEditable: false,
+        className: "adk-tiptap-inline-node",
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+            type: "button",
+            className: `adk-ref-chip ${selected ? 'is-selected' : ''}`,
+            onClick: (e)=>{
+                e.preventDefault();
+                bridgeRef.current.onOpenRef(refObj);
+            },
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                    style: {
+                        color: 'var(--adk-accent)',
+                        display: 'inline-flex',
+                        alignItems: 'center'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(KindGlyph, {
+                        kind: targetKind,
+                        size: 12
+                    })
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                    children: displayLabel
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                    className: "adk-ref-tag",
+                    children: subTag
+                })
+            ]
+        })
+    });
+};
+const DocAskView = ({ node, editor, getPos, updateAttributes, bridgeRef, selected })=>{
+    const askId = String(node.attrs.askId ?? 'ask');
+    const prompt = String(node.attrs.prompt ?? '');
+    const recommend = String(node.attrs.recommend ?? '');
+    const chosenAttr = String(node.attrs.chosen ?? '');
+    const stored = bridgeRef.current.getAsks?.()?.find((a)=>a.askId === askId);
+    const chosen = stored?.chosenValue || chosenAttr;
+    const submitted = Boolean(stored?.submitted || node.attrs.submitted);
+    const options = (0,external_react_namespaceObject.useMemo)(()=>{
+        try {
+            return JSON.parse(String(node.attrs.optionsJson ?? '[]'));
+        } catch  {
+            return [];
+        }
+    }, [
+        node.attrs.optionsJson
+    ]);
+    const [open, setOpen] = (0,external_react_namespaceObject.useState)(false);
+    const wrapRef = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (!open) return;
+        const onDocDown = (e)=>{
+            if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', onDocDown);
+        return ()=>document.removeEventListener('mousedown', onDocDown);
+    }, [
+        open
+    ]);
+    const chosenOption = options.find((o)=>o.value === chosen);
+    const recommendedOpts = options.filter((o)=>o.value === recommend);
+    const otherOpts = options.filter((o)=>o.value !== recommend);
+    const resolveBlockId = ()=>{
+        if (typeof getPos === 'function') {
+            const pos = getPos();
+            if (typeof pos === 'number') {
+                const $pos = editor.state.doc.resolve(pos);
+                for(let d = $pos.depth; d >= 1; d--){
+                    const bId = $pos.node(d).attrs?.blockId;
+                    if (typeof bId === 'string' && bId) return bId;
+                }
+            }
+        }
+        return askId;
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(NodeViewWrapper, {
+        as: "span",
+        ref: wrapRef,
+        contentEditable: false,
+        className: "adk-doc-ask-anchor",
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                type: "button",
+                className: `adk-ask-inline-pill ${chosen ? 'is-chosen' : ''} ${selected ? 'is-selected' : ''}`,
+                onClick: (e)=>{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setOpen((v)=>!v);
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-ask-inline-icon",
+                        children: chosen ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
+                            size: 11
+                        }) : '✕'
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-ask-inline-id",
+                        children: askId
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        children: chosenOption ? chosenOption.label : prompt || '请选择决策项'
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-ask-inline-status",
+                        children: chosen ? submitted ? '· 已提交' : '· 已选' : '· 还没选'
+                    })
+                ]
+            }),
+            open && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-doc-ask-popover",
+                onMouseDown: (e)=>e.stopPropagation(),
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-ask-popover-head",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                style: {
+                                    fontWeight: 600
+                                },
+                                children: prompt || askId
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-doc-ask-popover-sub",
+                                children: chosen ? '点击可更改' : '选一项'
+                            })
+                        ]
+                    }),
+                    recommendedOpts.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-ask-group",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-doc-ask-group-label",
+                                children: "推荐"
+                            }),
+                            recommendedOpts.map((opt)=>{
+                                const isSelected = chosen === opt.value;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    type: "button",
+                                    className: `adk-doc-ask-opt ${isSelected ? 'is-chosen' : ''}`,
+                                    onClick: ()=>{
+                                        updateAttributes({
+                                            chosen: opt.value
+                                        });
+                                        bridgeRef.current.onSelectAsk(resolveBlockId(), askId, opt.value);
+                                        setOpen(false);
+                                    },
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-radio-dot",
+                                            "data-checked": isSelected
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            style: {
+                                                flex: 1,
+                                                textAlign: 'left'
+                                            },
+                                            children: opt.label
+                                        })
+                                    ]
+                                }, opt.value);
+                            })
+                        ]
+                    }),
+                    otherOpts.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-ask-group",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-doc-ask-group-label",
+                                children: recommendedOpts.length > 0 ? '其他选项' : '选项'
+                            }),
+                            otherOpts.map((opt)=>{
+                                const isSelected = chosen === opt.value;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    type: "button",
+                                    className: `adk-doc-ask-opt ${isSelected ? 'is-chosen' : ''}`,
+                                    onClick: ()=>{
+                                        updateAttributes({
+                                            chosen: opt.value
+                                        });
+                                        bridgeRef.current.onSelectAsk(resolveBlockId(), askId, opt.value);
+                                        setOpen(false);
+                                    },
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            className: "adk-radio-dot",
+                                            "data-checked": isSelected
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            style: {
+                                                flex: 1,
+                                                textAlign: 'left'
+                                            },
+                                            children: opt.label
+                                        })
+                                    ]
+                                }, opt.value);
+                            })
+                        ]
+                    })
+                ]
+            })
+        ]
+    });
+};
+// ============================================================================
+// Block NodeViews (Directly Editable DocAlert + Interactive Rich Blocks)
+// ============================================================================
+const ALERT_TYPES = [
+    'note',
+    'info',
+    'tip',
+    'warning',
+    'danger'
+];
+const DocAlertView = ({ node, updateAttributes, selected })=>{
+    const alertType = String(node.attrs.alertType || 'note').toLowerCase();
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const label = alertType === 'warning' ? 'Warning' : alertType === 'danger' ? 'Danger' : alertType === 'tip' || alertType === 'success' ? 'Tip' : 'Note';
+    const cycleType = ()=>{
+        const idx = ALERT_TYPES.indexOf(alertType);
+        const next = ALERT_TYPES[(idx + 1) % ALERT_TYPES.length];
+        updateAttributes({
+            alertType: next
+        });
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(NodeViewWrapper, {
+        as: "div",
+        className: `adk-doc-alert-node ${selected ? 'is-selected' : ''}`,
+        "data-type": alertType,
+        "data-block-id": blockId,
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-doc-alert-header",
+                contentEditable: false,
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                    type: "button",
+                    className: "adk-doc-alert-badge",
+                    onClick: cycleType,
+                    title: "点击切换提示类型 (Note / Tip / Warning / Danger)",
+                    children: [
+                        alertType === 'warning' ? '⚠' : alertType === 'danger' ? '⛔' : alertType === 'tip' || alertType === 'success' ? '✦' : 'ⓘ',
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                            children: label
+                        })
+                    ]
+                })
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewContent, {
+                className: "adk-doc-alert-body"
+            })
+        ]
+    });
+};
+const DocMermaidView = ({ node, updateAttributes, selected })=>{
+    const code = String(node.attrs.code ?? '');
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const [editing, setEditing] = (0,external_react_namespaceObject.useState)(false);
+    const [draft, setDraft] = (0,external_react_namespaceObject.useState)(code);
+    (0,external_react_namespaceObject.useEffect)(()=>setDraft(code), [
+        code
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(NodeViewWrapper, {
+        as: "div",
+        className: `adk-doc-rich-card ${selected ? 'is-selected' : ''}`,
+        "data-block-id": blockId,
+        contentEditable: false,
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-doc-rich-card-bar",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-doc-rich-card-title",
+                        children: "Mermaid 图表"
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                        type: "button",
+                        className: "adk-doc-rich-action",
+                        onClick: ()=>{
+                            if (editing) {
+                                updateAttributes({
+                                    code: draft
+                                });
+                                setEditing(false);
+                            } else {
+                                setEditing(true);
+                            }
+                        },
+                        children: editing ? '完成编辑' : '编辑源码'
+                    })
+                ]
+            }),
+            editing ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    padding: 10
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                    className: "adk-input",
+                    style: {
+                        width: '100%',
+                        minHeight: 140,
+                        fontFamily: 'var(--adk-font-mono)',
+                        fontSize: 12
+                    },
+                    value: draft,
+                    onChange: (e)=>setDraft(e.target.value)
+                })
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MermaidRenderer, {
+                code: code
+            })
+        ]
+    });
+};
+const DocChartView = ({ node, updateAttributes, selected })=>{
+    const specJson = String(node.attrs.specJson ?? '{}');
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const [editing, setEditing] = (0,external_react_namespaceObject.useState)(false);
+    const [draft, setDraft] = (0,external_react_namespaceObject.useState)(specJson);
+    (0,external_react_namespaceObject.useEffect)(()=>setDraft(specJson), [
+        specJson
+    ]);
+    const parsedSpec = (0,external_react_namespaceObject.useMemo)(()=>{
+        try {
+            return JSON.parse(specJson);
+        } catch  {
+            return undefined;
+        }
+    }, [
+        specJson
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(NodeViewWrapper, {
+        as: "div",
+        className: `adk-doc-rich-card ${selected ? 'is-selected' : ''}`,
+        "data-block-id": blockId,
+        contentEditable: false,
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-doc-rich-card-bar",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-doc-rich-card-title",
+                        children: "数据图表"
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                        type: "button",
+                        className: "adk-doc-rich-action",
+                        onClick: ()=>{
+                            if (editing) {
+                                updateAttributes({
+                                    specJson: draft
+                                });
+                                setEditing(false);
+                            } else {
+                                setEditing(true);
+                            }
+                        },
+                        children: editing ? '应用 JSON' : '编辑配置'
+                    })
+                ]
+            }),
+            editing ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    padding: 10
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                    className: "adk-input",
+                    style: {
+                        width: '100%',
+                        minHeight: 160,
+                        fontFamily: 'var(--adk-font-mono)',
+                        fontSize: 12
+                    },
+                    value: draft,
+                    onChange: (e)=>setDraft(e.target.value)
+                })
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ChartRenderer, {
+                spec: parsedSpec
+            })
+        ]
+    });
+};
+const DocStepsView = ({ node, updateAttributes, bridgeRef, selected })=>{
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const steps = (0,external_react_namespaceObject.useMemo)(()=>{
+        try {
+            return JSON.parse(String(node.attrs.stepsJson ?? '[]'));
+        } catch  {
+            return [];
+        }
+    }, [
+        node.attrs.stepsJson
+    ]);
+    const inlineCtx = {
+        asks: bridgeRef.current.getAsks?.(),
+        embeddedWhiteboards: bridgeRef.current.getWhiteboards(),
+        onOpenRef: (r)=>bridgeRef.current.onOpenRef(r),
+        onJumpFootnote: (f)=>bridgeRef.current.onJumpFootnote(f),
+        onSelectAsk: (askId, val)=>bridgeRef.current.onSelectAsk(blockId ?? askId, askId, val)
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+        as: "div",
+        className: `adk-doc-steps ${selected ? 'is-selected' : ''}`,
+        "data-block-id": blockId,
+        contentEditable: false,
+        children: steps.map((st, sIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-doc-step",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-doc-step-num",
+                        children: sIdx + 1
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            flex: 1,
+                            minWidth: 0
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                type: "text",
+                                className: "adk-doc-step-title-input",
+                                value: st.title,
+                                onChange: (e)=>{
+                                    const next = steps.map((item, i)=>i === sIdx ? {
+                                            ...item,
+                                            title: e.target.value
+                                        } : item);
+                                    updateAttributes({
+                                        stepsJson: JSON.stringify(next)
+                                    });
+                                }
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-doc-step-body",
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                    xml: st.bodyXml,
+                                    ctx: inlineCtx
+                                })
+                            })
+                        ]
+                    })
+                ]
+            }, st.id || sIdx))
+    });
+};
+const DocTableView = ({ node, bridgeRef, selected })=>{
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const rows = (0,external_react_namespaceObject.useMemo)(()=>{
+        try {
+            return JSON.parse(String(node.attrs.rowsJson ?? '[]'));
+        } catch  {
+            return [];
+        }
+    }, [
+        node.attrs.rowsJson
+    ]);
+    const inlineCtx = {
+        asks: bridgeRef.current.getAsks?.(),
+        embeddedWhiteboards: bridgeRef.current.getWhiteboards(),
+        onOpenRef: (r)=>bridgeRef.current.onOpenRef(r),
+        onJumpFootnote: (f)=>bridgeRef.current.onJumpFootnote(f),
+        onSelectAsk: (askId, val)=>bridgeRef.current.onSelectAsk(blockId ?? askId, askId, val)
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+        as: "div",
+        className: `adk-doc-table-wrap ${selected ? 'is-selected' : ''}`,
+        "data-block-id": blockId,
+        contentEditable: false,
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("table", {
+            className: "adk-doc-table",
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tbody", {
+                children: rows.map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tr", {
+                        children: r.map((cell, cIdx)=>{
+                            const Tag = cell.isHeader ? 'th' : 'td';
+                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(Tag, {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                                    xml: cell.contentXml,
+                                    ctx: inlineCtx
+                                })
+                            }, cIdx);
+                        })
+                    }, rIdx))
+            })
+        })
+    });
+};
+const DocDetailsView = ({ node, updateAttributes, bridgeRef, selected })=>{
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const summary = String(node.attrs.summary ?? '查看详情');
+    const open = Boolean(node.attrs.open);
+    const codeLang = String(node.attrs.codeLang ?? '');
+    const code = String(node.attrs.code ?? '');
+    const bodyXml = String(node.attrs.bodyXml ?? '');
+    const inlineCtx = {
+        asks: bridgeRef.current.getAsks?.(),
+        embeddedWhiteboards: bridgeRef.current.getWhiteboards(),
+        onOpenRef: (r)=>bridgeRef.current.onOpenRef(r),
+        onJumpFootnote: (f)=>bridgeRef.current.onJumpFootnote(f),
+        onSelectAsk: (askId, val)=>bridgeRef.current.onSelectAsk(blockId ?? askId, askId, val)
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+        as: "div",
+        className: selected ? 'is-selected' : undefined,
+        "data-block-id": blockId,
+        contentEditable: false,
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("details", {
+            className: "adk-doc-details",
+            open: open,
+            onToggle: (e)=>updateAttributes({
+                    open: e.currentTarget.open
+                }),
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("summary", {
+                    children: summary
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    className: "adk-doc-details-body",
+                    children: code || codeLang ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
+                        className: "adk-doc-codeblock",
+                        style: {
+                            margin: 0
+                        },
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                            children: code
+                        })
+                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                        xml: bodyXml,
+                        ctx: inlineCtx
+                    })
+                })
+            ]
+        })
+    });
+};
+const DocMathBlockView = ({ node, updateAttributes, selected })=>{
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const tex = String(node.attrs.tex ?? '');
+    const [editing, setEditing] = (0,external_react_namespaceObject.useState)(false);
+    const [draft, setDraft] = (0,external_react_namespaceObject.useState)(tex);
+    (0,external_react_namespaceObject.useEffect)(()=>setDraft(tex), [
+        tex
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+        as: "div",
+        className: `adk-doc-math-block ${selected ? 'is-selected' : ''}`,
+        "data-block-id": blockId,
+        contentEditable: false,
+        onDoubleClick: ()=>setEditing((v)=>!v),
+        title: "双击编辑块级公式",
+        children: editing ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            style: {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                width: '100%'
+            },
+            children: [
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                    className: "adk-input",
+                    style: {
+                        width: '100%',
+                        minHeight: 72,
+                        fontFamily: 'var(--adk-font-mono)',
+                        fontSize: 12
+                    },
+                    value: draft,
+                    onChange: (e)=>setDraft(e.target.value)
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    style: {
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        gap: 6
+                    },
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            type: "button",
+                            className: "adk-btn",
+                            onClick: ()=>setEditing(false),
+                            children: "取消"
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            type: "button",
+                            className: "adk-btn adk-btn-primary",
+                            onClick: ()=>{
+                                updateAttributes({
+                                    tex: draft
+                                });
+                                setEditing(false);
+                            },
+                            children: "保存公式"
+                        })
+                    ]
+                })
+            ]
+        }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
+            tex: tex,
+            display: true
+        })
+    });
+};
+const DocImageView = ({ node, selected })=>{
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const safeSrc = sanitizeSafeImageSrc(String(node.attrs.src ?? ''));
+    const alt = String(node.attrs.alt ?? '');
+    const caption = String(node.attrs.caption ?? '');
+    const width = String(node.attrs.width ?? '');
+    const height = String(node.attrs.height ?? '');
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(NodeViewWrapper, {
+        as: "figure",
+        className: selected ? 'is-selected' : undefined,
+        style: {
+            margin: '12px 0',
+            textAlign: 'center'
+        },
+        "data-block-id": blockId,
+        contentEditable: false,
+        children: [
+            safeSrc ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("img", {
+                src: safeSrc,
+                alt: alt,
+                style: {
+                    maxWidth: '100%',
+                    width: width || undefined,
+                    height: height || undefined,
+                    borderRadius: 6,
+                    border: '1px solid var(--adk-border)'
+                }
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                style: {
+                    padding: '12px',
+                    borderRadius: 6,
+                    border: '1px dashed var(--adk-border)',
+                    fontSize: 12,
+                    color: 'var(--adk-text-muted)'
+                },
+                children: "图片链接受限或缺失"
+            }),
+            caption && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("figcaption", {
+                style: {
+                    fontSize: 12,
+                    color: 'var(--adk-text-muted)',
+                    marginTop: 6
+                },
+                children: caption
+            })
+        ]
+    });
+};
+const DocFootnoteSectionView = ({ node, bridgeRef, selected })=>{
+    const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
+    const defs = (0,external_react_namespaceObject.useMemo)(()=>{
+        try {
+            return JSON.parse(String(node.attrs.defsJson ?? '[]'));
+        } catch  {
+            return [];
+        }
+    }, [
+        node.attrs.defsJson
+    ]);
+    const inlineCtx = {
+        asks: bridgeRef.current.getAsks?.(),
+        embeddedWhiteboards: bridgeRef.current.getWhiteboards(),
+        onOpenRef: (r)=>bridgeRef.current.onOpenRef(r),
+        onJumpFootnote: (f)=>bridgeRef.current.onJumpFootnote(f),
+        onSelectAsk: (askId, val)=>bridgeRef.current.onSelectAsk(blockId ?? askId, askId, val)
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(NodeViewWrapper, {
+        as: "div",
+        className: `adk-footnote-section ${selected ? 'is-selected' : ''}`,
+        "data-block-id": blockId,
+        contentEditable: false,
+        children: defs.map((d)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                id: `adk-fn-${d.ref}`,
+                style: {
+                    display: 'flex',
+                    gap: 6,
+                    marginBottom: 4
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                        style: {
+                            fontWeight: 600,
+                            color: 'var(--adk-accent)'
+                        },
+                        children: [
+                            "[",
+                            d.ref,
+                            "]"
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
+                            xml: d.contentXml,
+                            ctx: inlineCtx
+                        })
+                    })
+                ]
+            }, d.ref))
+    });
+};
+// ============================================================================
+// Extension Factory
+// ============================================================================
+function createArtideckExtensions(bridgeRef) {
+    const InlineMathNode = dist_Node.create({
+        name: 'inlineMath',
+        inline: true,
+        group: 'inline',
+        atom: true,
+        addAttributes () {
+            return {
+                tex: {
+                    default: ''
+                },
+                display: {
+                    default: false
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'span',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'inlineMath'
+                }),
+                String(HTMLAttributes.tex ?? '')
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer(InlineMathView);
+        }
+    });
+    const FootnoteNode = dist_Node.create({
+        name: 'footnoteRef',
+        inline: true,
+        group: 'inline',
+        atom: true,
+        addAttributes () {
+            return {
+                ref: {
+                    default: '1'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'sup',
+                mergeAttributes(HTMLAttributes),
+                `[${String(HTMLAttributes.ref ?? '1')}]`
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer((props)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(FootnoteView, {
+                    ...props,
+                    bridgeRef: bridgeRef
+                }));
+        }
+    });
+    const DocRefNode = dist_Node.create({
+        name: 'docRef',
+        inline: true,
+        group: 'inline',
+        atom: true,
+        addAttributes () {
+            return {
+                targetKind: {
+                    default: 'document'
+                },
+                artifactId: {
+                    default: ''
+                },
+                label: {
+                    default: ''
+                },
+                subId: {
+                    default: ''
+                },
+                group: {
+                    default: ''
+                },
+                block: {
+                    default: ''
+                },
+                frame: {
+                    default: ''
+                },
+                to: {
+                    default: ''
+                },
+                shot: {
+                    default: ''
+                },
+                embed: {
+                    default: false
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'span',
+                mergeAttributes(HTMLAttributes, {
+                    class: 'adk-ref-chip'
+                }),
+                String(HTMLAttributes.label || HTMLAttributes.artifactId || 'ref')
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer((props)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocRefView, {
+                    ...props,
+                    bridgeRef: bridgeRef
+                }));
+        }
+    });
+    const DocAskNode = dist_Node.create({
+        name: 'docAsk',
+        inline: true,
+        group: 'inline',
+        atom: true,
+        addAttributes () {
+            return {
+                askId: {
+                    default: 'ask'
+                },
+                prompt: {
+                    default: ''
+                },
+                recommend: {
+                    default: ''
+                },
+                chosen: {
+                    default: ''
+                },
+                submitted: {
+                    default: false
+                },
+                optionsJson: {
+                    default: '[]'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'span',
+                mergeAttributes(HTMLAttributes, {
+                    class: 'adk-ask-inline-pill'
+                }),
+                String(HTMLAttributes.prompt || HTMLAttributes.askId || 'ask')
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer((props)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocAskView, {
+                    ...props,
+                    bridgeRef: bridgeRef
+                }));
+        }
+    });
+    const DocAlertNode = dist_Node.create({
+        name: 'docAlert',
+        group: 'block',
+        content: 'block+',
+        isolating: true,
+        defining: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                alertType: {
+                    default: 'note'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    class: 'adk-doc-alert-node'
+                }),
+                0
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer(DocAlertView);
+        }
+    });
+    const DocMermaidNode = dist_Node.create({
+        name: 'docMermaid',
+        group: 'block',
+        atom: true,
+        draggable: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                code: {
+                    default: 'flowchart LR\n  A[Start] --> B[End]'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docMermaid'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer(DocMermaidView);
+        }
+    });
+    const DocChartNode = dist_Node.create({
+        name: 'docChart',
+        group: 'block',
+        atom: true,
+        draggable: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                specJson: {
+                    default: '{}'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docChart'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer(DocChartView);
+        }
+    });
+    const DocStepsNode = dist_Node.create({
+        name: 'docSteps',
+        group: 'block',
+        atom: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                stepsJson: {
+                    default: '[]'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docSteps'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer((props)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocStepsView, {
+                    ...props,
+                    bridgeRef: bridgeRef
+                }));
+        }
+    });
+    const DocTableNode = dist_Node.create({
+        name: 'docTable',
+        group: 'block',
+        atom: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                rowsJson: {
+                    default: '[]'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docTable'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer((props)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocTableView, {
+                    ...props,
+                    bridgeRef: bridgeRef
+                }));
+        }
+    });
+    const DocDetailsNode = dist_Node.create({
+        name: 'docDetails',
+        group: 'block',
+        atom: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                summary: {
+                    default: '查看详情'
+                },
+                open: {
+                    default: false
+                },
+                codeLang: {
+                    default: ''
+                },
+                code: {
+                    default: ''
+                },
+                bodyXml: {
+                    default: ''
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docDetails'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer((props)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocDetailsView, {
+                    ...props,
+                    bridgeRef: bridgeRef
+                }));
+        }
+    });
+    const DocMathBlockNode = dist_Node.create({
+        name: 'docMathBlock',
+        group: 'block',
+        atom: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                tex: {
+                    default: ''
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docMathBlock'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer(DocMathBlockView);
+        }
+    });
+    const DocImageNode = dist_Node.create({
+        name: 'docImage',
+        group: 'block',
+        atom: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                src: {
+                    default: ''
+                },
+                alt: {
+                    default: ''
+                },
+                width: {
+                    default: ''
+                },
+                height: {
+                    default: ''
+                },
+                caption: {
+                    default: ''
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docImage'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer(DocImageView);
+        }
+    });
+    const DocFootnoteSectionNode = dist_Node.create({
+        name: 'docFootnoteSection',
+        group: 'block',
+        atom: true,
+        addAttributes () {
+            return {
+                blockId: {
+                    default: null
+                },
+                defsJson: {
+                    default: '[]'
+                }
+            };
+        },
+        renderHTML ({ HTMLAttributes }) {
+            return [
+                'div',
+                mergeAttributes(HTMLAttributes, {
+                    'data-adk-node': 'docFootnoteSection'
+                })
+            ];
+        },
+        addNodeView () {
+            return ReactNodeViewRenderer((props)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocFootnoteSectionView, {
+                    ...props,
+                    bridgeRef: bridgeRef
+                }));
+        }
+    });
+    return [
+        StarterKit.configure({
+            heading: {
+                levels: [
+                    1,
+                    2,
+                    3,
+                    4
+                ]
+            },
+            codeBlock: {
+                HTMLAttributes: {
+                    class: 'adk-doc-codeblock'
+                }
+            },
+            blockquote: {
+                HTMLAttributes: {
+                    class: 'adk-doc-blockquote'
+                }
+            }
+        }),
+        ArtideckBlockAttrExtension,
+        UnderlineMark,
+        HighlightMark,
+        SafeLinkMark,
+        InlineMathNode,
+        FootnoteNode,
+        DocRefNode,
+        DocAskNode,
+        DocAlertNode,
+        DocMermaidNode,
+        DocChartNode,
+        DocStepsNode,
+        DocTableNode,
+        DocDetailsNode,
+        DocMathBlockNode,
+        DocImageNode,
+        DocFootnoteSectionNode
+    ];
+}
 
 ;// CONCATENATED MODULE: ./src/client/components/DocumentView.tsx
 
@@ -32768,129 +34833,6 @@ const RichInlineXml = ({ xml, ctx })=>{
 
 
 
-const TiptapBlockEditor = ({ block, onSaveMarkdown, onCancel })=>{
-    const timerRef = (0,external_react_namespaceObject.useRef)(null);
-    const lastCommittedRef = (0,external_react_namespaceObject.useRef)(block.markdown);
-    const editor = useEditor({
-        extensions: [
-            StarterKit
-        ],
-        content: block.markdown,
-        autofocus: 'end',
-        onBlur: ({ editor: ed })=>{
-            const text = ed.getText({
-                blockSeparator: '\n'
-            });
-            if (timerRef.current) clearTimeout(timerRef.current);
-            if (text !== lastCommittedRef.current) {
-                lastCommittedRef.current = text;
-                onSaveMarkdown(text);
-            }
-            onCancel?.();
-        },
-        onUpdate: ({ editor: ed })=>{
-            const text = ed.getText({
-                blockSeparator: '\n'
-            });
-            if (timerRef.current) clearTimeout(timerRef.current);
-            timerRef.current = setTimeout(()=>{
-                if (text !== lastCommittedRef.current) {
-                    lastCommittedRef.current = text;
-                    onSaveMarkdown(text);
-                }
-            }, 600);
-        }
-    });
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        if (!editor) return;
-        if (block.markdown !== lastCommittedRef.current && !editor.isFocused) {
-            lastCommittedRef.current = block.markdown;
-            editor.commands.setContent(block.markdown);
-        }
-    }, [
-        block.markdown,
-        editor
-    ]);
-    (0,external_react_namespaceObject.useEffect)(()=>()=>{
-            if (timerRef.current) clearTimeout(timerRef.current);
-        }, []);
-    const isHeading = block.type === 'heading';
-    const lvl = block.level ?? 1;
-    const fontSize = isHeading ? Math.max(15, 27 - lvl * 3.5) : 14.5;
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-        className: "adk-doc-edit-box",
-        style: {
-            fontSize,
-            fontWeight: isHeading ? 650 : 400,
-            letterSpacing: isHeading ? '-0.02em' : undefined
-        },
-        onKeyDown: (e)=>{
-            if (e.key === 'Escape') {
-                onCancel?.();
-            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editor) {
-                e.preventDefault();
-                const text = editor.getText({
-                    blockSeparator: '\n'
-                });
-                if (text !== lastCommittedRef.current) {
-                    lastCommittedRef.current = text;
-                    onSaveMarkdown(text);
-                }
-                onCancel?.();
-            }
-        },
-        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(EditorContent, {
-            editor: editor
-        })
-    });
-};
-function downloadText(filename, content, mime = 'text/plain;charset=utf-8') {
-    const blob = new Blob([
-        content
-    ], {
-        type: mime
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-}
-function alertStyle(alertType) {
-    switch(alertType){
-        case 'tip':
-            return {
-                border: '#15803d',
-                bg: 'rgba(22, 163, 74, 0.05)',
-                label: 'Tip'
-            };
-        case 'important':
-            return {
-                border: '#7c3aed',
-                bg: 'rgba(124, 58, 237, 0.05)',
-                label: 'Important'
-            };
-        case 'warning':
-            return {
-                border: '#b45309',
-                bg: 'rgba(245, 158, 11, 0.07)',
-                label: 'Warning'
-            };
-        case 'caution':
-            return {
-                border: '#dc2626',
-                bg: 'rgba(220, 38, 38, 0.06)',
-                label: 'Caution'
-            };
-        default:
-            return {
-                border: '#2563eb',
-                bg: 'rgba(37, 99, 235, 0.04)',
-                label: 'Note'
-            };
-    }
-}
 const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequestComment, onOpenReferencedArtifact })=>{
     const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
             ...autoWhiteboards ?? {},
@@ -32899,18 +34841,18 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
         autoWhiteboards,
         payload.embeddedWhiteboards
     ]);
-    const [mode, setMode] = (0,external_react_namespaceObject.useState)('read');
-    const [editingBlockId, setEditingBlockId] = (0,external_react_namespaceObject.useState)(null);
-    const [rawBlockDraft, setRawBlockDraft] = (0,external_react_namespaceObject.useState)('');
+    const [mode, setMode] = (0,external_react_namespaceObject.useState)('editor');
     const [showOutline, setShowOutline] = (0,external_react_namespaceObject.useState)(false);
+    const [showExportMenu, setShowExportMenu] = (0,external_react_namespaceObject.useState)(false);
     const [activeHeadingId, setActiveHeadingId] = (0,external_react_namespaceObject.useState)(null);
     const [expandedResolved, setExpandedResolved] = (0,external_react_namespaceObject.useState)(new Set());
-    const [copiedId, setCopiedId] = (0,external_react_namespaceObject.useState)(null);
     const [statusNotice, setStatusNotice] = (0,external_react_namespaceObject.useState)(null);
+    const [toolbarTick, setToolbarTick] = (0,external_react_namespaceObject.useState)(0);
     const [selectionPop, setSelectionPop] = (0,external_react_namespaceObject.useState)(null);
     const xmlFileInputRef = (0,external_react_namespaceObject.useRef)(null);
     const wbFileInputRef = (0,external_react_namespaceObject.useRef)(null);
     const scrollRef = (0,external_react_namespaceObject.useRef)(null);
+    const saveTimerRef = (0,external_react_namespaceObject.useRef)(null);
     const blocks = (0,external_react_namespaceObject.useMemo)(()=>{
         if (payload.blocks && payload.blocks.length > 0) return payload.blocks;
         if (payload.xml) return parseDocXml(payload.xml).blocks;
@@ -32929,8 +34871,147 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
     }, [
         currentXml
     ]);
-    const headings = (0,external_react_namespaceObject.useMemo)(()=>blocks.filter((b)=>b.type === 'heading'), [
+    const lastCommittedXmlRef = (0,external_react_namespaceObject.useRef)(currentXml);
+    const onCommitEditRef = (0,external_react_namespaceObject.useRef)(onCommitEdit);
+    onCommitEditRef.current = onCommitEdit;
+    const storedAsks = (0,external_react_namespaceObject.useMemo)(()=>blocks.flatMap((b)=>b.asks ?? []), [
         blocks
+    ]);
+    const handleOpenRef = (ref)=>{
+        if (onOpenReferencedArtifact && ([
+            'slides',
+            'artboard',
+            'html',
+            'document',
+            'verify'
+        ].includes(ref.targetKind) || ref.targetKind === 'whiteboard' && autoWhiteboards?.[ref.artifactId])) {
+            onOpenReferencedArtifact(ref.artifactId);
+            return;
+        }
+        setStatusNotice(ref.targetKind === 'whiteboard' && !mergedWhiteboards[ref.artifactId] ? `引用白板 "${ref.artifactId}" 尚未创建或挂载，可创建 whiteboard 产物或点击「挂载白板」导入 scene.excalidraw。` : `外部产物引用：${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`);
+    };
+    const handleJumpFootnote = (refNum)=>{
+        const el = scrollRef.current?.querySelector(`#adk-fn-${refNum}`);
+        el?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center'
+        });
+    };
+    const bridgeRef = (0,external_react_namespaceObject.useRef)({
+        getWhiteboards: ()=>mergedWhiteboards,
+        getAsks: ()=>storedAsks,
+        onSelectAsk: ()=>{},
+        onOpenRef: ()=>{},
+        onJumpFootnote: ()=>{}
+    });
+    bridgeRef.current = {
+        getWhiteboards: ()=>mergedWhiteboards,
+        getAsks: ()=>storedAsks,
+        onSelectAsk: (blockId, askId, chosenValue)=>{
+            void onCommitEditRef.current({
+                kind: 'doc_ask_select',
+                blockId,
+                askId,
+                chosenValue
+            });
+        },
+        onOpenRef: handleOpenRef,
+        onJumpFootnote: handleJumpFootnote
+    };
+    const extensions = (0,external_react_namespaceObject.useMemo)(()=>createArtideckExtensions(bridgeRef), []);
+    const initialContent = (0,external_react_namespaceObject.useMemo)(()=>docXmlToTiptapJson(currentXml, blocks), // Initial document bootstrap only; subsequent external updates go through editor.commands.setContent
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []);
+    const [liveHeadings, setLiveHeadings] = (0,external_react_namespaceObject.useState)(()=>tiptapJsonToLiveHeadings(initialContent));
+    const editor = useEditor({
+        extensions,
+        content: initialContent,
+        onSelectionUpdate: ()=>{
+            setToolbarTick((t)=>(t + 1) % 100000);
+        },
+        onUpdate: ({ editor: ed })=>{
+            const json = ed.getJSON();
+            setLiveHeadings(tiptapJsonToLiveHeadings(json));
+            setToolbarTick((t)=>(t + 1) % 100000);
+            if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = setTimeout(()=>{
+                const nextXml = tiptapJsonToDocXml(json);
+                if (nextXml !== lastCommittedXmlRef.current) {
+                    lastCommittedXmlRef.current = nextXml;
+                    void onCommitEditRef.current({
+                        kind: 'doc_xml_replace',
+                        xml: nextXml
+                    });
+                }
+            }, 600);
+        },
+        onBlur: ({ editor: ed })=>{
+            if (saveTimerRef.current) {
+                clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+            }
+            const nextXml = tiptapJsonToDocXml(ed.getJSON());
+            if (nextXml !== lastCommittedXmlRef.current) {
+                lastCommittedXmlRef.current = nextXml;
+                void onCommitEditRef.current({
+                    kind: 'doc_xml_replace',
+                    xml: nextXml
+                });
+            }
+        }
+    });
+    // Sync external updates (e.g. XML tab save, Agent edit, Import XML, switch artifact)
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (!editor) return;
+        if (currentXml === lastCommittedXmlRef.current) return;
+        if (editor.isFocused) return;
+        lastCommittedXmlRef.current = currentXml;
+        const nextDoc = docXmlToTiptapJson(currentXml, blocks);
+        editor.commands.setContent(nextDoc, false);
+        setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
+    }, [
+        currentXml,
+        blocks,
+        editor
+    ]);
+    // Reset editor document immediately when switching artifacts
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (!editor) return;
+        lastCommittedXmlRef.current = currentXml;
+        const nextDoc = docXmlToTiptapJson(currentXml, blocks);
+        editor.commands.setContent(nextDoc, false);
+        setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
+        setSelectionPop(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+        artifact.id
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>()=>{
+            if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        }, []);
+    // Mark blocks with open comments using DOM data-commented-block attribute for clean highlight
+    const openComments = (0,external_react_namespaceObject.useMemo)(()=>artifact.comments.filter((c)=>c.status === 'open'), [
+        artifact.comments
+    ]);
+    const resolvedComments = (0,external_react_namespaceObject.useMemo)(()=>artifact.comments.filter((c)=>c.status === 'resolved'), [
+        artifact.comments
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        const root = scrollRef.current;
+        if (!root) return;
+        root.querySelectorAll('[data-commented-block]').forEach((el)=>{
+            el.removeAttribute('data-commented-block');
+        });
+        for (const c of openComments){
+            if (c.anchor.kind === 'block') {
+                const el = root.querySelector(`[data-block-id="${c.anchor.blockId}"]`);
+                el?.setAttribute('data-commented-block', 'true');
+            }
+        }
+    }, [
+        openComments,
+        mode,
+        toolbarTick
     ]);
     const unansweredAsks = (0,external_react_namespaceObject.useMemo)(()=>{
         const items = [];
@@ -32946,38 +35027,18 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
     }, [
         blocks
     ]);
-    const effectiveActiveHeadingId = activeHeadingId ?? headings.find((h)=>(h.level ?? 1) >= 2)?.blockId ?? headings[0]?.blockId ?? null;
-    const handleOpenRef = (ref)=>{
-        if (onOpenReferencedArtifact && ([
-            'slides',
-            'artboard',
-            'html',
-            'document',
-            'verify'
-        ].includes(ref.targetKind) || ref.targetKind === 'whiteboard' && autoWhiteboards?.[ref.artifactId])) {
-            onOpenReferencedArtifact(ref.artifactId);
-            return;
-        }
-        setStatusNotice(ref.targetKind === 'whiteboard' && !mergedWhiteboards[ref.artifactId] ? `引用白板 "${ref.artifactId}" 尚未创建或挂载，可创建 whiteboard 产物或点击右上角「挂载白板」导入 scene.excalidraw。` : `外部产物引用：${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`);
-    };
-    const handleJumpFootnote = (refNum)=>{
-        const el = scrollRef.current?.querySelector(`[data-footnote-ref="${refNum}"]`);
-        el?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'center'
-        });
-    };
+    const effectiveActiveHeadingId = activeHeadingId ?? liveHeadings.find((h)=>h.level >= 2)?.blockId ?? liveHeadings[0]?.blockId ?? null;
     const scrollToBlock = (blockId)=>{
         const el = scrollRef.current?.querySelector(`[data-block-id="${blockId}"]`);
         el?.scrollIntoView({
             behavior: 'smooth',
-            block: 'start'
+            block: 'center'
         });
         setActiveHeadingId(blockId);
         setShowOutline(false);
     };
-    const handleReaderMouseUp = ()=>{
-        if (mode !== 'read' || editingBlockId) return;
+    const handleEditorMouseUp = ()=>{
+        if (mode !== 'editor') return;
         const sel = window.getSelection();
         if (!sel || sel.isCollapsed) {
             setSelectionPop(null);
@@ -32998,22 +35059,14 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             setSelectionPop(null);
             return;
         }
-        let primaryBlockId = anchorBlockId ?? focusBlockId;
         const crossBlock = Boolean(anchorBlockId && focusBlockId && anchorBlockId !== focusBlockId);
-        if (crossBlock) {
-            const idxA = blocks.findIndex((b)=>b.blockId === anchorBlockId);
-            const idxF = blocks.findIndex((b)=>b.blockId === focusBlockId);
-            if (idxF !== -1 && (idxA === -1 || idxF < idxA)) {
-                primaryBlockId = focusBlockId;
-            }
-        }
+        const primaryBlockId = anchorBlockId ?? focusBlockId;
         const rect = sel.getRangeAt(0).getBoundingClientRect();
-        const prefix = crossBlock ? '[跨段] ' : '';
         setSelectionPop({
             x: rect.left + rect.width / 2,
-            y: Math.max(44, rect.top - 8),
+            y: Math.max(48, rect.top - 36),
             blockId: primaryBlockId,
-            quote: `${prefix}${text}`.slice(0, 220)
+            quote: `${crossBlock ? '[跨段] ' : ''}${text}`.slice(0, 220)
         });
     };
     const handleXmlUpload = async (e)=>{
@@ -33033,7 +35086,6 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
         if (!file) return;
         try {
             const scene = JSON.parse(await file.text());
-            // Infer whiteboard id from doc.xml embedded <ref whiteboard="..."> if any, or filename.
             const wbRef = blocks.flatMap((b)=>b.refs ?? []).find((r)=>r.targetKind === 'whiteboard');
             const whiteboardId = wbRef?.artifactId ?? file.name.replace(/\.excalidraw$/i, '');
             await onCommitEdit({
@@ -33046,609 +35098,185 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             setStatusNotice(`白板 JSON 解析失败: ${err instanceof Error ? err.message : String(err)}`);
         }
     };
-    const renderMarginThreads = (openComments, resolvedComments)=>{
-        if (openComments.length === 0 && resolvedComments.length === 0) return null;
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-            className: "adk-doc-margin-col",
-            children: [
-                openComments.map((c)=>{
-                    const lastReply = c.replies[c.replies.length - 1];
-                    const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        className: "adk-doc-inline-thread",
-                        style: {
-                            marginTop: 0
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 6
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                        style: {
-                                            fontSize: 11,
-                                            color: 'var(--adk-ink-2)',
-                                            fontWeight: 500,
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
-                                            whiteSpace: 'nowrap'
-                                        },
-                                        children: quote ? quote.slice(0, 32) : '段落批注'
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                        className: `adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`,
-                                        children: c.waitingOn === 'agent' ? '待 Agent' : 'Waiting on you'
-                                    })
-                                ]
-                            }),
-                            c.body && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    color: 'var(--adk-ink)',
-                                    fontSize: 12
-                                },
-                                children: c.body
-                            }),
-                            lastReply && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    fontSize: 11.5,
-                                    color: lastReply.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-ink-2)'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                        children: lastReply.author === 'agent' ? '↳ Agent ' : '↳ 你 '
-                                    }),
-                                    lastReply.body
-                                ]
-                            })
-                        ]
-                    }, c.id);
-                }),
-                resolvedComments.map((c)=>{
-                    const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
-                    const isOpen = expandedResolved.has(c.id);
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 4
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: "adk-doc-resolved-pill",
-                                onClick: ()=>setExpandedResolved((prev)=>{
-                                        const next = new Set(prev);
-                                        if (next.has(c.id)) next.delete(c.id);
-                                        else next.add(c.id);
-                                        return next;
-                                    }),
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
-                                        size: 11
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                        style: {
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
-                                            whiteSpace: 'nowrap'
-                                        },
-                                        children: [
-                                            "已解决 \xb7 ",
-                                            quote ?? c.body ?? '批注'
-                                        ]
-                                    })
-                                ]
-                            }),
-                            isOpen && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                className: "adk-doc-inline-thread",
-                                style: {
-                                    marginTop: 0,
-                                    opacity: 0.78
-                                },
-                                children: [
-                                    c.body && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 12
-                                        },
-                                        children: c.body
-                                    }),
-                                    c.replies.map((r)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                fontSize: 11.5,
-                                                color: 'var(--adk-ink-2)'
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                                    children: r.author === 'agent' ? '↳ Agent ' : '↳ 你 '
-                                                }),
-                                                r.body
-                                            ]
-                                        }, r.id))
-                                ]
-                            })
-                        ]
-                    }, c.id);
-                })
-            ]
+    const triggerDownload = (filename, content, mime)=>{
+        const blob = new Blob([
+            content
+        ], {
+            type: mime
         });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(url), 500);
+        setShowExportMenu(false);
     };
-    const renderReadBlock = (block, blockIndex)=>{
-        const inlineCtx = {
-            asks: block.asks,
-            embeddedWhiteboards: mergedWhiteboards,
-            onSelectAsk: (askId, chosenValue)=>void onCommitEdit({
-                    kind: 'doc_ask_select',
-                    blockId: block.blockId,
-                    askId,
-                    chosenValue
-                }),
-            onOpenRef: handleOpenRef,
-            onJumpFootnote: handleJumpFootnote
-        };
-        const xmlContent = block.rawXml ?? block.markdown;
-        if (block.type === 'heading') {
-            const lvl = block.level ?? 1;
-            const fs = lvl === 1 ? 26 : lvl === 2 ? 19.5 : lvl === 3 ? 16 : 14.5;
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    fontSize: fs,
-                    fontWeight: 700,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1.3,
-                    marginTop: lvl === 1 ? 4 : lvl === 2 ? 14 : 8,
-                    color: 'var(--adk-ink)'
-                },
-                children: block.rawXml ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                    xml: block.rawXml,
-                    ctx: inlineCtx
-                }) : block.markdown
-            });
+    const currentBlockTypeValue = ()=>{
+        if (!editor) return 'p';
+        for (const lvl of [
+            1,
+            2,
+            3,
+            4
+        ]){
+            if (editor.isActive('heading', {
+                level: lvl
+            })) return `h${lvl}`;
         }
-        if (block.type === 'hr') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("hr", {
-                style: {
-                    border: 0,
-                    borderTop: '1px solid var(--adk-border)',
-                    margin: '10px 0'
+        return 'p';
+    };
+    const applyBlockType = (val)=>{
+        if (!editor) return;
+        if (val === 'p') {
+            editor.chain().focus().setParagraph().run();
+            return;
+        }
+        const level = Number(val.slice(1));
+        editor.chain().focus().setHeading({
+            level
+        }).run();
+    };
+    const setTextAlign = (align)=>{
+        if (!editor) return;
+        const target = editor.isActive('heading') ? 'heading' : 'paragraph';
+        editor.chain().focus().updateAttributes(target, {
+            textAlign: align
+        }).run();
+    };
+    const insertBlock = (type)=>{
+        if (!editor) return;
+        if (type === 'horizontalRule') {
+            editor.chain().focus().setHorizontalRule().run();
+            return;
+        }
+        if (type === 'codeBlock') {
+            editor.chain().focus().toggleCodeBlock().run();
+            return;
+        }
+        if (type === 'docAlert') {
+            editor.chain().focus().insertContent({
+                type: 'docAlert',
+                attrs: {
+                    alertType: 'note'
+                },
+                content: [
+                    {
+                        type: 'paragraph',
+                        content: [
+                            {
+                                type: 'text',
+                                text: '在此输入提示内容…'
+                            }
+                        ]
+                    }
+                ]
+            }).run();
+            return;
+        }
+        if (type === 'docMermaid') {
+            editor.chain().focus().insertContent({
+                type: 'docMermaid',
+                attrs: {
+                    code: 'flowchart LR\n  A[请求入口] --> B[核心处理]\n  B --> C[响应返回]'
                 }
-            });
+            }).run();
+            return;
         }
-        if (block.type === 'callout') {
-            const st = alertStyle(block.alertType);
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    padding: '12px 16px',
-                    borderRadius: 10,
-                    border: '1px solid var(--adk-border)',
-                    borderLeft: `3.5px solid ${st.border}`,
-                    background: st.bg,
-                    fontSize: 14.5,
-                    lineHeight: 1.65
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            color: st.border,
-                            marginBottom: 4,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 5
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                "aria-hidden": true,
-                                children: "ⓘ"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                children: st.label
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                        xml: xmlContent,
-                        ctx: inlineCtx
-                    })
-                ]
-            });
-        }
-        if (block.type === 'mermaid') {
-            const prevHeading = blocks.slice(0, blockIndex).reverse().find((b)=>b.type === 'heading');
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MermaidRenderer, {
-                code: block.markdown,
-                caption: prevHeading?.markdown
-            });
-        }
-        if (block.type === 'chart') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ChartRenderer, {
-                spec: block.chartSpec
-            });
-        }
-        if (block.type === 'math') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
-                tex: block.markdown,
-                display: true
-            });
-        }
-        if (block.type === 'code') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                className: "adk-doc-card",
-                style: {
-                    overflow: 'hidden'
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            padding: '5px 12px',
-                            background: 'var(--adk-surface-2)',
-                            borderBottom: '1px solid var(--adk-border)',
-                            fontSize: 11,
-                            color: 'var(--adk-muted)'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                children: block.codeLang || 'code'
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                style: {
-                                    height: 20,
-                                    fontSize: 11
-                                },
-                                onClick: ()=>{
-                                    void navigator.clipboard?.writeText(block.markdown);
-                                    setCopiedId(block.blockId);
-                                    setTimeout(()=>setCopiedId((c)=>c === block.blockId ? null : c), 1500);
-                                },
-                                children: copiedId === block.blockId ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
-                                            size: 11
-                                        }),
-                                        "已复制"
-                                    ]
-                                }) : '复制'
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                        style: {
-                            margin: 0,
-                            padding: 13,
-                            fontSize: 12.5,
-                            lineHeight: 1.55,
-                            overflowX: 'auto',
-                            background: 'var(--adk-code-bg)'
-                        },
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                            children: block.markdown
-                        })
-                    })
-                ]
-            });
-        }
-        if (block.type === 'steps' && block.steps) {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                className: "adk-doc-steps",
-                children: block.steps.map((st, sIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        className: "adk-doc-step-item",
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                className: "adk-doc-step-num",
-                                children: sIdx + 1
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 14.5,
-                                            fontWeight: 600,
-                                            marginBottom: 4
-                                        },
-                                        children: st.title
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        className: "adk-doc-prose",
-                                        style: {
-                                            fontSize: 14
-                                        },
-                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                                            xml: st.bodyXml,
-                                            ctx: inlineCtx
-                                        })
-                                    })
+        if (type === 'docChart') {
+            editor.chain().focus().insertContent({
+                type: 'docChart',
+                attrs: {
+                    specJson: JSON.stringify({
+                        type: 'bar',
+                        title: '延迟分布对比 (ms)',
+                        labels: [
+                            'P50',
+                            'P90',
+                            'P99'
+                        ],
+                        series: [
+                            {
+                                name: '优化后',
+                                data: [
+                                    18,
+                                    42,
+                                    95
                                 ]
-                            })
+                            }
                         ]
-                    }, st.id))
-            });
-        }
-        if (block.type === 'table' && block.tableRows) {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                className: "adk-doc-card",
-                style: {
-                    overflowX: 'auto'
-                },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("table", {
-                    className: "adk-doc-table",
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tbody", {
-                        children: block.tableRows.map((row, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tr", {
-                                children: row.map((cell, cIdx)=>cell.isHeader ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("th", {
-                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                                            xml: cell.contentXml,
-                                            ctx: inlineCtx
-                                        })
-                                    }, cIdx) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("td", {
-                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                                            xml: cell.contentXml,
-                                            ctx: inlineCtx
-                                        })
-                                    }, cIdx))
-                            }, rIdx))
                     })
-                })
-            });
+                }
+            }).run();
+            return;
         }
-        if ((block.type === 'list' || block.type === 'checklist') && block.listItems) {
-            const ListTag = block.ordered ? 'ol' : 'ul';
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ListTag, {
-                start: block.listStart,
-                style: {
-                    margin: 0,
-                    paddingLeft: block.type === 'checklist' ? 4 : 22,
-                    listStyle: block.type === 'checklist' ? 'none' : undefined
-                },
-                children: block.listItems.map((li, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("li", {
-                        className: "adk-doc-prose",
-                        style: {
-                            marginBottom: 4,
-                            display: block.type === 'checklist' ? 'flex' : undefined,
-                            alignItems: 'baseline',
-                            gap: 8
-                        },
-                        children: [
-                            block.type === 'checklist' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                type: "checkbox",
-                                checked: Boolean(li.checked),
-                                readOnly: true
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                                    xml: li.contentXml,
-                                    ctx: inlineCtx
-                                })
-                            })
-                        ]
-                    }, i))
-            });
+        if (type === 'docMathBlock') {
+            editor.chain().focus().insertContent({
+                type: 'docMathBlock',
+                attrs: {
+                    tex: 'P_{99} = \\max\\{t_i : F(t_i) \\ge 0.99\\}'
+                }
+            }).run();
         }
-        if (block.type === 'details') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("details", {
-                className: "adk-doc-card",
-                style: {
-                    padding: '10px 14px'
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("summary", {
-                        style: {
-                            cursor: 'pointer',
-                            fontWeight: 600,
-                            fontSize: 13.5,
-                            userSelect: 'none'
-                        },
-                        children: block.summary ?? '查看详情'
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            marginTop: 10
-                        },
-                        children: block.codeLang ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                            style: {
-                                margin: 0,
-                                padding: 12,
-                                borderRadius: 8,
-                                background: 'var(--adk-code-bg)',
-                                fontSize: 12.5,
-                                lineHeight: 1.55,
-                                overflowX: 'auto'
-                            },
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                                children: block.markdown
-                            })
-                        }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            className: "adk-doc-prose",
-                            style: {
-                                fontSize: 13.5
-                            },
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                                xml: block.rawXml ?? block.markdown,
-                                ctx: inlineCtx
-                            })
-                        })
-                    })
-                ]
-            });
-        }
-        if (block.type === 'quote') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("blockquote", {
-                style: {
-                    margin: 0,
-                    padding: '4px 0 4px 16px',
-                    borderLeft: '3px solid var(--adk-border-strong)',
-                    color: 'var(--adk-ink-2)',
-                    fontSize: 14.5,
-                    lineHeight: 1.65
-                },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                    xml: xmlContent,
-                    ctx: inlineCtx
-                })
-            });
-        }
-        if (block.type === 'image') {
-            const safeSrc = sanitizeSafeImageSrc(block.imageSrc);
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("figure", {
-                style: {
-                    margin: 0
-                },
-                children: [
-                    safeSrc ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("img", {
-                        src: safeSrc,
-                        alt: block.imageAlt ?? block.imageCaption ?? '',
-                        style: {
-                            maxWidth: '100%',
-                            borderRadius: 10,
-                            border: '1px solid var(--adk-border)'
-                        }
-                    }) : block.imageSrc ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        className: "adk-badge adk-badge-warn",
-                        children: "已拦截不安全图片地址"
-                    }) : null,
-                    block.imageCaption && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("figcaption", {
-                        style: {
-                            fontSize: 12,
-                            color: 'var(--adk-muted)',
-                            marginTop: 6
-                        },
-                        children: block.imageCaption
-                    })
-                ]
-            });
-        }
-        if (block.type === 'footnote_section' && block.footnotes) {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    paddingTop: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
-                    fontSize: 12.5,
-                    color: 'var(--adk-muted)',
-                    lineHeight: 1.55
-                },
-                children: block.footnotes.map((fn)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        "data-footnote-ref": fn.ref,
-                        style: {
-                            display: 'flex',
-                            gap: 6
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                className: "adk-tabular",
-                                style: {
-                                    fontWeight: 600,
-                                    color: 'var(--adk-accent)'
-                                },
-                                children: [
-                                    "[",
-                                    fn.ref,
-                                    "]"
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                                    xml: fn.contentXml,
-                                    ctx: inlineCtx
-                                })
-                            })
-                        ]
-                    }, fn.ref))
-            });
-        }
-        // Default paragraph (clean prose + inline tags + fallback ask/refs if structured blocks)
+    };
+    const renderCommentCard = (c)=>{
+        const lastReply = c.replies[c.replies.length - 1];
+        const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
+        const blockId = c.anchor.kind === 'block' ? c.anchor.blockId : undefined;
         return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-            className: "adk-doc-prose",
+            className: "adk-doc-inline-thread",
+            style: {
+                marginTop: 0,
+                cursor: blockId ? 'pointer' : undefined
+            },
+            onClick: ()=>blockId && scrollToBlock(blockId),
             children: [
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                    xml: xmlContent,
-                    ctx: inlineCtx
-                }),
-                !block.rawXml && block.asks && block.asks.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                     style: {
                         display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
-                        marginTop: 8
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 6
                     },
-                    children: block.asks.map((ask)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            className: "adk-doc-card",
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                             style: {
-                                padding: '9px 12px'
+                                fontSize: 11,
+                                color: 'var(--adk-ink-2)',
+                                fontWeight: 500,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap'
                             },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        fontSize: 12.5,
-                                        fontWeight: 600,
-                                        marginBottom: 6
-                                    },
-                                    children: ask.prompt
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    className: "adk-inline-ask",
-                                    style: {
-                                        margin: 0
-                                    },
-                                    children: (ask.options ?? []).map((opt)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                            type: "button",
-                                            className: "adk-ask-pill",
-                                            "data-chosen": ask.chosenValue === opt.value ? 'true' : undefined,
-                                            onClick: ()=>void onCommitEdit({
-                                                    kind: 'doc_ask_select',
-                                                    blockId: block.blockId,
-                                                    askId: ask.askId,
-                                                    chosenValue: opt.value
-                                                }),
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                    className: "adk-radio-dot",
-                                                    "data-checked": ask.chosenValue === opt.value,
-                                                    style: {
-                                                        width: 12,
-                                                        height: 12
-                                                    }
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                    children: opt.label
-                                                })
-                                            ]
-                                        }, opt.value))
-                                })
-                            ]
-                        }, ask.askId))
+                            children: quote ? quote.slice(0, 30) : '段落批注'
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                            className: `adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`,
+                            children: c.waitingOn === 'agent' ? '待 Agent' : 'Waiting on you'
+                        })
+                    ]
                 }),
-                !block.rawXml && block.refs && block.refs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                c.body && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                     style: {
-                        display: 'flex',
-                        gap: 6,
-                        flexWrap: 'wrap',
-                        marginTop: 6
+                        color: 'var(--adk-ink)',
+                        fontSize: 12
                     },
-                    children: block.refs.map((ref, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                            type: "button",
-                            className: "adk-ref-chip",
-                            onClick: ()=>handleOpenRef(ref),
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
-                                    size: 11
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    children: ref.label ?? `${ref.targetKind}/${ref.artifactId}`
-                                })
-                            ]
-                        }, idx))
+                    children: c.body
+                }),
+                lastReply && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    style: {
+                        fontSize: 11.5,
+                        color: lastReply.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-ink-2)'
+                    },
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                            children: lastReply.author === 'agent' ? '↳ Agent ' : '↳ 你 '
+                        }),
+                        lastReply.body
+                    ]
                 })
             ]
-        });
+        }, c.id);
     };
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-doc-shell",
@@ -33656,97 +35284,257 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 className: "adk-doc-toolbar",
                 children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    mode === 'editor' && editor ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-toolbar-group",
+                        style: {
+                            flexWrap: 'wrap'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("select", {
+                                className: "adk-tool-select",
+                                "aria-label": "段落类型",
+                                value: currentBlockTypeValue(),
+                                onChange: (e)=>applyBlockType(e.target.value),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
+                                        value: "p",
+                                        children: "正文"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
+                                        value: "h1",
+                                        children: "Heading 1"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
+                                        value: "h2",
+                                        children: "Heading 2"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
+                                        value: "h3",
+                                        children: "Heading 3"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
+                                        value: "h4",
+                                        children: "Heading 4"
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-tool-sep"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "撤销 (Ctrl/Cmd+Z)",
+                                disabled: !editor.can().undo(),
+                                onClick: ()=>editor.chain().focus().undo().run(),
+                                children: "↩"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "重做 (Ctrl/Cmd+Shift+Z)",
+                                disabled: !editor.can().redo(),
+                                onClick: ()=>editor.chain().focus().redo().run(),
+                                children: "↪"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-tool-sep"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "加粗",
+                                "data-active": editor.isActive('bold'),
+                                onClick: ()=>editor.chain().focus().toggleBold().run(),
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                    children: "B"
+                                })
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "斜体",
+                                "data-active": editor.isActive('italic'),
+                                onClick: ()=>editor.chain().focus().toggleItalic().run(),
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("em", {
+                                    children: "I"
+                                })
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "下划线",
+                                "data-active": editor.isActive('underline'),
+                                onClick: ()=>editor.chain().focus().toggleMark('underline').run(),
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    style: {
+                                        textDecoration: 'underline'
+                                    },
+                                    children: "U"
+                                })
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "删除线",
+                                "data-active": editor.isActive('strike'),
+                                onClick: ()=>editor.chain().focus().toggleStrike().run(),
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("s", {
+                                    children: "S"
+                                })
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "行内代码",
+                                "data-active": editor.isActive('code'),
+                                onClick: ()=>editor.chain().focus().toggleCode().run(),
+                                children: '</>'
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "高亮标注",
+                                "data-active": editor.isActive('highlight'),
+                                onClick: ()=>editor.chain().focus().toggleMark('highlight').run(),
+                                children: "标亮"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "清除文本格式",
+                                onClick: ()=>editor.chain().focus().unsetAllMarks().run(),
+                                children: "清格式"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-tool-sep"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "无序列表",
+                                "data-active": editor.isActive('bulletList'),
+                                onClick: ()=>editor.chain().focus().toggleBulletList().run(),
+                                children: "• 列表"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "有序列表",
+                                "data-active": editor.isActive('orderedList'),
+                                onClick: ()=>editor.chain().focus().toggleOrderedList().run(),
+                                children: "1. 编号"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "引用块",
+                                "data-active": editor.isActive('blockquote'),
+                                onClick: ()=>editor.chain().focus().toggleBlockquote().run(),
+                                children: "❝"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-tool-sep"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "左对齐",
+                                onClick: ()=>setTextAlign('left'),
+                                children: "左"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "居中",
+                                onClick: ()=>setTextAlign('center'),
+                                children: "中"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "右对齐",
+                                onClick: ()=>setTextAlign('right'),
+                                children: "右"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-tool-sep"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "插入提示块 Note",
+                                onClick: ()=>insertBlock('docAlert'),
+                                children: "+ Note"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "插入 Mermaid 图",
+                                onClick: ()=>insertBlock('docMermaid'),
+                                children: "+ Mermaid"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "插入数据图表",
+                                onClick: ()=>insertBlock('docChart'),
+                                children: "+ Chart"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "插入公式块",
+                                onClick: ()=>insertBlock('docMathBlock'),
+                                children: "+ 公式"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "插入代码块",
+                                onClick: ()=>insertBlock('codeBlock'),
+                                children: "+ 代码"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                title: "插入分割线",
+                                onClick: ()=>insertBlock('horizontalRule'),
+                                children: "+ 分割线"
+                            }),
+                            statusNotice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-badge adk-badge-accent",
+                                style: {
+                                    marginLeft: 4
+                                },
+                                children: statusNotice
+                            })
+                        ]
+                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                         style: {
                             display: 'flex',
                             alignItems: 'center',
-                            gap: 8,
-                            position: 'relative'
+                            gap: 8
                         },
                         children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                className: "adk-seg",
-                                children: [
-                                    [
-                                        'read',
-                                        '阅读'
-                                    ],
-                                    [
-                                        'xml',
-                                        'XML'
-                                    ]
-                                ].map(([m, label])=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-seg-btn",
-                                        "data-active": mode === m,
-                                        onClick: ()=>{
-                                            setSelectionPop(null);
-                                            setEditingBlockId(null);
-                                            setMode(m);
-                                        },
-                                        children: label
-                                    }, m))
-                            }),
-                            mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                 style: {
-                                    fontSize: 11,
-                                    color: 'var(--adk-muted)'
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: 'var(--adk-ink-2)'
                                 },
-                                children: "双击段落可就地编辑"
-                            }),
-                            headings.length > 0 && mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: `adk-btn adk-btn-sm ${showOutline ? 'adk-btn-accent' : ''}`,
-                                onClick: ()=>setShowOutline((v)=>!v),
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDocument, {
-                                        size: 12
-                                    }),
-                                    "大纲 (",
-                                    headings.length,
-                                    ")"
-                                ]
+                                children: "Artideck LiteXML 源码编辑"
                             }),
                             statusNotice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                 className: "adk-badge adk-badge-accent",
                                 children: statusNotice
-                            }),
-                            showOutline && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                className: "adk-doc-card",
-                                style: {
-                                    position: 'absolute',
-                                    top: 34,
-                                    left: 0,
-                                    zIndex: 40,
-                                    width: 280,
-                                    maxHeight: 320,
-                                    overflowY: 'auto',
-                                    padding: 8,
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 2
-                                },
-                                children: headings.map((h)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        style: {
-                                            justifyContent: 'flex-start',
-                                            paddingLeft: ((h.level ?? 1) - 1) * 12 + 8,
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis'
-                                        },
-                                        onClick: ()=>scrollToBlock(h.blockId),
-                                        children: h.markdown
-                                    }, h.blockId))
                             })
                         ]
                     }),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-toolbar-group",
                         style: {
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            flexWrap: 'wrap'
+                            position: 'relative'
                         },
                         children: [
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
@@ -33767,6 +35555,19 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
                                 },
                                 onChange: (e)=>void handleWhiteboardUpload(e)
                             }),
+                            liveHeadings.length > 0 && mode === 'editor' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: `adk-btn adk-btn-sm ${showOutline ? 'adk-btn-accent' : ''}`,
+                                onClick: ()=>setShowOutline((v)=>!v),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDocument, {
+                                        size: 12
+                                    }),
+                                    "大纲 (",
+                                    liveHeadings.length,
+                                    ")"
+                                ]
+                            }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
                                 className: "adk-btn adk-btn-sm",
@@ -33778,291 +35579,301 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
                                 type: "button",
                                 className: "adk-btn adk-btn-sm",
                                 onClick: ()=>wbFileInputRef.current?.click(),
-                                title: "挂载 scene.excalidraw 白板供嵌入式 ref 渲染",
+                                title: "挂载 Excalidraw 白板 scene JSON",
                                 children: "挂载白板"
                             }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
                                 className: "adk-btn adk-btn-sm",
-                                onClick: ()=>downloadText(`${artifact.id}.xml`, currentXml, 'application/xml'),
+                                onClick: ()=>setShowExportMenu((v)=>!v),
                                 children: [
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
                                         size: 12
                                     }),
-                                    "XML"
+                                    "导出"
                                 ]
                             }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-sm",
-                                onClick: ()=>downloadText(`${artifact.id}.md`, extractMarkdownFromBlocks(blocks), 'text/markdown'),
-                                children: "MD"
+                            showExportMenu && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-doc-card",
+                                style: {
+                                    position: 'absolute',
+                                    top: 32,
+                                    right: 112,
+                                    zIndex: 45,
+                                    padding: 4,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 2,
+                                    minWidth: 132
+                                },
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                        style: {
+                                            justifyContent: 'flex-start'
+                                        },
+                                        onClick: ()=>triggerDownload(`${artifact.title || 'doc'}.xml`, editor ? tiptapJsonToDocXml(editor.getJSON()) : currentXml, 'application/xml'),
+                                        children: "导出 doc.xml"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                        style: {
+                                            justifyContent: 'flex-start'
+                                        },
+                                        onClick: ()=>triggerDownload(`${artifact.title || 'doc'}.md`, extractMarkdownFromBlocks(blocks), 'text/markdown'),
+                                        children: "导出 Markdown"
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-seg",
+                                children: [
+                                    [
+                                        'editor',
+                                        '编辑器'
+                                    ],
+                                    [
+                                        'xml',
+                                        'XML'
+                                    ]
+                                ].map(([m, label])=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        "data-active": mode === m,
+                                        onClick: ()=>{
+                                            setSelectionPop(null);
+                                            if (m === 'xml' && editor) {
+                                                const liveXml = tiptapJsonToDocXml(editor.getJSON());
+                                                setXmlDraft(liveXml);
+                                            }
+                                            setMode(m);
+                                        },
+                                        children: label
+                                    }, m))
+                            }),
+                            showOutline && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-doc-card",
+                                style: {
+                                    position: 'absolute',
+                                    top: 34,
+                                    right: 0,
+                                    zIndex: 45,
+                                    width: 260,
+                                    maxHeight: 320,
+                                    overflowY: 'auto',
+                                    padding: 8,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 2
+                                },
+                                children: liveHeadings.map((h)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                        style: {
+                                            justifyContent: 'flex-start',
+                                            paddingLeft: (h.level - 1) * 12 + 8,
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis'
+                                        },
+                                        onClick: ()=>scrollToBlock(h.blockId),
+                                        children: h.text
+                                    }, h.blockId))
                             })
                         ]
                     })
                 ]
             }),
-            mode === 'xml' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                className: "adk-scroll-area",
-                style: {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                style: {
-                                    fontSize: 12,
-                                    color: 'var(--adk-muted)'
-                                },
-                                children: "Artideck LiteXML (`doc.xml`) 源码 \xb7 编辑后点击应用即时渲染"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-primary adk-btn-sm",
-                                onClick: ()=>{
-                                    void onCommitEdit({
-                                        kind: 'doc_xml_replace',
-                                        xml: xmlDraft
-                                    });
-                                    setMode('read');
-                                },
-                                children: "应用并渲染"
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
-                        className: "adk-notes-textarea",
-                        value: xmlDraft,
-                        onChange: (e)=>setXmlDraft(e.target.value),
-                        style: {
-                            flex: 1,
-                            minHeight: 420,
-                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                            fontSize: 12.5,
-                            lineHeight: 1.55,
-                            padding: 14
-                        }
-                    })
-                ]
-            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                ref: scrollRef,
+            mode === 'xml' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-doc-scroll",
-                onMouseUp: handleReaderMouseUp,
-                onScroll: ()=>selectionPop && setSelectionPop(null),
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        className: "adk-doc-reader-wrap",
-                        children: [
-                            headings.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("nav", {
-                                className: "adk-doc-toc",
-                                "aria-label": "文档目录",
-                                children: headings.filter((h)=>(h.level ?? 1) >= 2 || headings.length <= 3).map((h)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-doc-toc-item",
-                                        "data-active": effectiveActiveHeadingId === h.blockId,
-                                        style: {
-                                            paddingLeft: Math.max(0, (h.level ?? 2) - 2) * 12 + 6
-                                        },
-                                        onClick: ()=>scrollToBlock(h.blockId),
-                                        title: h.markdown,
-                                        children: h.markdown
-                                    }, h.blockId))
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                className: "adk-doc-paper",
-                                children: blocks.map((block, bIdx)=>{
-                                    const openComments = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId);
-                                    const resolvedComments = artifact.comments.filter((c)=>c.status === 'resolved' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId);
-                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                        "data-block-id": block.blockId,
-                                        className: "adk-doc-row",
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                className: "adk-doc-gutter adk-tabular",
-                                                children: block.type === 'heading' ? `H${block.level ?? 1}` : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                    type: "button",
-                                                    className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm adk-doc-row-trigger",
-                                                    style: {
-                                                        width: 22,
-                                                        height: 22
-                                                    },
-                                                    title: "对此段落添加批注",
-                                                    onClick: ()=>onRequestComment({
-                                                            kind: 'block',
-                                                            blockId: block.blockId,
-                                                            quote: block.markdown.slice(0, 120)
-                                                        }),
-                                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
-                                                        size: 12
-                                                    })
-                                                })
-                                            }),
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                style: {
-                                                    minWidth: 0
-                                                },
-                                                onDoubleClick: ()=>{
-                                                    if (mode !== 'read' || editingBlockId === block.blockId) return;
-                                                    if (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote' || block.type === 'code' || block.type === 'mermaid' || block.type === 'math') {
-                                                        setSelectionPop(null);
-                                                        setEditingBlockId(block.blockId);
-                                                        setRawBlockDraft(block.markdown);
-                                                    }
-                                                },
-                                                children: [
-                                                    editingBlockId === block.blockId && (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(TiptapBlockEditor, {
-                                                        block: block,
-                                                        onSaveMarkdown: (md)=>void onCommitEdit({
-                                                                kind: 'doc_block_edit',
-                                                                blockId: block.blockId,
-                                                                markdown: md
-                                                            }),
-                                                        onCancel: ()=>setEditingBlockId(null)
-                                                    }) : editingBlockId === block.blockId && (block.type === 'code' || block.type === 'mermaid' || block.type === 'math') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                        className: "adk-doc-card",
-                                                        style: {
-                                                            padding: 10,
-                                                            display: 'flex',
-                                                            flexDirection: 'column',
-                                                            gap: 8
-                                                        },
-                                                        children: [
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
-                                                                className: "adk-notes-textarea",
-                                                                autoFocus: true,
-                                                                value: rawBlockDraft,
-                                                                onChange: (e)=>setRawBlockDraft(e.target.value),
-                                                                style: {
-                                                                    minHeight: 110,
-                                                                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
-                                                                }
-                                                            }),
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                                style: {
-                                                                    display: 'flex',
-                                                                    gap: 6,
-                                                                    justifyContent: 'flex-end'
-                                                                },
-                                                                children: [
-                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                                        type: "button",
-                                                                        className: "adk-btn adk-btn-sm",
-                                                                        onClick: ()=>setEditingBlockId(null),
-                                                                        children: "取消"
-                                                                    }),
-                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                                        type: "button",
-                                                                        className: "adk-btn adk-btn-primary adk-btn-sm",
-                                                                        onClick: ()=>{
-                                                                            void onCommitEdit({
-                                                                                kind: 'doc_block_edit',
-                                                                                blockId: block.blockId,
-                                                                                markdown: rawBlockDraft
-                                                                            });
-                                                                            setEditingBlockId(null);
-                                                                        },
-                                                                        children: "保存局部块"
-                                                                    })
-                                                                ]
-                                                            })
-                                                        ]
-                                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                        "data-commented": openComments.length > 0 ? 'true' : undefined,
-                                                        children: renderReadBlock(block, bIdx)
-                                                    }),
-                                                    block.refs?.some((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                        style: {
-                                                            display: 'flex',
-                                                            flexDirection: 'column',
-                                                            gap: 8,
-                                                            marginTop: 8
-                                                        },
-                                                        children: block.refs.filter((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]).map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                                                                scene: mergedWhiteboards[r.artifactId],
-                                                                frameId: r.frame,
-                                                                title: `Whiteboard · ${r.artifactId}`,
-                                                                onOpenFull: autoWhiteboards?.[r.artifactId] && onOpenReferencedArtifact ? ()=>onOpenReferencedArtifact(r.artifactId) : undefined
-                                                            }, rIdx))
-                                                    })
-                                                ]
-                                            }),
-                                            renderMarginThreads(openComments, resolvedComments)
-                                        ]
-                                    }, block.blockId);
-                                })
-                            })
-                        ]
-                    }),
-                    unansweredAsks.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        className: "adk-floating-dock-wrap",
-                        style: {
-                            bottom: 14
-                        },
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            className: "adk-floating-dock adk-tabular",
+                style: {
+                    padding: 20
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    style: {
+                        maxWidth: 860,
+                        margin: '0 auto',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10
+                    },
+                    children: [
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            style: {
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center'
+                            },
                             children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                     style: {
-                                        color: 'var(--adk-ink-2)',
-                                        fontWeight: 500
+                                        fontSize: 12,
+                                        color: 'var(--adk-muted)'
                                     },
-                                    children: [
-                                        unansweredAsks.length,
-                                        " 个待确认决策"
-                                    ]
+                                    children: "直接编辑 LiteXML（保存后自动同步回可视化富文本编辑器）"
                                 }),
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                     type: "button",
                                     className: "adk-btn adk-btn-primary adk-btn-sm",
-                                    style: {
-                                        borderRadius: 999
+                                    onClick: async ()=>{
+                                        lastCommittedXmlRef.current = xmlDraft;
+                                        await onCommitEdit({
+                                            kind: 'doc_xml_replace',
+                                            xml: xmlDraft
+                                        });
+                                        if (editor) {
+                                            const nextDoc = docXmlToTiptapJson(xmlDraft, parseDocXml(xmlDraft).blocks);
+                                            editor.commands.setContent(nextDoc, false);
+                                            setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
+                                        }
+                                        setStatusNotice('已保存 doc.xml');
+                                        setMode('editor');
                                     },
-                                    onClick: ()=>scrollToBlock(unansweredAsks[0].blockId),
-                                    children: "前往选择"
+                                    children: "应用 XML 并回到编辑器"
                                 })
                             ]
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                            className: "adk-notes-textarea",
+                            value: xmlDraft,
+                            onChange: (e)=>setXmlDraft(e.target.value),
+                            style: {
+                                minHeight: 540,
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                                fontSize: 12.5,
+                                lineHeight: 1.55
+                            }
                         })
+                    ]
+                })
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                ref: scrollRef,
+                className: "adk-doc-scroll",
+                onMouseUp: handleEditorMouseUp,
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-reader-wrap",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("aside", {
+                                className: "adk-doc-toc",
+                                children: liveHeadings.filter((h)=>h.level >= 1 && h.level <= 4).map((h)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-doc-toc-item",
+                                        "data-active": effectiveActiveHeadingId === h.blockId,
+                                        style: {
+                                            paddingLeft: Math.max(0, h.level - 2) * 12 + 6
+                                        },
+                                        onClick: ()=>scrollToBlock(h.blockId),
+                                        title: h.text,
+                                        children: h.text
+                                    }, h.blockId))
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("main", {
+                                className: "adk-doc-paper adk-doc-prosemirror",
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(EditorContent, {
+                                    editor: editor
+                                })
+                            }),
+                            (openComments.length > 0 || resolvedComments.length > 0) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("aside", {
+                                className: "adk-doc-margin-rail",
+                                children: [
+                                    openComments.map((c)=>renderCommentCard(c)),
+                                    resolvedComments.map((c)=>{
+                                        const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
+                                        const isOpen = expandedResolved.has(c.id);
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            style: {
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: 4
+                                            },
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                                    type: "button",
+                                                    className: "adk-doc-resolved-pill",
+                                                    onClick: ()=>setExpandedResolved((prev)=>{
+                                                            const next = new Set(prev);
+                                                            if (next.has(c.id)) next.delete(c.id);
+                                                            else next.add(c.id);
+                                                            return next;
+                                                        }),
+                                                    children: [
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                            style: {
+                                                                color: '#16a34a'
+                                                            },
+                                                            children: "✓"
+                                                        }),
+                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                                            style: {
+                                                                overflow: 'hidden',
+                                                                textOverflow: 'ellipsis',
+                                                                whiteSpace: 'nowrap'
+                                                            },
+                                                            children: [
+                                                                "已解决 \xb7 ",
+                                                                quote ? quote.slice(0, 24) : c.body?.slice(0, 24) || '批注'
+                                                            ]
+                                                        })
+                                                    ]
+                                                }),
+                                                isOpen && renderCommentCard(c)
+                                            ]
+                                        }, c.id);
+                                    })
+                                ]
+                            })
+                        ]
+                    }),
+                    unansweredAsks.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-bottom-pill adk-tabular",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                style: {
+                                    color: 'var(--adk-ink-2)',
+                                    fontWeight: 500
+                                },
+                                children: [
+                                    unansweredAsks.length,
+                                    " 个问题"
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-doc-bottom-pill-btn",
+                                onClick: ()=>scrollToBlock(unansweredAsks[0].blockId),
+                                children: "前往选择"
+                            })
+                        ]
                     })
                 ]
             }),
-            selectionPop && mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                className: "adk-doc-selection-pop",
+            selectionPop && mode === 'editor' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                type: "button",
+                className: "adk-doc-selection-popover",
                 style: {
                     left: selectionPop.x,
-                    top: selectionPop.y
+                    top: selectionPop.y,
+                    transform: 'translateX(-50%)'
                 },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                    type: "button",
-                    className: "adk-btn adk-btn-primary adk-btn-sm",
-                    style: {
-                        borderRadius: 999,
-                        height: 26,
-                        padding: '0 10px'
-                    },
-                    onMouseDown: (e)=>{
-                        e.preventDefault();
-                        onRequestComment({
-                            kind: 'block',
-                            blockId: selectionPop.blockId,
-                            quote: selectionPop.quote
-                        });
-                        setSelectionPop(null);
-                    },
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
-                            size: 12
-                        }),
-                        "批注选中文字"
-                    ]
-                })
+                onMouseDown: (e)=>{
+                    e.preventDefault();
+                    onRequestComment({
+                        kind: 'block',
+                        blockId: selectionPop.blockId,
+                        quote: selectionPop.quote
+                    });
+                    setSelectionPop(null);
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                        size: 12
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        children: "批注选中文字"
+                    })
+                ]
             })
         ]
     });
@@ -48017,7 +49828,16 @@ html.dark {
   }
 
   .adk-doc-paper {
-    grid-column: 2 / 4;
+    grid-column: 2;
+  }
+
+  .adk-doc-margin-rail {
+    grid-column: 3;
+    position: sticky;
+    top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
 
   .adk-doc-row {
@@ -48419,6 +50239,548 @@ html.dark {
 .adk-composer-pill:hover {
   background: var(--adk-surface-hover);
   border-color: var(--adk-accent);
+}
+
+/* ── Artideck Unified Tiptap Toolbar & Live Editor ─────────────────────── */
+.adk-doc-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.adk-tool-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--adk-border);
+  margin: 0 6px;
+  flex-shrink: 0;
+}
+
+.adk-tool-select {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--adk-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  font-family: inherit;
+}
+
+.adk-tool-select:hover,
+.adk-tool-select:focus {
+  background: var(--adk-surface-subtle);
+  border-color: var(--adk-border);
+}
+
+.adk-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--adk-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  gap: 4px;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.adk-tool-btn:hover:not(:disabled) {
+  background: var(--adk-surface-subtle);
+  color: var(--adk-ink);
+}
+
+.adk-tool-btn[data-active='true'] {
+  background: var(--adk-accent-soft);
+  color: var(--adk-accent);
+  border-color: rgba(201, 100, 59, 0.25);
+}
+
+.adk-tool-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.adk-doc-prosemirror {
+  position: relative;
+}
+
+.adk-doc-prosemirror .ProseMirror {
+  outline: none;
+  min-height: 520px;
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--adk-ink);
+  word-break: break-word;
+}
+
+.adk-doc-prosemirror .ProseMirror > * + * {
+  margin-top: 12px;
+}
+
+.adk-doc-prosemirror .ProseMirror p {
+  margin: 0;
+}
+
+.adk-doc-prosemirror .ProseMirror h1,
+.adk-doc-prosemirror .ProseMirror h2,
+.adk-doc-prosemirror .ProseMirror h3,
+.adk-doc-prosemirror .ProseMirror h4 {
+  position: relative;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--adk-ink);
+  margin: 22px 0 8px;
+  line-height: 1.35;
+}
+
+.adk-doc-prosemirror .ProseMirror h1 { font-size: 24px; }
+.adk-doc-prosemirror .ProseMirror h2 { font-size: 19px; }
+.adk-doc-prosemirror .ProseMirror h3 { font-size: 16px; }
+.adk-doc-prosemirror .ProseMirror h4 { font-size: 14.5px; }
+
+.adk-doc-prosemirror .ProseMirror h1::before,
+.adk-doc-prosemirror .ProseMirror h2::before,
+.adk-doc-prosemirror .ProseMirror h3::before,
+.adk-doc-prosemirror .ProseMirror h4::before {
+  position: absolute;
+  left: -28px;
+  top: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--adk-muted);
+  opacity: 0.45;
+  user-select: none;
+  pointer-events: none;
+}
+
+.adk-doc-prosemirror .ProseMirror h1::before { content: 'H1'; }
+.adk-doc-prosemirror .ProseMirror h2::before { content: 'H2'; }
+.adk-doc-prosemirror .ProseMirror h3::before { content: 'H3'; }
+.adk-doc-prosemirror .ProseMirror h4::before { content: 'H4'; }
+
+.adk-doc-prosemirror .ProseMirror ul,
+.adk-doc-prosemirror .ProseMirror ol {
+  padding-left: 22px;
+  margin: 6px 0;
+}
+
+.adk-doc-prosemirror .ProseMirror li + li {
+  margin-top: 4px;
+}
+
+.adk-doc-blockquote,
+.adk-doc-prosemirror .ProseMirror blockquote {
+  margin: 8px 0;
+  padding: 6px 14px;
+  border-left: 3px solid var(--adk-border-strong);
+  color: var(--adk-ink-2);
+  background: var(--adk-surface-2);
+  border-radius: 0 8px 8px 0;
+}
+
+.adk-doc-codeblock,
+.adk-doc-prosemirror .ProseMirror pre {
+  margin: 8px 0;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--adk-border);
+  background: var(--adk-code-bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.adk-doc-prosemirror .ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--adk-border);
+  margin: 18px 0;
+}
+
+.adk-doc-prosemirror .ProseMirror [data-commented-block='true'] {
+  background: var(--adk-warn-soft);
+  border-radius: 6px;
+  box-shadow: -6px 0 0 var(--adk-warn-soft), 6px 0 0 var(--adk-warn-soft);
+}
+
+.adk-inline-link {
+  color: var(--adk-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Editable DocAlert callout card */
+.adk-doc-alert-node {
+  border-radius: 10px;
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  border-left-width: 3px;
+  background: rgba(59, 130, 246, 0.045);
+  padding: 10px 14px 12px;
+  margin: 10px 0;
+}
+
+.adk-doc-alert-node[data-type='tip'],
+.adk-doc-alert-node[data-type='success'] {
+  border-color: rgba(22, 163, 74, 0.3);
+  background: rgba(22, 163, 74, 0.045);
+}
+
+.adk-doc-alert-node[data-type='warning'] {
+  border-color: rgba(217, 119, 6, 0.34);
+  background: rgba(217, 119, 6, 0.055);
+}
+
+.adk-doc-alert-node[data-type='danger'] {
+  border-color: rgba(220, 38, 38, 0.34);
+  background: rgba(220, 38, 38, 0.05);
+}
+
+.adk-doc-alert-header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.adk-doc-alert-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 1px 4px;
+  margin-left: -4px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #2563eb;
+  cursor: pointer;
+}
+
+.adk-doc-alert-node[data-type='tip'] .adk-doc-alert-badge,
+.adk-doc-alert-node[data-type='success'] .adk-doc-alert-badge { color: #16a34a; }
+.adk-doc-alert-node[data-type='warning'] .adk-doc-alert-badge { color: #d97706; }
+.adk-doc-alert-node[data-type='danger'] .adk-doc-alert-badge { color: #dc2626; }
+
+.adk-doc-alert-body > * + * {
+  margin-top: 6px;
+}
+
+/* Interactive Inline Ask Pill + Popover */
+.adk-doc-ask-anchor {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+  margin: 0 3px;
+}
+
+.adk-ask-inline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--adk-border-strong);
+  background: var(--adk-surface-2);
+  color: var(--adk-ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.adk-ask-inline-pill:hover,
+.adk-ask-inline-pill.is-chosen {
+  border-color: var(--adk-accent);
+  background: var(--adk-accent-soft);
+}
+
+.adk-ask-inline-icon {
+  font-size: 10.5px;
+  opacity: 0.7;
+  display: inline-flex;
+  align-items: center;
+}
+
+.adk-ask-inline-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--adk-muted);
+}
+
+.adk-ask-inline-status {
+  font-size: 11.5px;
+  color: var(--adk-muted);
+}
+
+.adk-doc-ask-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 280px;
+  max-width: 360px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--adk-border-strong);
+  background: var(--adk-surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adk-doc-ask-popover-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--adk-ink);
+}
+
+.adk-doc-ask-popover-sub {
+  font-size: 11px;
+  color: var(--adk-muted);
+  flex-shrink: 0;
+}
+
+.adk-doc-ask-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.adk-doc-ask-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--adk-accent);
+}
+
+.adk-doc-ask-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: var(--adk-surface-2);
+  color: var(--adk-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.adk-doc-ask-opt:hover {
+  border-color: var(--adk-border-strong);
+}
+
+.adk-doc-ask-opt.is-chosen {
+  border-color: var(--adk-accent);
+  background: var(--adk-accent-soft);
+}
+
+/* Rich Custom Block Cards inside Tiptap */
+.adk-doc-rich-card {
+  border-radius: 11px;
+  border: 1px solid var(--adk-border);
+  background: var(--adk-surface);
+  overflow: hidden;
+  box-shadow: var(--adk-shadow-sm);
+}
+
+.adk-doc-rich-card.is-selected,
+.adk-doc-embed-wb.is-selected,
+.adk-doc-steps.is-selected,
+.adk-doc-table-wrap.is-selected {
+  outline: 2px solid var(--adk-accent-soft);
+  border-color: var(--adk-accent);
+}
+
+.adk-doc-rich-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  background: var(--adk-surface-2);
+  border-bottom: 1px solid var(--adk-border);
+  font-size: 11.5px;
+}
+
+.adk-doc-rich-card-title {
+  color: var(--adk-muted);
+  font-weight: 600;
+}
+
+.adk-doc-rich-action {
+  border: 1px solid var(--adk-border);
+  background: var(--adk-surface);
+  color: var(--adk-ink-2);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.adk-doc-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+.adk-doc-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 11.5px;
+  top: 26px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--adk-border-strong);
+}
+
+.adk-doc-step-title-input {
+  border: 0;
+  background: transparent;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--adk-ink);
+  padding: 1px 0 4px;
+  outline: none;
+  font-family: inherit;
+}
+
+.adk-doc-step-title-input:focus {
+  border-bottom: 1px dashed var(--adk-accent);
+}
+
+.adk-doc-step-body {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--adk-ink-2);
+}
+
+.adk-doc-table-wrap {
+  border: 1px solid var(--adk-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--adk-surface);
+}
+
+.adk-doc-details {
+  border: 1px solid var(--adk-border);
+  border-radius: 9px;
+  padding: 8px 12px;
+  background: var(--adk-surface-2);
+}
+
+.adk-doc-details > summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--adk-ink);
+}
+
+.adk-doc-details-body {
+  margin-top: 8px;
+  font-size: 13.5px;
+}
+
+.adk-doc-math-block {
+  margin: 8px 0;
+  padding: 12px 16px;
+  border-radius: 9px;
+  background: var(--adk-surface-2);
+  border: 1px solid var(--adk-border);
+  text-align: center;
+  cursor: pointer;
+}
+
+.adk-footnote-section {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--adk-border);
+  font-size: 12.5px;
+  color: var(--adk-muted);
+}
+
+.adk-tiptap-inline-node {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+.adk-inline-math-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--adk-border-strong);
+  background: var(--adk-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.adk-doc-selection-popover {
+  position: fixed;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--adk-border-strong);
+  background: var(--adk-ink);
+  color: var(--adk-surface);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+.adk-doc-bottom-pill {
+  position: sticky;
+  bottom: 16px;
+  margin: 16px auto 0;
+  width: fit-content;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--adk-border-strong);
+  background: var(--adk-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+  font-size: 12.5px;
+}
+
+.adk-doc-bottom-pill-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: var(--adk-ink);
+  color: var(--adk-surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 `;
 function ensureCraftStyles() {

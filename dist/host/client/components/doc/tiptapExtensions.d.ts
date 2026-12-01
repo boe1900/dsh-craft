@@ -1,0 +1,15 @@
+import React from 'react';
+import { Extension, Mark, Node } from '@tiptap/core';
+import type { DocAsk, DocRef } from '../../../shared/schema.js';
+export interface DocEditorBridge {
+    getWhiteboards: () => Record<string, unknown>;
+    getAsks?: () => DocAsk[];
+    onSelectAsk: (blockId: string, askId: string, chosenValue: string) => void;
+    onOpenRef: (ref: DocRef) => void;
+    onJumpFootnote: (refNum: string) => void;
+}
+export declare const UnderlineMark: Mark<any, any>;
+export declare const HighlightMark: Mark<any, any>;
+export declare const SafeLinkMark: Mark<any, any>;
+export declare const ArtideckBlockAttrExtension: Extension<any, any>;
+export declare function createArtideckExtensions(bridgeRef: React.MutableRefObject<DocEditorBridge>): (Mark<any, any> | Node<any, any> | Extension<any, any>)[];

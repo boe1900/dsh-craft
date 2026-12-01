@@ -12,6 +12,11 @@ import {
   serializeDocToXml,
   updateAskInXml,
 } from '../src/shared/doc-xml.js';
+import {
+  docXmlToTiptapJson,
+  tiptapJsonToDocXml,
+  tiptapJsonToLiveHeadings,
+} from '../src/client/components/doc/tiptapCodec.js';
 
 const PULSEWATCH_SAMPLE_XML = `<doc>
   <h1 id="GgQtu1Ci">PulseWatch 边缘延迟与可用性监控架构</h1>
@@ -292,5 +297,22 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
     expect(cleanedSvg).not.toContain('<script');
     expect(cleanedSvg).not.toContain('onload=');
     expect(cleanedSvg).toContain('<rect');
+  });
+
+  it('round-trips PULSEWATCH_SAMPLE_XML through Tiptap JSON codec without losing rich nodes', () => {
+    const json = docXmlToTiptapJson(PULSEWATCH_SAMPLE_XML);
+    expect(json.type).toBe('doc');
+    expect(json.content?.length).toBeGreaterThan(5);
+
+    const headings = tiptapJsonToLiveHeadings(json);
+    expect(headings.some((h) => h.text.includes('PulseWatch'))).toBe(true);
+
+    const roundTripped = tiptapJsonToDocXml(json);
+    expect(roundTripped).toContain('<alert id="F24eWjvE" type="note">');
+    expect(roundTripped).toContain('whiteboard="pulsewatch-topology"');
+    expect(roundTripped).toContain('<mermaid id="Hh8pSSuD">');
+    expect(roundTripped).toContain('<chart id="fWVRJASo"><![CDATA[');
+    expect(roundTripped).toContain('<b>Artideck</b>');
+    expect(roundTripped).toContain('<code>document</code>');
   });
 });

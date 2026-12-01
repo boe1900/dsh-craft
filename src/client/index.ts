@@ -164,8 +164,30 @@ function CraftSidebarIcon(props: { size?: number }): React.ReactElement {
   );
 }
 
+function syncCraftThemeAttr(colorScheme?: string): void {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  const docEl = document.documentElement;
+  let dark = colorScheme === 'dark';
+  if (!colorScheme) {
+    const htmlTheme = typeof docEl.getAttribute === 'function' ? docEl.getAttribute('data-theme') : null;
+    if (htmlTheme === 'dark' || docEl.classList?.contains?.('dark')) {
+      dark = true;
+    } else if (htmlTheme === 'light') {
+      dark = false;
+    } else if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+  }
+  if (docEl.dataset) {
+    docEl.dataset.craftTheme = dark ? 'dark' : 'light';
+  } else if (typeof docEl.setAttribute === 'function') {
+    docEl.setAttribute('data-craft-theme', dark ? 'dark' : 'light');
+  }
+}
+
 export function apply(ctx: Context): void {
   ensureCraftStyles();
+  syncCraftThemeAttr();
 
   let connectionSvc = (ctx as unknown as {
     get?(k: string): { rpc?: RpcCaller } | undefined;
@@ -232,6 +254,16 @@ export function apply(ctx: Context): void {
       });
       maybeInject.call(ctx, ['sidebarRight'], (c) => {
         sidebarRightSvc = c.sidebarRight as SidebarRightServiceLike | undefined;
+      });
+      maybeInject.call(ctx, ['theme'], (c) => {
+        const themeSvc = c.theme as { getTheme?(): { active?: { colorScheme?: string } } } | undefined;
+        syncCraftThemeAttr(themeSvc?.getTheme?.()?.active?.colorScheme);
+        const onFn = (ctx as unknown as { on?(evt: string, cb: () => void): void }).on;
+        if (typeof onFn === 'function') {
+          onFn.call(ctx, 'theme/change', () => {
+            syncCraftThemeAttr(themeSvc?.getTheme?.()?.active?.colorScheme);
+          });
+        }
       });
       maybeInject.call(ctx, ['sidebarRightTabs'], (c) => {
         const tabs = c.sidebarRightTabs as SidebarRightTabsServiceLike | undefined;

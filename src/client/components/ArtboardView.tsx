@@ -7,6 +7,7 @@ import type {
   CommentAnchor,
   DiagnosticItem,
 } from '../../shared/schema.js';
+import { IconCheck, IconExpand } from './CraftIcons.js';
 
 interface ArtboardViewProps {
   artifact: Artifact;
@@ -32,6 +33,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
     quote?: string;
     computedStyle?: Record<string, string>;
   } | null>(null);
+  const [expandedVariantId, setExpandedVariantId] = useState<string | null>(null);
   const [tweakProp, setTweakProp] = useState('color');
   const [tweakVal, setTweakVal] = useState('');
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
@@ -133,40 +135,61 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
     });
   };
 
+  const visibleVariants = expandedVariantId
+    ? payload.variants.filter((v) => v.id === expandedVariantId)
+    : payload.variants;
+  const chosenCount = payload.selectedVariantId ? 1 : 0;
+
   return (
-    <div className="adk-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <div>
-          <strong>设计任务：</strong>
-          <span style={{ opacity: 0.85 }}>{payload.prompt}</span>
+    <div
+      className="adk-scroll-area adk-dot-canvas"
+      style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 10,
+          padding: '10px 14px',
+          borderRadius: 11,
+          border: '1px solid var(--adk-border)',
+          background: 'var(--adk-surface)',
+          boxShadow: 'var(--adk-shadow-sm)',
+        }}
+      >
+        <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+          <span style={{ color: 'var(--adk-muted)', marginRight: 6, fontWeight: 500 }}>Prompt</span>
+          <span style={{ fontWeight: 500 }}>{payload.prompt}</span>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <span className={`adk-badge ${payload.roundStatus === 'submitted' ? 'adk-badge-ok' : ''}`}>
-            {payload.roundStatus === 'submitted' ? '已提交轮次 (可撤回)' : '选型草稿中'}
+            {payload.roundStatus === 'submitted' ? '已提交轮次' : '方案选型中'}
           </span>
           {payload.roundStatus === 'submitted' && (
             <button
               type="button"
-              className="adk-btn"
+              className="adk-btn adk-btn-sm"
               onClick={() => void onCommitEdit({ kind: 'artboard_withdraw' })}
             >
-              撤回重选 (Withdraw)
+              撤回重选
             </button>
           )}
         </div>
       </div>
 
       {payload.edges.length > 0 && (
-        <div
-          style={{
-            padding: '8px 12px',
-            borderRadius: 8,
-            border: '1px solid rgba(128,128,128,0.22)',
-            fontSize: 12,
-          }}
-        >
-          <strong>流程连线 (Flows)：</strong>
-          {payload.edges.map((e) => `${e.from} —[${e.label ?? ''}]→ ${e.to}`).join('  |  ')}
+        <div className="adk-note-callout" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <strong style={{ fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.75 }}>
+            Flow
+          </strong>
+          {payload.edges.map((e, i) => (
+            <span key={i} className="adk-badge">
+              {e.from} → {e.label ? `${e.label} → ` : ''}
+              {e.to}
+            </span>
+          ))}
         </div>
       )}
 
@@ -177,20 +200,21 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
             alignItems: 'center',
             gap: 8,
             flexWrap: 'wrap',
-            padding: '8px 12px',
-            borderRadius: 8,
-            border: '1px solid #3186ff',
-            background: 'rgba(49,134,255,0.08)',
+            padding: '9px 12px',
+            borderRadius: 10,
+            border: '1px solid var(--adk-accent)',
+            background: 'var(--adk-accent-soft)',
             fontSize: 12,
           }}
         >
           <span>
-            Inspector 选中：<code>{pickedElement.selector}</code>
+            已拾取 <code>{pickedElement.selector}</code>
           </span>
           <select
             value={tweakProp}
             onChange={(e) => setTweakProp(e.target.value)}
-            style={{ padding: '3px 6px', borderRadius: 6, background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
+            className="adk-input"
+            style={{ width: 140 }}
           >
             <option value="color">color</option>
             <option value="backgroundColor">backgroundColor</option>
@@ -199,17 +223,18 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
           </select>
           <input
             type="text"
-            placeholder="例如 #3186ff 或 16px"
+            placeholder="例如 #c9643b 或 16px"
             value={tweakVal}
             onChange={(e) => setTweakVal(e.target.value)}
-            style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit' }}
+            className="adk-input"
+            style={{ width: 150 }}
           />
-          <button type="button" className="adk-btn adk-btn-primary" onClick={() => void applyCssTweak()}>
-            预览微调并记录
+          <button type="button" className="adk-btn adk-btn-primary adk-btn-sm" onClick={() => void applyCssTweak()}>
+            预览微调
           </button>
           <button
             type="button"
-            className="adk-btn"
+            className="adk-btn adk-btn-sm"
             onClick={() => {
               const iframe = iframeRefs.current.get(pickedElement.variantId);
               iframe?.contentWindow?.postMessage(
@@ -224,14 +249,18 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
               });
             }}
           >
-            标记移除该元素
+            移除元素
           </button>
         </div>
       )}
 
-      <div className="adk-artboard-grid">
-        {payload.variants.map((v) => {
+      <div
+        className="adk-artboard-grid"
+        style={expandedVariantId ? { gridTemplateColumns: '1fr' } : undefined}
+      >
+        {visibleVariants.map((v) => {
           const isSelected = payload.selectedVariantId === v.id;
+          const isExpanded = expandedVariantId === v.id;
           const wrappedHtml = injectIframeBridge(v.html, {
             variantId: v.id,
             props: v.props,
@@ -243,40 +272,66 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
 
           return (
             <div key={v.id} className="adk-variant-card" data-selected={isSelected}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '8px 12px',
-                  borderBottom: '1px solid rgba(128,128,128,0.16)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <strong>{v.title}</strong>
-                  {v.recommended && <span className="adk-badge adk-badge-ok">Recommended</span>}
-                  {v.deviceFrame === 'phone' && <span className="adk-badge">iOS 402×874</span>}
+              <div className="adk-variant-head">
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, cursor: 'pointer' }}
+                  onClick={() => void onCommitEdit({ kind: 'artboard_select', variantId: v.id })}
+                >
+                  <span className="adk-radio-dot" data-checked={isSelected} />
+                  <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {v.title}
+                  </strong>
+                  {v.recommended && <span className="adk-badge adk-badge-accent">Recommended</span>}
+                  {v.deviceFrame === 'phone' && <span className="adk-badge">iOS</span>}
                   {commentCount > 0 && <span className="adk-badge adk-badge-warn">{commentCount} 批注</span>}
                 </div>
-                <button
-                  type="button"
-                  className={`adk-btn ${isSelected ? 'adk-btn-primary' : ''}`}
-                  onClick={() =>
-                    void onCommitEdit({ kind: 'artboard_select', variantId: v.id })
-                  }
-                >
-                  {isSelected ? '✓ 已选此方案' : '选择方案 (Pick)'}
-                </button>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    className={`adk-btn adk-btn-sm ${isSelected ? 'adk-btn-primary' : ''}`}
+                    onClick={() => void onCommitEdit({ kind: 'artboard_select', variantId: v.id })}
+                  >
+                    {isSelected ? (
+                      <>
+                        <IconCheck size={12} />
+                        已选
+                      </>
+                    ) : (
+                      '选择方案'
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+                    title={isExpanded ? '恢复网格视图' : '放大查看'}
+                    onClick={() => setExpandedVariantId(isExpanded ? null : v.id)}
+                  >
+                    <IconExpand size={12} />
+                  </button>
+                </div>
               </div>
+
               {v.summary && (
-                <div style={{ padding: '6px 12px', fontSize: 12, opacity: 0.78 }}>{v.summary}</div>
+                <div
+                  style={{
+                    padding: '7px 12px',
+                    fontSize: 12,
+                    color: 'var(--adk-ink-2)',
+                    borderBottom: '1px solid var(--adk-border)',
+                    background: 'var(--adk-surface-2)',
+                  }}
+                >
+                  {v.summary}
+                </div>
               )}
+
               <div
                 style={{
-                  padding: v.deviceFrame === 'phone' ? 16 : 0,
+                  padding: v.deviceFrame === 'phone' ? 18 : 0,
                   display: 'flex',
                   justifyContent: 'center',
-                  background: v.deviceFrame === 'phone' ? 'rgba(0,0,0,0.28)' : 'transparent',
+                  background: v.deviceFrame === 'phone' ? 'var(--adk-surface-subtle)' : '#ffffff',
                 }}
               >
                 <iframe
@@ -289,16 +344,33 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
                   srcDoc={wrappedHtml}
                   style={{
                     width: v.deviceFrame === 'phone' ? 402 : '100%',
-                    height: v.deviceFrame === 'phone' ? 560 : Math.min(Math.max(v.h, 320), 620),
+                    height:
+                      v.deviceFrame === 'phone'
+                        ? 560
+                        : isExpanded
+                          ? Math.min(Math.max(v.h, 460), 740)
+                          : Math.min(Math.max(v.h, 320), 580),
                     border: v.deviceFrame === 'phone' ? '8px solid #27272a' : '0',
                     borderRadius: v.deviceFrame === 'phone' ? 32 : 0,
-                    background: '#fff',
+                    background: '#ffffff',
                   }}
                 />
               </div>
             </div>
           );
         })}
+      </div>
+
+      <div className="adk-floating-dock-wrap">
+        <div className="adk-floating-dock adk-tabular">
+          <span style={{ fontWeight: 600 }}>
+            {payload.variants.find((v) => v.id === payload.selectedVariantId)?.title ?? '未选择方案'}
+          </span>
+          <span style={{ color: 'var(--adk-muted)' }}>·</span>
+          <span style={{ color: chosenCount > 0 ? 'var(--adk-accent)' : 'var(--adk-muted)', fontWeight: 500 }}>
+            {chosenCount} / 1 chosen
+          </span>
+        </div>
       </div>
     </div>
   );

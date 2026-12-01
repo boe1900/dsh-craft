@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { CommentAnchor, CommentPin } from '../../shared/schema.js';
+import { IconCheck } from './CraftIcons.js';
 
 interface PinOverlayProps {
   comments: CommentPin[];
@@ -16,9 +17,9 @@ function describeAnchor(anchor: CommentAnchor): string {
         ? `幻灯片 ${anchor.slideId} · 块 [${anchor.blockIds.join(', ')}]`
         : `幻灯片 ${anchor.slideId}`;
     case 'element':
-      return `方案 ${anchor.variantId} · ${anchor.selector}`;
+      return `${anchor.variantId} · ${anchor.selector}`;
     case 'block':
-      return `文档块 ${anchor.blockId}`;
+      return `块 #${anchor.blockId}`;
     case 'verify_item':
       return `验收项 ${anchor.itemId}`;
   }
@@ -72,64 +73,67 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <div
         style={{
-          padding: '8px 12px',
-          borderBottom: '1px solid rgba(128,128,128,0.16)',
+          padding: '9px 12px',
+          borderBottom: '1px solid var(--adk-border)',
           display: 'flex',
-          gap: 6,
+          gap: 4,
           flexWrap: 'wrap',
         }}
       >
-        {(
-          [
-            ['all', `全部 (${comments.length})`],
-            ['open', `未解决 (${comments.filter((c) => c.status === 'open').length})`],
-            ['agent', '待 Agent'],
-            ['resolved', '已解决'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={`adk-btn ${filter === key ? 'adk-btn-primary' : ''}`}
-            style={{ padding: '3px 8px', fontSize: 11 }}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
+        <div className="adk-seg" style={{ width: '100%', justifyContent: 'space-between' }}>
+          {(
+            [
+              ['all', `全部 ${comments.length}`],
+              ['open', `未解决 ${comments.filter((c) => c.status === 'open').length}`],
+              ['agent', '待 Agent'],
+              ['resolved', '已解决'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className="adk-seg-btn"
+              data-active={filter === key}
+              style={{ flex: 1, justifyContent: 'center', fontSize: 11, padding: '0 5px' }}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {pendingAnchor && (
         <form
           onSubmit={handleSubmitNew}
           style={{
-            margin: 10,
-            padding: 10,
-            borderRadius: 8,
-            border: '1px solid #3186ff',
-            background: 'rgba(49,134,255,0.08)',
+            margin: 12,
+            padding: 11,
+            borderRadius: 10,
+            border: '1.5px solid var(--adk-accent)',
+            background: 'var(--adk-accent-soft)',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
           }}
         >
-          <div style={{ fontSize: 11, fontWeight: 600 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--adk-ink)' }}>
             新建批注 · {describeAnchor(pendingAnchor)}
           </div>
           <textarea
             className="adk-notes-textarea"
-            placeholder="输入修改意见，点击确认后可随整体反馈一并提交给 Agent..."
+            placeholder="输入修改意见，可随整体反馈一并提交给 Agent..."
             value={draftBody}
             onChange={(e) => setDraftBody(e.target.value)}
             autoFocus
           />
           <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-            <button type="button" className="adk-btn" onClick={onCancelPending}>
+            <button type="button" className="adk-btn adk-btn-sm" onClick={onCancelPending}>
               取消
             </button>
             <button
               type="submit"
-              className="adk-btn adk-btn-primary"
+              className="adk-btn adk-btn-primary adk-btn-sm"
               disabled={submitting || !draftBody.trim()}
             >
               添加批注
@@ -138,56 +142,81 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
         </form>
       )}
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {visible.length === 0 ? (
-          <div style={{ opacity: 0.6, fontSize: 12, padding: 12, textAlign: 'center' }}>
-            暂无符合条件的批注。开启“批注模式”点击画布元素即可添加定点批注。
+          <div
+            style={{
+              color: 'var(--adk-muted)',
+              fontSize: 12,
+              padding: '24px 12px',
+              textAlign: 'center',
+              lineHeight: 1.6,
+            }}
+          >
+            暂无批注。开启「批注模式」点击画布或页面元素即可添加定点批注。
           </div>
         ) : (
           visible.map((c) => (
             <div
               key={c.id}
               style={{
-                border: '1px solid rgba(128,128,128,0.24)',
-                borderRadius: 8,
-                padding: 10,
+                border: '1px solid var(--adk-border)',
+                borderRadius: 10,
+                padding: 11,
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
-                background: c.status === 'resolved' ? 'rgba(128,128,128,0.03)' : 'rgba(128,128,128,0.08)',
-                opacity: c.status === 'resolved' ? 0.72 : 1,
+                gap: 7,
+                background: c.status === 'resolved' ? 'var(--adk-surface-2)' : 'var(--adk-surface)',
+                boxShadow: 'var(--adk-shadow-sm)',
+                opacity: c.status === 'resolved' ? 0.68 : 1,
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span style={{ fontSize: 11, opacity: 0.75 }}>{describeAnchor(c.anchor)}</span>
-                <div style={{ display: 'flex', gap: 4 }}>
+                <span
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--adk-muted)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {describeAnchor(c.anchor)}
+                </span>
+                <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                   {c.orphan && <span className="adk-badge adk-badge-warn">孤儿锚点</span>}
                   {c.status === 'resolved' ? (
-                    <span className="adk-badge adk-badge-ok">已解决</span>
+                    <span className="adk-badge adk-badge-ok">
+                      <IconCheck size={10} />
+                      已解决
+                    </span>
                   ) : (
-                    <span className={`adk-badge ${c.waitingOn === 'agent' ? '' : 'adk-badge-warn'}`}>
-                      {c.waitingOn === 'agent' ? '等待 Agent' : '等待你确认'}
+                    <span className={`adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`}>
+                      {c.waitingOn === 'agent' ? '等待 Agent' : 'Waiting on you'}
                     </span>
                   )}
                 </div>
               </div>
-              <div style={{ fontSize: 12, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{c.body}</div>
+
+              <div style={{ fontSize: 12.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', color: 'var(--adk-ink)' }}>
+                {c.body}
+              </div>
 
               {c.replies.map((r) => (
                 <div
                   key={r.id}
                   style={{
                     fontSize: 12,
-                    padding: '6px 8px',
-                    borderRadius: 6,
-                    background:
-                      r.author === 'agent' ? 'rgba(49,134,255,0.12)' : 'rgba(128,128,128,0.12)',
+                    padding: '6px 9px',
+                    borderRadius: 7,
+                    borderLeft: `2px solid ${r.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-border-strong)'}`,
+                    background: 'var(--adk-surface-subtle)',
                   }}
                 >
-                  <div style={{ fontSize: 10, opacity: 0.7, marginBottom: 2 }}>
-                    {r.author === 'agent' ? 'Agent 回复' : '你'}
+                  <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--adk-muted)', marginBottom: 2 }}>
+                    {r.author === 'agent' ? '↳ Agent' : '↳ 你'}
                   </div>
-                  <div style={{ whiteSpace: 'pre-wrap' }}>{r.body}</div>
+                  <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>{r.body}</div>
                 </div>
               ))}
 
@@ -197,15 +226,8 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                   placeholder="继续追问或补充..."
                   value={replyDrafts[c.id] ?? ''}
                   onChange={(e) => setReplyDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                  style={{
-                    flex: 1,
-                    fontSize: 11,
-                    padding: '4px 8px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(128,128,128,0.3)',
-                    background: 'transparent',
-                    color: 'inherit',
-                  }}
+                  className="adk-input"
+                  style={{ flex: 1, height: 26, fontSize: 11.5 }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -215,8 +237,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                 />
                 <button
                   type="button"
-                  className="adk-btn"
-                  style={{ padding: '4px 8px', fontSize: 11 }}
+                  className="adk-btn adk-btn-sm"
                   disabled={submitting || !(replyDrafts[c.id] ?? '').trim()}
                   onClick={() => void handleReply(c.id)}
                 >

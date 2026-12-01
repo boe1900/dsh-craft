@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import type { Artifact } from '../../shared/schema.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
+import { IconExpand, IconPlay, KindGlyph, kindDisplayName } from './CraftIcons.js';
 import { PresenterView } from './PresenterView.js';
 import { WorkspaceModal } from './WorkspaceModal.js';
-import type { Artifact } from '../../shared/schema.js';
 
 export interface ArtifactSummaryMeta {
   artifactId: string;
@@ -21,14 +22,6 @@ interface ArtifactCardProps {
   isError?: boolean;
   onOpenInRightSidebar?: (artifactId: string) => void;
 }
-
-const KIND_LABELS: Record<string, string> = {
-  slides: 'Slides PPT',
-  artboard: 'Artboard 画板',
-  html: 'HTML Bench',
-  document: 'Document 文档',
-  verify: 'Verify 验收',
-};
 
 export const ArtifactCard: React.FC<ArtifactCardProps> = ({
   client,
@@ -50,20 +43,37 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({
 
   return (
     <>
-      <div className="adk-card">
-        <div className="adk-card-head">
-          <div className="adk-card-title-row">
-            <span className="adk-badge">{KIND_LABELS[meta.kind] ?? meta.kind}</span>
-            <span className="adk-title">{meta.title || meta.artifactId}</span>
+      <div className="adk-root adk-chat-card">
+        <div className="adk-chat-card-head">
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0 }}>
+            <div className="adk-chat-kind-icon">
+              <KindGlyph kind={meta.kind} size={15} />
+            </div>
+            <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div className="adk-chat-card-title">{meta.title || meta.artifactId}</div>
+              <div className="adk-chat-card-meta adk-tabular">
+                <span>{kindDisplayName(meta.kind)}</span>
+                {meta.itemCount !== undefined && meta.itemCount > 0 && (
+                  <>
+                    <span>·</span>
+                    <span>{meta.itemCount} 项</span>
+                  </>
+                )}
+                {meta.rev !== undefined && (
+                  <>
+                    <span>·</span>
+                    <span>v{meta.rev}</span>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {phase !== 'result' && <span className="adk-badge">生成中...</span>}
-            {isError && <span className="adk-badge adk-badge-err">操作受阻</span>}
-            {meta.itemCount !== undefined && meta.itemCount > 0 && (
-              <span style={{ fontSize: 11, opacity: 0.72 }}>{meta.itemCount} 项</span>
-            )}
+
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+            {phase !== 'result' && <span className="adk-badge">生成中…</span>}
+            {isError && <span className="adk-badge adk-badge-err">异常</span>}
             {(meta.openComments ?? 0) > 0 && (
-              <span className="adk-badge adk-badge-warn">{meta.openComments} 条批注</span>
+              <span className="adk-badge adk-badge-warn">{meta.openComments} 批注</span>
             )}
             {(meta.warningCount ?? 0) > 0 && (
               <span className="adk-badge adk-badge-warn">{meta.warningCount} 告警</span>
@@ -71,10 +81,10 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({
           </div>
         </div>
 
-        <div className="adk-card-actions">
+        <div className="adk-chat-card-actions">
           <button
             type="button"
-            className="adk-btn adk-btn-primary"
+            className="adk-btn adk-btn-primary adk-btn-sm"
             disabled={!client || !meta.artifactId}
             onClick={() => {
               if (onOpenInRightSidebar && meta.artifactId) {
@@ -89,26 +99,25 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({
           {onOpenInRightSidebar && (
             <button
               type="button"
-              className="adk-btn"
+              className="adk-btn adk-btn-sm"
               disabled={!client || !meta.artifactId}
               onClick={() => setModalOpen(true)}
             >
+              <IconExpand size={11} />
               全屏工作区
             </button>
           )}
           {meta.kind === 'slides' && (
             <button
               type="button"
-              className="adk-btn"
+              className="adk-btn adk-btn-sm"
               disabled={!client || !meta.artifactId}
               onClick={() => void handleQuickPresent()}
             >
+              <IconPlay size={11} />
               直接放映
             </button>
           )}
-          <span style={{ fontSize: 11, opacity: 0.6 }}>
-            id: {meta.artifactId} {meta.rev ? `· rev ${meta.rev}` : ''}
-          </span>
         </div>
       </div>
 

@@ -1,10 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { Artifact, CommentAnchor } from '../../shared/schema.js';
+import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { useArtifactSync } from '../hooks/useArtifactSync.js';
 import { renderBodyPortal } from '../utils/portal.js';
 import { ArtboardView } from './ArtboardView.js';
+import {
+  IconCheck,
+  IconClose,
+  IconComment,
+  IconExpand,
+  IconPin,
+  IconSliders,
+  KindGlyph,
+} from './CraftIcons.js';
 import { DocumentView } from './DocumentView.js';
 import { HtmlBenchView } from './HtmlBenchView.js';
 import { PinOverlay } from './PinOverlay.js';
@@ -53,6 +62,17 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
+  // Default to Parameters inspector when opening an HTML workbench with tweak controls.
+  useEffect(() => {
+    if (artifact?.payload.kind === 'html') {
+      const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
+      const openComments = artifact.comments.filter((c) => c.status === 'open').length;
+      if (hasTweaks && openComments === 0) {
+        setSidebarTab('tweaks');
+      }
+    }
+  }, [artifact?.id, artifact?.payload.kind]);
+
   const handleRequestComment = (anchor: CommentAnchor) => {
     setPendingAnchor(anchor);
     setSidebarTab('comments');
@@ -66,9 +86,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     try {
       const res = await submitFeedback({ action: 'submit' });
       if (res?.wake.delivered) {
-        setSubmitMessage(`已提交反馈并唤醒 Agent (${res.wake.mode})。`);
+        setSubmitMessage(`已提交反馈并唤醒 Agent (${res.wake.mode})`);
       } else {
-        setSubmitMessage('已保存反馈到本地 Artifact（当前无活跃 Agent 连接）。');
+        setSubmitMessage('已保存反馈到本地 Artifact');
       }
     } catch (err) {
       setSubmitMessage(err instanceof Error ? err.message : String(err));
@@ -152,64 +172,87 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const totalDiagnostics =
     (artifact?.diagnostics.staticIssues.length ?? 0) +
     (artifact?.diagnostics.runtimeIssues.length ?? 0);
+  const openCommentsCount = artifact?.comments.filter((c) => c.status === 'open').length ?? 0;
+  const supportsTweaks =
+    artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
 
   return (
     <div className={compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full'}>
-      <div className="adk-modal-header">
+      <div className={compact ? 'adk-modal-header adk-modal-header-compact' : 'adk-modal-header'}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span className="adk-badge">
-            {artifact?.payload.kind.toUpperCase() ?? 'LOADING'}
-          </span>
-          <strong className="adk-title">{artifact?.title ?? activeArtifactId}</strong>
           {artifact && (
-            <span style={{ fontSize: 11, opacity: 0.65, flexShrink: 0 }}>rev {artifact.rev}</span>
+            <span style={{ color: 'var(--adk-accent)', display: 'inline-flex', alignItems: 'center' }}>
+              <KindGlyph kind={artifact.payload.kind} size={15} />
+            </span>
+          )}
+          <span className="adk-modal-title">{artifact?.title ?? activeArtifactId}</span>
+          {artifact && (
+            <span className="adk-badge adk-tabular">v{artifact.rev}</span>
           )}
           {totalDiagnostics > 0 && (
-            <span className="adk-badge adk-badge-warn">
-              {totalDiagnostics} 项诊断提示
-            </span>
+            <span className="adk-badge adk-badge-warn">{totalDiagnostics} 提示</span>
           )}
           {conflictNotice && (
             <span className="adk-badge adk-badge-warn">{conflictNotice}</span>
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
           <button
             type="button"
-            className={`adk-btn ${pinMode ? 'adk-btn-primary' : ''}`}
+            className={`adk-btn adk-btn-sm ${pinMode ? 'adk-btn-accent' : ''}`}
             onClick={() => setPinMode((v) => !v)}
+            title="点击画布元素添加批注"
           >
-            {pinMode ? '✓ 批注已开启' : '定点批注'}
+            <IconPin size={12} />
+            {pinMode ? '批注中' : '批注'}
           </button>
-          {compact && (
+
+          <button
+            type="button"
+            className={`adk-btn adk-btn-sm ${drawerOpen ? 'adk-btn-primary' : ''}`}
+            onClick={() => setDrawerOpen((v) => !v)}
+            title="打开批注与参数面板"
+          >
+            {supportsTweaks ? <IconSliders size={12} /> : <IconComment size={12} />}
+            <span className="adk-tabular">
+              {openCommentsCount > 0 ? openCommentsCount : supportsTweaks ? '面板' : '批注'}
+            </span>
+          </button>
+
+          {onExpandModal && (
             <button
               type="button"
-              className={`adk-btn ${drawerOpen ? 'adk-btn-primary' : ''}`}
-              onClick={() => setDrawerOpen((v) => !v)}
+              className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+              onClick={onExpandModal}
+              title="全屏窗口"
             >
-              批注/调参 ({artifact?.comments.filter((c) => c.status === 'open').length ?? 0})
-            </button>
-          )}
-          {onExpandModal && (
-            <button type="button" className="adk-btn" onClick={onExpandModal}>
-              全屏窗口
+              <IconExpand size={13} />
             </button>
           )}
           {onClose && (
-            <button type="button" className="adk-btn" onClick={onClose}>
-              关闭
+            <button
+              type="button"
+              className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+              onClick={onClose}
+              title="关闭"
+            >
+              <IconClose size={13} />
             </button>
           )}
         </div>
       </div>
 
-      <div className={compact ? 'adk-modal-body adk-modal-body-compact' : 'adk-modal-body'}>
+      <div className="adk-modal-body">
         <div className="adk-modal-main">
           {loading && !artifact ? (
-            <div style={{ padding: 32, opacity: 0.7 }}>正在加载 Artifact...</div>
+            <div style={{ padding: 32, color: 'var(--adk-muted)', fontSize: 13 }}>
+              正在加载 Artifact...
+            </div>
           ) : error && !artifact ? (
-            <div style={{ padding: 32, color: '#f87171' }}>加载失败：{error}</div>
+            <div style={{ padding: 32, color: 'var(--adk-err)', fontSize: 13 }}>
+              加载失败：{error}
+            </div>
           ) : artifact ? (
             renderMainContent(artifact)
           ) : null}
@@ -220,27 +263,45 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             <div
               style={{
                 display: 'flex',
-                borderBottom: '1px solid rgba(128,128,128,0.16)',
-                padding: '6px 10px',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottom: '1px solid var(--adk-border)',
+                padding: '7px 10px',
                 gap: 6,
               }}
             >
-              <button
-                type="button"
-                className={`adk-btn ${sidebarTab === 'comments' ? 'adk-btn-primary' : ''}`}
-                style={{ flex: 1, justifyContent: 'center' }}
-                onClick={() => setSidebarTab('comments')}
-              >
-                批注 ({artifact.comments.filter((c) => c.status === 'open').length})
-              </button>
-              {(artifact.payload.kind === 'slides' || artifact.payload.kind === 'html') && (
+              <div className="adk-seg" style={{ flex: 1 }}>
                 <button
                   type="button"
-                  className={`adk-btn ${sidebarTab === 'tweaks' ? 'adk-btn-primary' : ''}`}
+                  className="adk-seg-btn"
+                  data-active={sidebarTab === 'comments'}
                   style={{ flex: 1, justifyContent: 'center' }}
-                  onClick={() => setSidebarTab('tweaks')}
+                  onClick={() => setSidebarTab('comments')}
                 >
-                  样式调参
+                  <IconComment size={12} />
+                  批注 ({openCommentsCount})
+                </button>
+                {supportsTweaks && (
+                  <button
+                    type="button"
+                    className="adk-seg-btn"
+                    data-active={sidebarTab === 'tweaks'}
+                    style={{ flex: 1, justifyContent: 'center' }}
+                    onClick={() => setSidebarTab('tweaks')}
+                  >
+                    <IconSliders size={12} />
+                    调参
+                  </button>
+                )}
+              </div>
+              {compact && (
+                <button
+                  type="button"
+                  className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+                  onClick={() => setDrawerOpen(false)}
+                  title="收起抽屉"
+                >
+                  <IconClose size={12} />
                 </button>
               )}
             </div>
@@ -293,9 +354,17 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       </div>
 
       <div className="adk-modal-footer">
-        <div style={{ fontSize: 12, opacity: 0.78, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {submitMessage ??
-            '编辑与批注已原子保存；点击右侧按钮立即通知 Agent 修改。'}
+        <div
+          style={{
+            fontSize: 12,
+            color: 'var(--adk-muted)',
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {submitMessage ?? '所有编辑与批注已即时保存；就绪后可提交给 Agent 处理。'}
         </div>
         <button
           type="button"
@@ -303,7 +372,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           disabled={!artifact || submitting}
           onClick={() => void handleSubmitFeedback()}
         >
-          {submitting ? '提交中...' : '提交反馈给 Agent'}
+          <IconCheck size={12} />
+          {submitting ? '提交中...' : '提交反馈'}
         </button>
       </div>
     </div>
@@ -323,7 +393,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
 }) =>
   renderBodyPortal(
     <div className="adk-modal-backdrop" onClick={onClose}>
-      <div className="adk-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="adk-modal-window" onClick={(e) => e.stopPropagation()}>
         <WorkspaceSurface
           client={client}
           artifactId={artifactId}

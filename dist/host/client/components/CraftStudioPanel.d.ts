@@ -6,7 +6,6 @@ export interface CraftRecipe {
     badge: string;
     title: string;
     subtitle: string;
-    highlights: string[];
     defaultTopic: string;
     template: string;
 }

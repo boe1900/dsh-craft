@@ -104,44 +104,48 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
   }, [onCommitEdit, onRequestComment, onReportDiagnostics]);
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      {artifact.diagnostics.runtimeIssues.length > 0 && (
-        <div
-          style={{
-            padding: '6px 14px',
-            background: 'rgba(239,68,68,0.16)',
-            color: '#fca5a5',
-            fontSize: 12,
+    <div className="adk-html-workbench">
+      <div className="adk-html-stage-wrap">
+        {artifact.diagnostics.runtimeIssues.length > 0 && (
+          <div
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              border: '1px solid rgba(220,38,38,0.28)',
+              background: 'var(--adk-err-soft)',
+              color: 'var(--adk-err)',
+              fontSize: 12,
+            }}
+          >
+            运行时异常：{artifact.diagnostics.runtimeIssues.map((i) => i.message).join(' | ')}
+          </div>
+        )}
+        <iframe
+          ref={iframeRef}
+          title={artifact.title}
+          sandbox="allow-scripts"
+          srcDoc={wrappedHtml}
+          className="adk-html-frame"
+          onLoad={() => {
+            iframeRef.current?.contentWindow?.postMessage(
+              {
+                target: 'dsh-craft-iframe',
+                type: 'RESTORE_STATE',
+                controlState: payload.controlState,
+              },
+              '*',
+            );
+            iframeRef.current?.contentWindow?.postMessage(
+              {
+                target: 'dsh-craft-iframe',
+                type: 'APPLY_TWEAKS',
+                tweakValues: payload.tweakValues,
+              },
+              '*',
+            );
           }}
-        >
-          运行时异常：{artifact.diagnostics.runtimeIssues.map((i) => i.message).join(' | ')}
-        </div>
-      )}
-      <iframe
-        ref={iframeRef}
-        title={artifact.title}
-        sandbox="allow-scripts"
-        srcDoc={wrappedHtml}
-        onLoad={() => {
-          iframeRef.current?.contentWindow?.postMessage(
-            {
-              target: 'dsh-craft-iframe',
-              type: 'RESTORE_STATE',
-              controlState: payload.controlState,
-            },
-            '*',
-          );
-          iframeRef.current?.contentWindow?.postMessage(
-            {
-              target: 'dsh-craft-iframe',
-              type: 'APPLY_TWEAKS',
-              tweakValues: payload.tweakValues,
-            },
-            '*',
-          );
-        }}
-        style={{ flex: 1, width: '100%', border: 0, background: '#fff' }}
-      />
+        />
+      </div>
     </div>
   );
 };

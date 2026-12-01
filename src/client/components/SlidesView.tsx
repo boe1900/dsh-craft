@@ -11,6 +11,16 @@ import type {
 } from '../../shared/schema.js';
 import { exportSlidesToPdf } from '../utils/exportPdf.js';
 import { exportSlidesToPptx } from '../utils/exportPptx.js';
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconComment,
+  IconDownload,
+  IconEyeOff,
+  IconGrid,
+  IconPlay,
+  IconSlides,
+} from './CraftIcons.js';
 import { PresenterView, SlideStaticStage } from './PresenterView.js';
 
 interface SlidesViewProps {
@@ -40,6 +50,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
 }) => {
   const [viewMode, setViewMode] = useState<'editor' | 'grid'>('editor');
   const [presenterMode, setPresenterMode] = useState<'off' | 'presenter' | 'audience'>('off');
+  const [showNotes, setShowNotes] = useState(false);
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
@@ -56,12 +67,12 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     origY: number;
   } | null>(null);
 
-  const activeSlide: Slide = useMemo(
-    () =>
-      payload.slides.find((s) => s.slideId === selectedSlideId) ??
-      payload.slides[0]!,
-    [payload.slides, selectedSlideId],
-  );
+  const activeIndex = useMemo(() => {
+    const idx = payload.slides.findIndex((s) => s.slideId === selectedSlideId);
+    return idx >= 0 ? idx : 0;
+  }, [payload.slides, selectedSlideId]);
+
+  const activeSlide: Slide = payload.slides[activeIndex] ?? payload.slides[0]!;
 
   useEffect(() => {
     setNotesDraft(activeSlide.notes);
@@ -75,9 +86,9 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     const update = () => {
       const rect = el.getBoundingClientRect();
       const nextScale = Math.min(
-        Math.max((rect.width - 36) / 1280, 0.2),
-        Math.max((rect.height - 36) / 720, 0.2),
-        1.1,
+        Math.max((rect.width - 40) / 1280, 0.2),
+        Math.max((rect.height - 32) / 720, 0.2),
+        1.08,
       );
       setScale(Number.isFinite(nextScale) ? nextScale : 0.65);
     };
@@ -85,7 +96,27 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [viewMode]);
+  }, [viewMode, showNotes]);
+
+  // Keyboard slide navigation when not actively typing.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (presenterMode !== 'off' || editingBlockId) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable) {
+        return;
+      }
+      if (e.key === 'ArrowLeft' && activeIndex > 0) {
+        e.preventDefault();
+        onSelectSlide(payload.slides[activeIndex - 1]!.slideId);
+      } else if (e.key === 'ArrowRight' && activeIndex < payload.slides.length - 1) {
+        e.preventDefault();
+        onSelectSlide(payload.slides[activeIndex + 1]!.slideId);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeIndex, editingBlockId, onSelectSlide, payload.slides, presenterMode]);
 
   // Real-time 1280x720 overflow measurement reported back to host diagnostics.
   useEffect(() => {
@@ -118,8 +149,8 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   const isDark =
     payload.theme === 'dark' ||
     (payload.theme === 'auto' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+      typeof document !== 'undefined' &&
+      document.documentElement.dataset.craftTheme === 'dark');
 
   const openDualPresenter = () => {
     setPresenterMode('presenter');
@@ -179,40 +210,63 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
           }}
           style={{
             width: '100%',
-            minHeight: 80,
+            minHeight: 84,
             font: 'inherit',
             color: 'inherit',
-            background: 'rgba(49,134,255,0.12)',
-            border: '1px solid #3186ff',
-            borderRadius: 6,
-            padding: 8,
+            background: 'var(--adk-accent-soft)',
+            border: '1.5px solid var(--adk-accent)',
+            borderRadius: 8,
+            padding: 10,
+            outline: 'none',
           }}
         />
       );
     }
 
     if (block.type === 'title') {
-      return <h1 style={{ margin: 0, fontSize: block.style?.size ?? 44 }}>{block.content}</h1>;
+      return (
+        <h1
+          style={{
+            margin: 0,
+            fontSize: block.style?.size ?? 48,
+            fontWeight: block.style?.weight ?? 700,
+            letterSpacing: '-0.025em',
+            lineHeight: 1.12,
+          }}
+        >
+          {block.content}
+        </h1>
+      );
     }
     if (block.type === 'subtitle') {
       return (
-        <p style={{ margin: 0, fontSize: block.style?.size ?? 24, opacity: 0.8 }}>
+        <p style={{ margin: 0, fontSize: block.style?.size ?? 23, opacity: 0.72, lineHeight: 1.45 }}>
           {block.content}
         </p>
       );
     }
     if (block.type === 'label') {
       return (
-        <div style={{ fontSize: 14, textTransform: 'uppercase', letterSpacing: 1.5, opacity: 0.7 }}>
+        <div
+          style={{
+            fontSize: 13,
+            fontWeight: 600,
+            textTransform: 'uppercase',
+            letterSpacing: '0.12em',
+            color: payload.accentColor || 'var(--adk-accent)',
+          }}
+        >
           {block.content}
         </div>
       );
     }
     if (block.type === 'bullets' && block.items) {
       return (
-        <ul style={{ margin: 0, paddingLeft: 26, fontSize: block.style?.size ?? 22, lineHeight: 1.55 }}>
+        <ul style={{ margin: 0, paddingLeft: 26, fontSize: block.style?.size ?? 22, lineHeight: 1.6 }}>
           {block.items.map((it, i) => (
-            <li key={i}>{it}</li>
+            <li key={i} style={{ marginBottom: 4 }}>
+              {it}
+            </li>
           ))}
         </ul>
       );
@@ -226,10 +280,12 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         <pre
           style={{
             margin: 0,
-            padding: 18,
+            padding: 20,
             borderRadius: 10,
-            background: isDark ? '#0b0e14' : '#eef2f6',
+            background: isDark ? '#0c0e13' : '#f1f1ef',
+            border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(24,24,27,0.08)',
             fontSize: 16,
+            lineHeight: 1.55,
             overflow: 'auto',
           }}
         >
@@ -241,11 +297,12 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
       return (
         <div
           style={{
-            padding: 18,
+            padding: '16px 20px',
             borderRadius: 10,
-            borderLeft: `4px solid ${payload.accentColor}`,
-            background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
+            borderLeft: `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
+            background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)',
             fontSize: block.style?.size ?? 22,
+            lineHeight: 1.45,
           }}
         >
           {block.content}
@@ -253,7 +310,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
       );
     }
     return (
-      <div style={{ fontSize: block.style?.size ?? 21, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+      <div style={{ fontSize: block.style?.size ?? 21, lineHeight: 1.58, whiteSpace: 'pre-wrap' }}>
         {block.content}
       </div>
     );
@@ -262,31 +319,82 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   return (
     <div className="adk-slides-shell">
       <div className="adk-slides-toolbar">
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <button
-            type="button"
-            className={`adk-btn ${viewMode === 'editor' ? 'adk-btn-primary' : ''}`}
-            onClick={() => setViewMode('editor')}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="adk-seg">
+            <button
+              type="button"
+              className="adk-seg-btn"
+              data-active={viewMode === 'editor'}
+              onClick={() => setViewMode('editor')}
+            >
+              <IconSlides size={13} />
+              Slide
+            </button>
+            <button
+              type="button"
+              className="adk-seg-btn"
+              data-active={viewMode === 'grid'}
+              onClick={() => setViewMode('grid')}
+            >
+              <IconGrid size={13} />
+              Grid
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              fontSize: 12,
+              color: 'var(--adk-muted)',
+            }}
+            className="adk-tabular"
           >
-            单页编辑
-          </button>
-          <button
-            type="button"
-            className={`adk-btn ${viewMode === 'grid' ? 'adk-btn-primary' : ''}`}
-            onClick={() => setViewMode('grid')}
-          >
-            分组大纲 ({payload.slides.length})
-          </button>
+            <button
+              type="button"
+              className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+              disabled={activeIndex <= 0}
+              onClick={() => onSelectSlide(payload.slides[activeIndex - 1]!.slideId)}
+              title="上一页 (←)"
+            >
+              <IconChevronLeft size={13} />
+            </button>
+            <span style={{ padding: '0 4px' }}>
+              <strong style={{ color: 'var(--adk-accent)', fontWeight: 600 }}>{activeIndex + 1}</strong>
+              {' / '}
+              {payload.slides.length}
+            </span>
+            <button
+              type="button"
+              className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+              disabled={activeIndex >= payload.slides.length - 1}
+              onClick={() => onSelectSlide(payload.slides[activeIndex + 1]!.slideId)}
+              title="下一页 (→)"
+            >
+              <IconChevronRight size={13} />
+            </button>
+          </div>
+
           {overflowSlides.has(activeSlide.slideId) && (
-            <span className="adk-badge adk-badge-warn">当前页内容溢出 1280×720</span>
+            <span className="adk-badge adk-badge-warn">内容溢出 1280×720</span>
           )}
-          {activeSlide.free && <span className="adk-badge">自由坐标模式 (free)</span>}
+          {activeSlide.free && <span className="adk-badge">Free layout</span>}
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="adk-btn"
+            className={`adk-btn adk-btn-sm ${showNotes || activeSlide.notes ? 'adk-btn-accent' : ''}`}
+            onClick={() => setShowNotes((v) => !v)}
+            title="演讲者备注"
+          >
+            <IconComment size={12} />
+            备注
+          </button>
+          <button
+            type="button"
+            className="adk-btn adk-btn-sm"
             onClick={() =>
               void onCommitEdit({
                 kind: 'slides_edit',
@@ -294,49 +402,54 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                 patch: { hidden: !activeSlide.hidden },
               })
             }
+            title={activeSlide.hidden ? '取消隐藏此页' : '隐藏此页'}
           >
-            {activeSlide.hidden ? '取消隐藏页' : '隐藏此页'}
+            <IconEyeOff size={12} />
+            {activeSlide.hidden ? '显示' : '隐藏'}
           </button>
           <button
             type="button"
-            className="adk-btn"
+            className="adk-btn adk-btn-sm"
+            onClick={() => void exportSlidesToPptx(artifact.title, payload)}
+            title="导出 PowerPoint (.pptx)"
+          >
+            <IconDownload size={12} />
+            .pptx
+          </button>
+          <button
+            type="button"
+            className="adk-btn adk-btn-sm"
+            onClick={() => exportSlidesToPdf(artifact.title, payload)}
+            title="导出 PDF"
+          >
+            PDF
+          </button>
+          <button
+            type="button"
+            className="adk-btn adk-btn-sm"
+            onClick={openDualPresenter}
+            title="双屏演讲者模式"
+          >
+            Presenter
+          </button>
+          <button
+            type="button"
+            className="adk-btn adk-btn-primary adk-btn-sm"
             onClick={() => setPresenterMode('audience')}
           >
-            全屏放映
-          </button>
-          <button type="button" className="adk-btn" onClick={openDualPresenter}>
-            双屏演讲者模式
-          </button>
-          <button
-            type="button"
-            className="adk-btn adk-btn-primary"
-            onClick={() => void exportSlidesToPptx(artifact.title, payload)}
-          >
-            导出 .pptx
-          </button>
-          <button
-            type="button"
-            className="adk-btn"
-            onClick={() => exportSlidesToPdf(artifact.title, payload)}
-          >
-            导出 PDF
+            <IconPlay size={11} />
+            Present
           </button>
         </div>
       </div>
 
       {viewMode === 'grid' ? (
         <div className="adk-scroll-area">
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-              gap: 14,
-            }}
-          >
+          <div className="adk-slide-grid">
             {payload.slides.map((s, idx) => (
               <div
                 key={s.slideId}
-                className="adk-slide-thumb"
+                className="adk-slide-grid-card"
                 data-active={s.slideId === activeSlide.slideId}
                 data-hidden={s.hidden}
                 onClick={() => {
@@ -344,41 +457,41 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                   setViewMode('editor');
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                  <strong>
-                    #{idx + 1} · {s.title || s.slideId}
-                  </strong>
-                  <span>{s.layout}</span>
-                </div>
-                <div style={{ height: 145, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <div style={{ transform: 'scale(0.19)' }}>
+                <div
+                  style={{
+                    height: 128,
+                    borderRadius: 8,
+                    overflow: 'hidden',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'var(--adk-canvas)',
+                  }}
+                >
+                  <div style={{ transform: 'scale(0.165)', transformOrigin: 'center center' }}>
                     <SlideStaticStage slide={s} payload={payload} stepIndex={99} />
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="adk-slides-workspace">
-          <div className="adk-slides-rail">
-            {payload.slides.map((s, idx) => (
-              <div
-                key={s.slideId}
-                className="adk-slide-thumb"
-                data-active={s.slideId === activeSlide.slideId}
-                data-hidden={s.hidden}
-                onClick={() => onSelectSlide(s.slideId)}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
-                  <span>
-                    {idx + 1}. {s.slideId}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 11.5,
+                  }}
+                >
+                  <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span className="adk-tabular" style={{ color: 'var(--adk-accent)', marginRight: 5 }}>
+                      {idx + 1}
+                    </span>
+                    {s.title || s.slideId}
                   </span>
                   <div style={{ display: 'flex', gap: 2 }}>
                     <button
                       type="button"
-                      className="adk-btn"
-                      style={{ padding: '1px 4px', fontSize: 10 }}
+                      className="adk-btn adk-btn-ghost adk-btn-sm"
+                      style={{ padding: '0 5px', height: 20 }}
                       onClick={(e) => {
                         e.stopPropagation();
                         void moveSlideOrder(idx, -1);
@@ -388,8 +501,8 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      className="adk-btn"
-                      style={{ padding: '1px 4px', fontSize: 10 }}
+                      className="adk-btn adk-btn-ghost adk-btn-sm"
+                      style={{ padding: '0 5px', height: 20 }}
                       onClick={(e) => {
                         e.stopPropagation();
                         void moveSlideOrder(idx, 1);
@@ -399,18 +512,12 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                     </button>
                   </div>
                 </div>
-                <div style={{ fontSize: 11, opacity: 0.78, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {s.blocks[0]?.content ?? s.layout}
-                </div>
-                {overflowSlides.has(s.slideId) && (
-                  <span className="adk-badge adk-badge-warn" style={{ fontSize: 10 }}>
-                    溢出
-                  </span>
-                )}
               </div>
             ))}
           </div>
-
+        </div>
+      ) : (
+        <div className="adk-slides-workspace">
           <div className="adk-stage-wrap">
             <div
               ref={viewportRef}
@@ -527,7 +634,10 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                               ? 1208 - (st.x ?? 72)
                               : st.w
                             : undefined,
-                        outline: selected ? '2px solid #3186ff' : '1px dashed transparent',
+                        outline: selected
+                          ? '2px solid var(--adk-accent)'
+                          : '1px dashed transparent',
+                        outlineOffset: 4,
                         borderRadius: st.radius ?? 6,
                         padding: st.pad ?? 4,
                         opacity: st.opacity !== undefined ? st.opacity / 100 : undefined,
@@ -541,10 +651,10 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                       {renderBlockContent(block)}
                       {blockPins.length > 0 && (
                         <span
-                          className="adk-badge"
-                          style={{ position: 'absolute', top: -10, right: -6 }}
+                          className="adk-badge adk-badge-warn"
+                          style={{ position: 'absolute', top: -12, right: -6 }}
                         >
-                          {blockPins.length} 条批注
+                          {blockPins.length} 批注
                         </span>
                       )}
                     </div>
@@ -553,23 +663,77 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               </div>
             </div>
 
-            <div className="adk-slide-notes">
-              <div style={{ fontSize: 11, opacity: 0.7 }}>演讲者备注 (Speaker Notes · 失焦自动保存)</div>
-              <textarea
-                className="adk-notes-textarea"
-                value={notesDraft}
-                placeholder="输入演讲者提词备注..."
-                onChange={(e) => setNotesDraft(e.target.value)}
-                onBlur={() => {
-                  if (notesDraft !== activeSlide.notes) {
-                    void onCommitEdit({
-                      kind: 'slides_edit',
-                      slideId: activeSlide.slideId,
-                      patch: { notes: notesDraft },
-                    });
-                  }
-                }}
-              />
+            {showNotes && (
+              <div className="adk-slide-notes">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--adk-muted)' }}>
+                    Speaker Notes · 失焦自动保存
+                  </span>
+                  <button
+                    type="button"
+                    className="adk-btn adk-btn-ghost adk-btn-sm"
+                    onClick={() => setShowNotes(false)}
+                  >
+                    收起
+                  </button>
+                </div>
+                <textarea
+                  className="adk-notes-textarea"
+                  value={notesDraft}
+                  placeholder="输入演讲者提词备注..."
+                  onChange={(e) => setNotesDraft(e.target.value)}
+                  onBlur={() => {
+                    if (notesDraft !== activeSlide.notes) {
+                      void onCommitEdit({
+                        kind: 'slides_edit',
+                        slideId: activeSlide.slideId,
+                        patch: { notes: notesDraft },
+                      });
+                    }
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="adk-filmstrip">
+              {payload.slides.map((s, idx) => (
+                <div
+                  key={s.slideId}
+                  className="adk-film-item"
+                  data-active={s.slideId === activeSlide.slideId}
+                  data-hidden={s.hidden}
+                  onClick={() => onSelectSlide(s.slideId)}
+                >
+                  <div className="adk-film-frame">
+                    <div
+                      style={{
+                        transform: 'scale(0.098)',
+                        transformOrigin: 'center center',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <SlideStaticStage slide={s} payload={payload} stepIndex={99} />
+                    </div>
+                  </div>
+                  <div className="adk-film-label adk-tabular">
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {idx + 1} · {s.title || s.slideId}
+                    </span>
+                    {overflowSlides.has(s.slideId) && (
+                      <span
+                        title="内容溢出 1280×720"
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: '50%',
+                          background: 'var(--adk-warn)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

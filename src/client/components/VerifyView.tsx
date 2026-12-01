@@ -5,6 +5,7 @@ import type {
   CommentAnchor,
   VerifyPayload,
 } from '../../shared/schema.js';
+import { IconCheck, IconClose } from './CraftIcons.js';
 
 interface VerifyViewProps {
   artifact: Artifact;
@@ -31,30 +32,85 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
 
   return (
     <div className="adk-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 10,
+          padding: '10px 14px',
+          borderRadius: 11,
+          border: '1px solid var(--adk-border)',
+          background: 'var(--adk-surface)',
+          boxShadow: 'var(--adk-shadow-sm)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <strong style={{ fontSize: 13 }}>核查声明清单</strong>
+          <span className="adk-badge adk-tabular">{payload.claims.length} 项</span>
+          <span
+            className={`adk-badge ${
+              payload.overallVerdict === 'pass'
+                ? 'adk-badge-ok'
+                : payload.overallVerdict === 'reject'
+                  ? 'adk-badge-err'
+                  : 'adk-badge-warn'
+            }`}
+          >
+            {payload.overallVerdict === 'pass'
+              ? '已通过'
+              : payload.overallVerdict === 'reject'
+                ? '已驳回'
+                : '待验收'}
+          </span>
+        </div>
+
+        <div className="adk-seg">
+          {(['pending', 'pass', 'reject'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              className="adk-seg-btn"
+              data-active={payload.overallVerdict === v}
+              onClick={() => void onCommitEdit({ kind: 'verify_overall_verdict', verdict: v })}
+            >
+              {v === 'pass' && <IconCheck size={12} />}
+              {v === 'reject' && <IconClose size={12} />}
+              {v === 'pending' ? 'Pending' : v === 'pass' ? 'Pass' : 'Reject'}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {hasVisualCompare && (
         <div
           style={{
-            border: '1px solid rgba(128,128,128,0.24)',
-            borderRadius: 10,
-            padding: 12,
+            border: '1px solid var(--adk-border)',
+            borderRadius: 12,
+            background: 'var(--adk-surface)',
+            padding: 14,
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
+            gap: 12,
+            boxShadow: 'var(--adk-shadow-sm)',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>视觉对照 (Approved vs Built)</strong>
-            <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <strong style={{ fontSize: 13 }}>视觉对照 (Approved vs Built)</strong>
+            <div className="adk-seg">
               <button
                 type="button"
-                className={`adk-btn ${compareMode === 'side-by-side' ? 'adk-btn-primary' : ''}`}
+                className="adk-seg-btn"
+                data-active={compareMode === 'side-by-side'}
                 onClick={() => setCompareMode('side-by-side')}
               >
                 并排对比
               </button>
               <button
                 type="button"
-                className={`adk-btn ${compareMode === 'slider' ? 'adk-btn-primary' : ''}`}
+                className="adk-seg-btn"
+                data-active={compareMode === 'slider'}
                 onClick={() => setCompareMode('slider')}
               >
                 滑块对比
@@ -63,44 +119,90 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
           </div>
 
           {compareMode === 'side-by-side' ? (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
-                <div style={{ fontSize: 11, opacity: 0.7, marginBottom: 4 }}>Approved 设计稿</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+              <div
+                style={{
+                  border: '1px solid var(--adk-border)',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  background: '#ffffff',
+                }}
+              >
+                <div
+                  style={{
+                    padding: '6px 10px',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    background: 'var(--adk-surface-2)',
+                    color: 'var(--adk-ink-2)',
+                    borderBottom: '1px solid var(--adk-border)',
+                  }}
+                >
+                  Approved · 设计基准
+                </div>
                 <iframe
                   title="Approved"
                   sandbox="allow-scripts"
-                  srcDoc={payload.approvedVariantHtml ?? '<p>未提供批准设计稿</p>'}
-                  style={{ width: '100%', height: 320, border: '1px solid rgba(128,128,128,0.2)', borderRadius: 8, background: '#fff' }}
+                  srcDoc={payload.approvedVariantHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供批准设计稿</p>'}
+                  style={{ width: '100%', height: 320, border: 0, display: 'block', background: '#fff' }}
                 />
               </div>
-              <div>
-                <div style={{ fontSize: 11, opacity: 0.7, marginBottom: 4 }}>Built 实际构建</div>
+
+              <div
+                style={{
+                  border: '1px solid var(--adk-border)',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  background: '#ffffff',
+                }}
+              >
+                <div
+                  style={{
+                    padding: '6px 10px',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    background: 'var(--adk-surface-2)',
+                    color: 'var(--adk-ok)',
+                    borderBottom: '1px solid var(--adk-border)',
+                  }}
+                >
+                  Built · 实际构建
+                </div>
                 {payload.builtUrlOrHtml?.startsWith('http') ? (
                   <iframe
                     title="Built"
                     src={payload.builtUrlOrHtml}
-                    style={{ width: '100%', height: 320, border: '1px solid rgba(128,128,128,0.2)', borderRadius: 8, background: '#fff' }}
+                    style={{ width: '100%', height: 320, border: 0, display: 'block', background: '#fff' }}
                   />
                 ) : (
                   <iframe
                     title="Built"
                     sandbox="allow-scripts"
-                    srcDoc={payload.builtUrlOrHtml ?? '<p>未提供构建产物</p>'}
-                    style={{ width: '100%', height: 320, border: '1px solid rgba(128,128,128,0.2)', borderRadius: 8, background: '#fff' }}
+                    srcDoc={payload.builtUrlOrHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供构建产物</p>'}
+                    style={{ width: '100%', height: 320, border: 0, display: 'block', background: '#fff' }}
                   />
                 )}
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input
                 type="range"
+                className="adk-slider"
                 min={0}
                 max={100}
                 value={sliderPct}
                 onChange={(e) => setSliderPct(Number(e.target.value))}
               />
-              <div style={{ position: 'relative', height: 320, borderRadius: 8, overflow: 'hidden', border: '1px solid rgba(128,128,128,0.2)' }}>
+              <div
+                style={{
+                  position: 'relative',
+                  height: 320,
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  border: '1px solid var(--adk-border)',
+                }}
+              >
                 <iframe
                   title="Built Layer"
                   sandbox="allow-scripts"
@@ -113,7 +215,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                     inset: 0,
                     width: `${sliderPct}%`,
                     overflow: 'hidden',
-                    borderRight: '2px solid #3186ff',
+                    borderRight: '2px solid var(--adk-accent)',
                   }}
                 >
                   <iframe
@@ -129,28 +231,12 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
         </div>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <strong>核查声明清单 ({payload.claims.length})</strong>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {(['pending', 'pass', 'reject'] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              className={`adk-btn ${payload.overallVerdict === v ? 'adk-btn-primary' : ''}`}
-              onClick={() => void onCommitEdit({ kind: 'verify_overall_verdict', verdict: v })}
-            >
-              总评: {v.toUpperCase()}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {payload.claims.map((claim) => {
         const unanchored = unanchoredClaims.has(claim.id);
         return (
           <div key={claim.id} className="adk-verify-claim">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span
                   className={`adk-badge ${
                     claim.status === 'verified'
@@ -171,12 +257,13 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div className="adk-seg">
                 {(['pass', 'reject', 'waive'] as const).map((verdict) => (
                   <button
                     key={verdict}
                     type="button"
-                    className={`adk-btn ${claim.userVerdict === verdict ? 'adk-btn-primary' : ''}`}
+                    className="adk-seg-btn"
+                    data-active={claim.userVerdict === verdict}
                     onClick={() => {
                       void onCommitEdit({
                         kind: 'verify_claim_verdict',
@@ -194,30 +281,31 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
               </div>
             </div>
 
-            <div style={{ fontWeight: 600, fontSize: 13 }}>{claim.claim}</div>
+            <div style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.45 }}>{claim.claim}</div>
             {claim.resultSummary && (
-              <div style={{ fontSize: 12 }}>
-                结论摘要：<code>{claim.resultSummary}</code>
+              <div style={{ fontSize: 12, color: 'var(--adk-ink-2)' }}>
+                结论摘要：<code style={{ background: 'var(--adk-code-bg)', padding: '2px 6px', borderRadius: 5 }}>{claim.resultSummary}</code>
               </div>
             )}
             {(claim.from || claim.command) && (
-              <div style={{ fontSize: 11, opacity: 0.72 }}>
+              <div style={{ fontSize: 11.5, color: 'var(--adk-muted)' }}>
                 {claim.from ? `环境: ${claim.from}` : ''}{' '}
                 {claim.command ? `| 命令: ${claim.command}` : ''}
               </div>
             )}
             {claim.rawOutput && (
               <details>
-                <summary style={{ cursor: 'pointer', fontSize: 11, opacity: 0.78 }}>
+                <summary style={{ cursor: 'pointer', fontSize: 11.5, color: 'var(--adk-muted)' }}>
                   查看原始终端输出
                 </summary>
                 <pre
                   style={{
-                    marginTop: 6,
-                    padding: 8,
-                    borderRadius: 6,
-                    background: 'rgba(0,0,0,0.3)',
-                    fontSize: 11,
+                    marginTop: 8,
+                    padding: 10,
+                    borderRadius: 8,
+                    background: 'var(--adk-code-bg)',
+                    border: '1px solid var(--adk-border)',
+                    fontSize: 11.5,
                     overflowX: 'auto',
                   }}
                 >
@@ -231,28 +319,27 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
 
       {payload.gaps.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <strong>未验证缺口 (Gaps)</strong>
+          <strong style={{ fontSize: 13 }}>未验证缺口 (Gaps)</strong>
           {payload.gaps.map((gap) => (
             <div
               key={gap.id}
+              className="adk-note-callout"
               style={{
-                border: '1px dashed rgba(245,158,11,0.45)',
-                borderRadius: 8,
-                padding: 10,
-                fontSize: 12,
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                gap: 10,
+                gap: 12,
               }}
             >
               <div>
-                <div style={{ fontWeight: 600 }}>{gap.title}</div>
-                <div style={{ opacity: 0.8 }}>原因：{gap.why} | 解锁条件：{gap.needs}</div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{gap.title}</div>
+                <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>
+                  原因：{gap.why} · 解锁条件：{gap.needs}
+                </div>
               </div>
               <button
                 type="button"
-                className={`adk-btn ${gap.waived ? 'adk-btn-primary' : ''}`}
+                className={`adk-btn adk-btn-sm ${gap.waived ? 'adk-btn-primary' : ''}`}
                 onClick={() =>
                   void onCommitEdit({
                     kind: 'verify_gap_waive',

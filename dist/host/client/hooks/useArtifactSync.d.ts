@@ -54,7 +54,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -139,6 +139,60 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
             }[];
         } | {
+            kind: "artboard";
+            groups: {
+                id: string;
+                title: string;
+                mode: "verify" | "organize" | "choose";
+                variantIds: string[];
+                recommendedVariantId?: string | undefined;
+                selectedVariantId?: string | undefined;
+                verdict?: "pending" | "pass" | "reject" | undefined;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+            }[];
+            prompt: string;
+            roundStatus: "draft" | "submitted";
+            variants: {
+                html: string;
+                id: string;
+                w: number;
+                h: number;
+                title: string;
+                recommended: boolean;
+                deviceFrame: "desktop" | "phone" | "tablet" | "component";
+                x?: number | undefined;
+                y?: number | undefined;
+                summary?: string | undefined;
+                props?: Record<string, unknown> | undefined;
+            }[];
+            edges: {
+                id: string;
+                from: string;
+                to: string;
+                label?: string | undefined;
+            }[];
+            conditions: {
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+            }[];
+            inspectorTweaks: {
+                variantId: string;
+                selector: string;
+                property: string;
+                fromValue: string;
+                toValue: string;
+            }[];
+            removedElements: {
+                variantId: string;
+                selector: string;
+                text?: string | undefined;
+            }[];
+            selectedVariantId?: string | undefined;
+            sharedTokensCss?: string | undefined;
+        } | {
             html: string;
             kind: "html";
             controlState: Record<string, string | number | boolean>;
@@ -192,13 +246,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
-                level?: number | undefined;
                 summary?: string | undefined;
+                level?: number | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
                 asks?: {
-                    askId: string;
                     prompt: string;
                     submitted: boolean;
+                    askId: string;
                     options?: {
                         value: string;
                         label: string;
@@ -208,12 +262,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "html" | "document";
+                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
                     label?: string | undefined;
                     subId?: string | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+        } | {
+            kind: "verify";
+            linkedArtifactIds: string[];
+            claims: {
+                status: "verified" | "failed" | "unverified";
+                id: string;
+                judge: "agent" | "human";
+                claim: string;
+                copiedScalars: string[];
+                userVerdict: "pending" | "pass" | "reject" | "waive";
+                humanLockedRejected: boolean;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+                resultSummary?: string | undefined;
+                command?: string | undefined;
+                rawOutput?: string | undefined;
+            }[];
+            gaps: {
+                id: string;
+                title: string;
+                why: string;
+                needs: string;
+                waived: boolean;
+            }[];
+            overallVerdict: "pending" | "pass" | "reject";
+            approvedVariantHtml?: string | undefined;
+            builtUrlOrHtml?: string | undefined;
         };
         comments: {
             status: "open" | "resolved";
@@ -244,6 +325,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "verify_item";
+                itemId: string;
             };
             waitingOn: "agent" | "human";
             unreadByAgent: boolean;
@@ -272,7 +356,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -357,6 +441,60 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
             }[];
         } | {
+            kind: "artboard";
+            groups: {
+                id: string;
+                title: string;
+                mode: "verify" | "organize" | "choose";
+                variantIds: string[];
+                recommendedVariantId?: string | undefined;
+                selectedVariantId?: string | undefined;
+                verdict?: "pending" | "pass" | "reject" | undefined;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+            }[];
+            prompt: string;
+            roundStatus: "draft" | "submitted";
+            variants: {
+                html: string;
+                id: string;
+                w: number;
+                h: number;
+                title: string;
+                recommended: boolean;
+                deviceFrame: "desktop" | "phone" | "tablet" | "component";
+                x?: number | undefined;
+                y?: number | undefined;
+                summary?: string | undefined;
+                props?: Record<string, unknown> | undefined;
+            }[];
+            edges: {
+                id: string;
+                from: string;
+                to: string;
+                label?: string | undefined;
+            }[];
+            conditions: {
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+            }[];
+            inspectorTweaks: {
+                variantId: string;
+                selector: string;
+                property: string;
+                fromValue: string;
+                toValue: string;
+            }[];
+            removedElements: {
+                variantId: string;
+                selector: string;
+                text?: string | undefined;
+            }[];
+            selectedVariantId?: string | undefined;
+            sharedTokensCss?: string | undefined;
+        } | {
             html: string;
             kind: "html";
             controlState: Record<string, string | number | boolean>;
@@ -410,13 +548,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
-                level?: number | undefined;
                 summary?: string | undefined;
+                level?: number | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
                 asks?: {
-                    askId: string;
                     prompt: string;
                     submitted: boolean;
+                    askId: string;
                     options?: {
                         value: string;
                         label: string;
@@ -426,12 +564,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "html" | "document";
+                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
                     label?: string | undefined;
                     subId?: string | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+        } | {
+            kind: "verify";
+            linkedArtifactIds: string[];
+            claims: {
+                status: "verified" | "failed" | "unverified";
+                id: string;
+                judge: "agent" | "human";
+                claim: string;
+                copiedScalars: string[];
+                userVerdict: "pending" | "pass" | "reject" | "waive";
+                humanLockedRejected: boolean;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+                resultSummary?: string | undefined;
+                command?: string | undefined;
+                rawOutput?: string | undefined;
+            }[];
+            gaps: {
+                id: string;
+                title: string;
+                why: string;
+                needs: string;
+                waived: boolean;
+            }[];
+            overallVerdict: "pending" | "pass" | "reject";
+            approvedVariantHtml?: string | undefined;
+            builtUrlOrHtml?: string | undefined;
         };
         comments: {
             status: "open" | "resolved";
@@ -462,6 +627,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "verify_item";
+                itemId: string;
             };
             waitingOn: "agent" | "human";
             unreadByAgent: boolean;
@@ -486,7 +654,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -571,6 +739,60 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
             }[];
         } | {
+            kind: "artboard";
+            groups: {
+                id: string;
+                title: string;
+                mode: "verify" | "organize" | "choose";
+                variantIds: string[];
+                recommendedVariantId?: string | undefined;
+                selectedVariantId?: string | undefined;
+                verdict?: "pending" | "pass" | "reject" | undefined;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+            }[];
+            prompt: string;
+            roundStatus: "draft" | "submitted";
+            variants: {
+                html: string;
+                id: string;
+                w: number;
+                h: number;
+                title: string;
+                recommended: boolean;
+                deviceFrame: "desktop" | "phone" | "tablet" | "component";
+                x?: number | undefined;
+                y?: number | undefined;
+                summary?: string | undefined;
+                props?: Record<string, unknown> | undefined;
+            }[];
+            edges: {
+                id: string;
+                from: string;
+                to: string;
+                label?: string | undefined;
+            }[];
+            conditions: {
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+            }[];
+            inspectorTweaks: {
+                variantId: string;
+                selector: string;
+                property: string;
+                fromValue: string;
+                toValue: string;
+            }[];
+            removedElements: {
+                variantId: string;
+                selector: string;
+                text?: string | undefined;
+            }[];
+            selectedVariantId?: string | undefined;
+            sharedTokensCss?: string | undefined;
+        } | {
             html: string;
             kind: "html";
             controlState: Record<string, string | number | boolean>;
@@ -624,13 +846,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
-                level?: number | undefined;
                 summary?: string | undefined;
+                level?: number | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
                 asks?: {
-                    askId: string;
                     prompt: string;
                     submitted: boolean;
+                    askId: string;
                     options?: {
                         value: string;
                         label: string;
@@ -640,12 +862,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "html" | "document";
+                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
                     label?: string | undefined;
                     subId?: string | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+        } | {
+            kind: "verify";
+            linkedArtifactIds: string[];
+            claims: {
+                status: "verified" | "failed" | "unverified";
+                id: string;
+                judge: "agent" | "human";
+                claim: string;
+                copiedScalars: string[];
+                userVerdict: "pending" | "pass" | "reject" | "waive";
+                humanLockedRejected: boolean;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+                resultSummary?: string | undefined;
+                command?: string | undefined;
+                rawOutput?: string | undefined;
+            }[];
+            gaps: {
+                id: string;
+                title: string;
+                why: string;
+                needs: string;
+                waived: boolean;
+            }[];
+            overallVerdict: "pending" | "pass" | "reject";
+            approvedVariantHtml?: string | undefined;
+            builtUrlOrHtml?: string | undefined;
         };
         comments: {
             status: "open" | "resolved";
@@ -676,6 +925,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "verify_item";
+                itemId: string;
             };
             waitingOn: "agent" | "human";
             unreadByAgent: boolean;
@@ -700,7 +952,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         agentAckedSeq: number;
         pendingHumanChanges: {
             seq: number;
-            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "html_tweak";
+            targetType: "slide_block" | "slide" | "slide_order" | "doc_block" | "artboard_tweak" | "html_tweak";
             targetId: string;
             field: string;
             editedAt: string;
@@ -785,6 +1037,60 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
             }[];
         } | {
+            kind: "artboard";
+            groups: {
+                id: string;
+                title: string;
+                mode: "verify" | "organize" | "choose";
+                variantIds: string[];
+                recommendedVariantId?: string | undefined;
+                selectedVariantId?: string | undefined;
+                verdict?: "pending" | "pass" | "reject" | undefined;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+            }[];
+            prompt: string;
+            roundStatus: "draft" | "submitted";
+            variants: {
+                html: string;
+                id: string;
+                w: number;
+                h: number;
+                title: string;
+                recommended: boolean;
+                deviceFrame: "desktop" | "phone" | "tablet" | "component";
+                x?: number | undefined;
+                y?: number | undefined;
+                summary?: string | undefined;
+                props?: Record<string, unknown> | undefined;
+            }[];
+            edges: {
+                id: string;
+                from: string;
+                to: string;
+                label?: string | undefined;
+            }[];
+            conditions: {
+                id: string;
+                text: string;
+                x?: number | undefined;
+                y?: number | undefined;
+            }[];
+            inspectorTweaks: {
+                variantId: string;
+                selector: string;
+                property: string;
+                fromValue: string;
+                toValue: string;
+            }[];
+            removedElements: {
+                variantId: string;
+                selector: string;
+                text?: string | undefined;
+            }[];
+            selectedVariantId?: string | undefined;
+            sharedTokensCss?: string | undefined;
+        } | {
             html: string;
             kind: "html";
             controlState: Record<string, string | number | boolean>;
@@ -838,13 +1144,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 blockId: string;
                 markdown: string;
                 options?: string[] | undefined;
-                level?: number | undefined;
                 summary?: string | undefined;
+                level?: number | undefined;
                 chartSpec?: Record<string, unknown> | undefined;
                 asks?: {
-                    askId: string;
                     prompt: string;
                     submitted: boolean;
+                    askId: string;
                     options?: {
                         value: string;
                         label: string;
@@ -854,12 +1160,39 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 }[] | undefined;
                 refs?: {
                     artifactId: string;
-                    targetKind: "slides" | "html" | "document";
+                    targetKind: "slides" | "artboard" | "html" | "document" | "verify";
                     label?: string | undefined;
                     subId?: string | undefined;
                 }[] | undefined;
                 chosenOption?: string | undefined;
             }[];
+        } | {
+            kind: "verify";
+            linkedArtifactIds: string[];
+            claims: {
+                status: "verified" | "failed" | "unverified";
+                id: string;
+                judge: "agent" | "human";
+                claim: string;
+                copiedScalars: string[];
+                userVerdict: "pending" | "pass" | "reject" | "waive";
+                humanLockedRejected: boolean;
+                from?: string | undefined;
+                capturedAt?: string | undefined;
+                resultSummary?: string | undefined;
+                command?: string | undefined;
+                rawOutput?: string | undefined;
+            }[];
+            gaps: {
+                id: string;
+                title: string;
+                why: string;
+                needs: string;
+                waived: boolean;
+            }[];
+            overallVerdict: "pending" | "pass" | "reject";
+            approvedVariantHtml?: string | undefined;
+            builtUrlOrHtml?: string | undefined;
         };
         comments: {
             status: "open" | "resolved";
@@ -890,6 +1223,9 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+            } | {
+                kind: "verify_item";
+                itemId: string;
             };
             waitingOn: "agent" | "human";
             unreadByAgent: boolean;

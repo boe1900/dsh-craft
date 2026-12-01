@@ -50,7 +50,9 @@ function parseMetaFromProps(props: ToolCallViewProps): ArtifactSummaryMeta {
           ? 'slides'
           : props.toolName.includes('doc')
             ? 'document'
-            : 'html'),
+            : props.toolName.includes('verify')
+              ? 'verify'
+              : 'artboard'),
     ),
     title: String(rawArgs.title ?? rawArgs.artifactId ?? props.toolName),
   };

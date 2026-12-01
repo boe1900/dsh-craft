@@ -14,6 +14,8 @@ import {
   type DocPatchOp,
   type HumanChangeEntry,
   type SlidePatchOp,
+  type VerifyClaim,
+  type VerifyGap,
 } from '../shared/schema.js';
 import type {
   ReportRuntimeDiagnosticsRequest,
@@ -23,6 +25,7 @@ import type {
 import {
   detectSlideHumanOverwrites,
   runStaticDiagnostics,
+  validateVerifyClaims,
 } from './diagnostics.js';
 
 export class ConflictError extends Error {
@@ -160,6 +163,16 @@ export class ArtifactStore {
 
   private finalizeAgentArtifact(artifact: Artifact): Artifact {
     let next = artifact;
+    if (next.payload.kind === 'verify') {
+      const { normalizedClaims } = validateVerifyClaims(next.payload.claims);
+      next = {
+        ...next,
+        payload: {
+          ...next.payload,
+          claims: normalizedClaims,
+        },
+      };
+    }
     if (next.payload.kind === 'html') {
       const parsed = parseTweaksFromHtml(next.payload.html);
       const tweakSchema =
@@ -381,18 +394,39 @@ export class ArtifactStore {
 
   async updateHtml(input: {
     artifactId: string;
+    variantId?: string;
     html: string;
+    sharedTokensCss?: string;
     replyToComments?: CommentReplyInput[];
     snapshotRev?: number;
   }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
     const current = await this.require(input.artifactId);
-    if (current.payload.kind !== 'html') {
+    let nextPayload: ArtifactPayload;
+
+    if (current.payload.kind === 'html') {
+      nextPayload = {
+        ...current.payload,
+        html: input.html,
+      };
+    } else if (current.payload.kind === 'artboard') {
+      const targetId = input.variantId ?? current.payload.variants[0]?.id;
+      const idx = current.payload.variants.findIndex((v) => v.id === targetId);
+      if (idx === -1) {
+        throw new Error(`Artboard variant "${targetId}" not found.`);
+      }
+      const variants = current.payload.variants.map((v, i) =>
+        i === idx ? { ...v, html: input.html } : v,
+      );
+      nextPayload = {
+        ...current.payload,
+        variants,
+        ...(input.sharedTokensCss !== undefined
+          ? { sharedTokensCss: input.sharedTokensCss }
+          : {}),
+      };
+    } else {
       throw new Error(`Artifact "${input.artifactId}" (${current.payload.kind}) does not support HTML updates.`);
     }
-    const nextPayload: ArtifactPayload = {
-      ...current.payload,
-      html: input.html,
-    };
 
     const updatedComments = input.replyToComments
       ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
@@ -508,6 +542,65 @@ export class ArtifactStore {
       next.diagnostics.staticIssues.push(...overwriteWarnings);
     }
 
+    const saved = await this.writeAtomic(next);
+    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
+  }
+
+  async patchVerify(input: {
+    artifactId: string;
+    upsertClaims?: VerifyClaim[];
+    upsertGaps?: VerifyGap[];
+    builtUrlOrHtml?: string;
+    replyToComments?: CommentReplyInput[];
+    snapshotRev?: number;
+  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
+    const current = await this.require(input.artifactId);
+    if (current.payload.kind !== 'verify') {
+      throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not verify.`);
+    }
+
+    const existingClaims = new Map(current.payload.claims.map((c) => [c.id, c]));
+    for (const incoming of input.upsertClaims ?? []) {
+      const prev = existingClaims.get(incoming.id);
+      if (prev && prev.humanLockedRejected) {
+        // Human Reject Lock: agent cannot clear human rejection or flip verdict back to pass
+        existingClaims.set(incoming.id, {
+          ...incoming,
+          userVerdict: 'reject',
+          humanLockedRejected: true,
+        });
+      } else {
+        existingClaims.set(incoming.id, {
+          ...incoming,
+          userVerdict: prev?.userVerdict ?? incoming.userVerdict,
+          humanLockedRejected: prev?.humanLockedRejected ?? false,
+        });
+      }
+    }
+
+    const existingGaps = new Map(current.payload.gaps.map((g) => [g.id, g]));
+    for (const gap of input.upsertGaps ?? []) {
+      const prev = existingGaps.get(gap.id);
+      existingGaps.set(gap.id, { ...gap, waived: prev?.waived ?? gap.waived });
+    }
+
+    const updatedComments = input.replyToComments
+      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
+      : current.comments;
+
+    const next = this.finalizeAgentArtifact({
+      ...current,
+      rev: current.rev + 1,
+      lastEditedBy: 'agent',
+      updatedAt: new Date().toISOString(),
+      payload: {
+        ...current.payload,
+        ...(input.builtUrlOrHtml !== undefined ? { builtUrlOrHtml: input.builtUrlOrHtml } : {}),
+        claims: [...existingClaims.values()],
+        gaps: [...existingGaps.values()],
+      },
+      comments: updatedComments,
+    });
     const saved = await this.writeAtomic(next);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
   }
@@ -683,6 +776,44 @@ export class ArtifactStore {
       });
       recordChange('html_tweak', current.id, 'tweakValues', current.payload.tweakValues, nextTweaks);
       nextPayload = { ...current.payload, tweakValues: nextTweaks };
+    } else if (m.kind === 'artboard_select' && current.payload.kind === 'artboard') {
+      nextPayload = {
+        ...current.payload,
+        selectedVariantId: m.groupId ? current.payload.selectedVariantId : m.variantId,
+        groups: current.payload.groups.map((g) =>
+          g.id === m.groupId ? { ...g, selectedVariantId: m.variantId } : g,
+        ),
+      };
+    } else if (m.kind === 'artboard_withdraw' && current.payload.kind === 'artboard') {
+      nextPayload = { ...current.payload, roundStatus: 'draft' };
+    } else if (m.kind === 'artboard_inspector_tweak' && current.payload.kind === 'artboard') {
+      const filtered = current.payload.inspectorTweaks.filter(
+        (t) => !(t.variantId === m.tweak.variantId && t.selector === m.tweak.selector && t.property === m.tweak.property),
+      );
+      recordChange('artboard_tweak', m.tweak.variantId, `${m.tweak.selector}:${m.tweak.property}`, m.tweak.fromValue, m.tweak.toValue);
+      nextPayload = { ...current.payload, inspectorTweaks: [...filtered, m.tweak] };
+    } else if (m.kind === 'artboard_remove_element' && current.payload.kind === 'artboard') {
+      nextPayload = {
+        ...current.payload,
+        removedElements: [
+          ...current.payload.removedElements,
+          { variantId: m.variantId, selector: m.selector, text: m.text },
+        ],
+      };
+    } else if (m.kind === 'verify_claim_verdict' && current.payload.kind === 'verify') {
+      const nextClaims = current.payload.claims.map((c) => {
+        if (c.id !== m.claimId) return c;
+        const locked = m.verdict === 'reject' ? true : m.verdict === 'pass' || m.verdict === 'waive' ? false : c.humanLockedRejected;
+        return { ...c, userVerdict: m.verdict, humanLockedRejected: locked };
+      });
+      nextPayload = { ...current.payload, claims: nextClaims };
+    } else if (m.kind === 'verify_gap_waive' && current.payload.kind === 'verify') {
+      nextPayload = {
+        ...current.payload,
+        gaps: current.payload.gaps.map((g) => (g.id === m.gapId ? { ...g, waived: m.waived } : g)),
+      };
+    } else if (m.kind === 'verify_overall_verdict' && current.payload.kind === 'verify') {
+      nextPayload = { ...current.payload, overallVerdict: m.verdict };
     } else {
       throw new Error(`Unsupported mutation "${m.kind}" for payload "${current.payload.kind}".`);
     }
@@ -791,7 +922,20 @@ export class ArtifactStore {
     }
 
     const now = new Date().toISOString();
-    const payload = working.payload;
+    let payload = working.payload;
+
+    if (payload.kind === 'artboard') {
+      payload = {
+        ...payload,
+        roundStatus: req.action === 'withdraw' ? 'draft' : 'submitted',
+        ...(req.selectedVariantId !== undefined ? { selectedVariantId: req.selectedVariantId } : {}),
+      };
+    } else if (payload.kind === 'verify' && req.overallVerdict !== undefined) {
+      payload = {
+        ...payload,
+        overallVerdict: req.overallVerdict,
+      };
+    }
 
     let comments = [...working.comments];
     for (const c of req.newComments ?? []) {
@@ -889,6 +1033,16 @@ function applyAgentReplies(
       );
     }
 
+    if (req.resolve && pin.anchor.kind === 'verify_item' && artifact.payload.kind === 'verify') {
+      const itemId = pin.anchor.itemId;
+      const claim = artifact.payload.claims.find((c) => c.id === itemId);
+      if (claim && (claim.humanLockedRejected || claim.userVerdict === 'reject')) {
+        throw new UnreadCommentError(
+          `Cannot resolve comment "${pin.id}" on rejected verify item "${claim.id}". Wait for the human to pass or waive it.`,
+        );
+      }
+    }
+
     const willResolve = Boolean(req.resolve);
     return {
       ...pin,
@@ -922,6 +1076,12 @@ function markOrphanedComments(artifact: Artifact): CommentPin[] {
       }
     } else if (a.kind === 'block' && artifact.payload.kind === 'document') {
       alive = artifact.payload.blocks.some((b) => b.blockId === a.blockId);
+    } else if (a.kind === 'element' && artifact.payload.kind === 'artboard') {
+      alive = artifact.payload.variants.some((v) => v.id === a.variantId);
+    } else if (a.kind === 'verify_item' && artifact.payload.kind === 'verify') {
+      alive =
+        artifact.payload.claims.some((c) => c.id === a.itemId) ||
+        artifact.payload.gaps.some((g) => g.id === a.itemId);
     }
     return alive ? pin : { ...pin, orphan: true };
   });

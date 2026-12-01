@@ -271,12 +271,28 @@ const CSS = `
   font-size: 12px;
 }
 
-/* Document & Shared Scroll Area */
+/* Artboard & Document & Verify */
 .adk-scroll-area {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 16px;
+}
+.adk-artboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px;
+}
+.adk-variant-card {
+  border: 2px solid rgba(128,128,128,0.22);
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(128,128,128,0.05);
+  display: flex;
+  flex-direction: column;
+}
+.adk-variant-card[data-selected="true"] {
+  border-color: #3186ff;
 }
 .adk-doc-container {
   max-width: 820px;
@@ -294,6 +310,15 @@ const CSS = `
 }
 .adk-doc-block:hover {
   border-color: rgba(128,128,128,0.26);
+}
+.adk-verify-claim {
+  border: 1px solid rgba(128,128,128,0.24);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(128,128,128,0.04);
 }
 
 @media print {

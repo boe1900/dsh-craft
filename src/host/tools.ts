@@ -7,6 +7,8 @@ import {
   CommentReplyInputSchema,
   DocPatchOpSchema,
   SlidePatchOpSchema,
+  VerifyClaimSchema,
+  VerifyGapSchema,
   type Artifact,
   type DiagnosticItem,
 } from '../shared/schema.js';
@@ -21,7 +23,9 @@ function summarizeArtifactMeta(
   const openComments = artifact.comments.filter((c) => c.status === 'open').length;
   let itemCount = 0;
   if (artifact.payload.kind === 'slides') itemCount = artifact.payload.slides.length;
+  else if (artifact.payload.kind === 'artboard') itemCount = artifact.payload.variants.length;
   else if (artifact.payload.kind === 'document') itemCount = artifact.payload.blocks.length;
+  else if (artifact.payload.kind === 'verify') itemCount = artifact.payload.claims.length;
   else itemCount = 1;
 
   return {
@@ -59,7 +63,9 @@ const PatchSlidesArgsSchema = z.object({
 
 const UpdateHtmlArgsSchema = z.object({
   artifactId: z.string().min(1),
+  variantId: z.string().optional(),
   html: z.string().min(1),
+  sharedTokensCss: z.string().optional(),
   replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
 });
@@ -73,6 +79,15 @@ const PatchDocArgsSchema = z.object({
   replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
   overwriteReason: z.string().optional(),
+});
+
+const PatchVerifyArgsSchema = z.object({
+  artifactId: z.string().min(1),
+  upsertClaims: z.array(VerifyClaimSchema).optional(),
+  upsertGaps: z.array(VerifyGapSchema).optional(),
+  builtUrlOrHtml: z.string().optional(),
+  replyToComments: z.array(CommentReplyInputSchema).optional(),
+  snapshotRev: z.number().int().optional(),
 });
 
 const ResolveCommentsArgsSchema = z.object({
@@ -93,14 +108,14 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_create',
       description:
-        'Create an interactive Craft artifact (slides, html, or document) and render its card in the conversation.',
+        'Create an interactive Craft artifact (slides, artboard, html, document, or verify) and render its card in the conversation.',
       parameters: {
         id: { type: 'string', description: 'Optional lowercase kebab-case slug id' },
         title: { type: 'string', required: true, description: 'Human-readable artifact title' },
         payload: {
           type: 'json',
           required: true,
-          description: 'Typed payload object with kind: "slides" | "html" | "document"',
+          description: 'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "verify"',
         },
       },
       output: {
@@ -204,10 +219,12 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_update_html',
       description:
-        'Update HTML for an HTML Bench while preserving comments, controlState, and valid tweakValues.',
+        'Update HTML for an HTML Bench or an Artboard variant while preserving comments, controlState, and valid tweakValues.',
       parameters: {
         artifactId: { type: 'string', required: true },
+        variantId: { type: 'string', description: 'Target Artboard variant ID (omit for HTML Bench)' },
         html: { type: 'string', required: true },
+        sharedTokensCss: { type: 'string' },
         replyToComments: { type: 'array', items: { type: 'json' } },
         snapshotRev: { type: 'integer' },
       },
@@ -272,9 +289,45 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     }),
 
     defineTool({
+      name: 'artifact_patch_verify',
+      description:
+        'Update Verify claims (with real rawOutput, from, capturedAt, and copiedScalars) or gaps while honoring human reject locks.',
+      parameters: {
+        artifactId: { type: 'string', required: true },
+        upsertClaims: { type: 'array', items: { type: 'json' } },
+        upsertGaps: { type: 'array', items: { type: 'json' } },
+        builtUrlOrHtml: { type: 'string' },
+        replyToComments: { type: 'array', items: { type: 'json' } },
+        snapshotRev: { type: 'integer' },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: (_args, value) => {
+          const v = value as { artifactId: string; title: string; rev: number; warnings?: DiagnosticItem[] };
+          return [
+            {
+              type: 'text',
+              text: `Updated verify report "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`,
+            },
+          ];
+        },
+        presentationMeta: (_args, value) => value,
+      },
+      async execute(args, exec) {
+        const parsed = PatchVerifyArgsSchema.parse(args);
+        const store = await resolveStore(exec);
+        const { artifact, warnings } = await store.patchVerify(parsed);
+        return {
+          ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
+          warnings,
+        };
+      },
+    }),
+
+    defineTool({
       name: 'artifact_resolve_comments',
       description:
-        'Resolve open comments with Agent replies. Refuses if unread human follow-ups arrived after snapshotRev.',
+        'Resolve open comments with Agent replies. Refuses if unread human follow-ups arrived after snapshotRev or if a Verify claim is still human-rejected.',
       parameters: {
         artifactId: { type: 'string', required: true },
         snapshotRev: { type: 'integer' },

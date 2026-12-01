@@ -1,5 +1,14 @@
-import type { Artifact, DiagnosticItem, HumanChangeEntry, Slide } from '../shared/schema.js';
+import type { Artifact, DiagnosticItem, HumanChangeEntry, Slide, VerifyClaim } from '../shared/schema.js';
 export type ArtifactLookup = (artifactId: string) => Artifact | undefined;
+/**
+ * Normalize Verify claims before persistence: if an agent-judged claim declares
+ * copiedScalars that do not appear verbatim in rawOutput, or lacks rawOutput/from,
+ * downgrade status to 'unverified' and emit E_VERIFY_UNANCHORED.
+ */
+export declare function validateVerifyClaims(claims: VerifyClaim[]): {
+    normalizedClaims: VerifyClaim[];
+    issues: DiagnosticItem[];
+};
 /**
  * Run synchronous static validation across any Artifact payload.
  * Runtime browser checks (slide overflow, iframe errors) are merged separately

@@ -24,8 +24,10 @@ interface ArtifactCardProps {
 
 const KIND_LABELS: Record<string, string> = {
   slides: 'Slides PPT',
+  artboard: 'Artboard 画板',
   html: 'HTML Bench',
   document: 'Document 文档',
+  verify: 'Verify 验收',
 };
 
 export const ArtifactCard: React.FC<ArtifactCardProps> = ({

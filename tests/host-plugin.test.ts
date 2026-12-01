@@ -85,6 +85,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       'artifact_get',
       'artifact_patch_doc',
       'artifact_patch_slides',
+      'artifact_patch_verify',
       'artifact_resolve_comments',
       'artifact_update_html',
     ]);
@@ -172,7 +173,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);
-    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(6);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
 
     await fork.dispose();
   });
@@ -298,6 +299,6 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);
-    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(6);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
   });
 });

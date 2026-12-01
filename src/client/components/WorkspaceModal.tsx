@@ -4,11 +4,13 @@ import type { Artifact, CommentAnchor } from '../../shared/schema.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { useArtifactSync } from '../hooks/useArtifactSync.js';
 import { renderBodyPortal } from '../utils/portal.js';
+import { ArtboardView } from './ArtboardView.js';
 import { DocumentView } from './DocumentView.js';
 import { HtmlBenchView } from './HtmlBenchView.js';
 import { PinOverlay } from './PinOverlay.js';
 import { SlidesView } from './SlidesView.js';
 import { HtmlTweaksPanel, SlideLookPanel } from './TweakPanel.js';
+import { VerifyView } from './VerifyView.js';
 
 export interface WorkspaceSurfaceProps {
   client: CraftClientApi;
@@ -62,7 +64,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     setSubmitting(true);
     setSubmitMessage(null);
     try {
-      const res = await submitFeedback({});
+      const res = await submitFeedback({ action: 'submit' });
       if (res?.wake.delivered) {
         setSubmitMessage(`已提交反馈并唤醒 Agent (${res.wake.mode})。`);
       } else {
@@ -95,6 +97,17 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             onReportDiagnostics={reportDiagnostics}
           />
         );
+      case 'artboard':
+        return (
+          <ArtboardView
+            artifact={art}
+            payload={art.payload}
+            pinMode={pinMode}
+            onCommitEdit={commitEdit}
+            onRequestComment={handleRequestComment}
+            onReportDiagnostics={reportDiagnostics}
+          />
+        );
       case 'html':
         return (
           <HtmlBenchView
@@ -114,6 +127,15 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
             onOpenReferencedArtifact={(refId) => setActiveArtifactId(refId)}
+          />
+        );
+      case 'verify':
+        return (
+          <VerifyView
+            artifact={art}
+            payload={art.payload}
+            onCommitEdit={commitEdit}
+            onRequestComment={handleRequestComment}
           />
         );
     }

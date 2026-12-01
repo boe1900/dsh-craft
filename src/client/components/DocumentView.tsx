@@ -133,15 +133,15 @@ function downloadText(filename: string, content: string, mime = 'text/plain;char
 function alertStyle(alertType: DocBlock['alertType']): { border: string; bg: string; label: string } {
   switch (alertType) {
     case 'tip':
-      return { border: '#16a34a', bg: 'rgba(22, 163, 74, 0.08)', label: 'TIP' };
+      return { border: '#15803d', bg: 'rgba(22, 163, 74, 0.05)', label: 'Tip' };
     case 'important':
-      return { border: '#7c3aed', bg: 'rgba(124, 58, 237, 0.08)', label: 'IMPORTANT' };
+      return { border: '#7c3aed', bg: 'rgba(124, 58, 237, 0.05)', label: 'Important' };
     case 'warning':
-      return { border: '#d97706', bg: 'rgba(245, 158, 11, 0.11)', label: 'WARNING' };
+      return { border: '#b45309', bg: 'rgba(245, 158, 11, 0.07)', label: 'Warning' };
     case 'caution':
-      return { border: '#dc2626', bg: 'rgba(220, 38, 38, 0.09)', label: 'CAUTION' };
+      return { border: '#dc2626', bg: 'rgba(220, 38, 38, 0.06)', label: 'Caution' };
     default:
-      return { border: 'var(--adk-accent)', bg: 'var(--adk-accent-soft)', label: 'NOTE' };
+      return { border: '#2563eb', bg: 'rgba(37, 99, 235, 0.04)', label: 'Note' };
   }
 }
 
@@ -161,6 +161,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [rawBlockDraft, setRawBlockDraft] = useState('');
   const [showOutline, setShowOutline] = useState(false);
+  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
+  const [expandedResolved, setExpandedResolved] = useState<Set<string>>(new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [selectionPop, setSelectionPop] = useState<{
@@ -195,6 +197,18 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     [blocks],
   );
 
+  const unansweredAsks = useMemo(() => {
+    const items: Array<{ blockId: string; askId: string }> = [];
+    for (const b of blocks) {
+      for (const a of b.asks ?? []) {
+        if (!a.chosenValue) items.push({ blockId: b.blockId, askId: a.askId });
+      }
+    }
+    return items;
+  }, [blocks]);
+
+  const effectiveActiveHeadingId = activeHeadingId ?? headings.find((h) => (h.level ?? 1) >= 2)?.blockId ?? headings[0]?.blockId ?? null;
+
   const handleOpenRef = (ref: DocRef) => {
     if (
       onOpenReferencedArtifact &&
@@ -221,6 +235,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const scrollToBlock = (blockId: string) => {
     const el = scrollRef.current?.querySelector(`[data-block-id="${blockId}"]`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setActiveHeadingId(blockId);
     setShowOutline(false);
   };
 
@@ -292,28 +307,74 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     }
   };
 
-  const renderInlineThreads = (openComments: CommentPin[], resolvedCount: number) => {
-    if (openComments.length === 0 && resolvedCount === 0) return null;
+  const renderMarginThreads = (openComments: CommentPin[], resolvedComments: CommentPin[]) => {
+    if (openComments.length === 0 && resolvedComments.length === 0) return null;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+      <div className="adk-doc-margin-col">
         {openComments.map((c) => {
           const lastReply = c.replies[c.replies.length - 1];
           const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
           return (
-            <div key={c.id} className="adk-doc-inline-thread">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 11.5, color: 'var(--adk-ink-2)', fontWeight: 500 }}>
-                  {quote ? `“${quote.slice(0, 48)}${quote.length > 48 ? '…' : ''}”` : '段落批注'}
+            <div key={c.id} className="adk-doc-inline-thread" style={{ marginTop: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--adk-ink-2)',
+                    fontWeight: 500,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {quote ? quote.slice(0, 32) : '段落批注'}
                 </span>
                 <span className={`adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`}>
                   {c.waitingOn === 'agent' ? '待 Agent' : 'Waiting on you'}
                 </span>
               </div>
-              {c.body && <div style={{ color: 'var(--adk-ink)' }}>{c.body}</div>}
+              {c.body && <div style={{ color: 'var(--adk-ink)', fontSize: 12 }}>{c.body}</div>}
               {lastReply && (
-                <div style={{ color: lastReply.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-ink-2)' }}>
+                <div style={{ fontSize: 11.5, color: lastReply.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-ink-2)' }}>
                   <strong>{lastReply.author === 'agent' ? '↳ Agent ' : '↳ 你 '}</strong>
                   {lastReply.body}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {resolvedComments.map((c) => {
+          const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
+          const isOpen = expandedResolved.has(c.id);
+          return (
+            <div key={c.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <button
+                type="button"
+                className="adk-doc-resolved-pill"
+                onClick={() =>
+                  setExpandedResolved((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(c.id)) next.delete(c.id);
+                    else next.add(c.id);
+                    return next;
+                  })
+                }
+              >
+                <IconCheck size={11} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  已解决 · {quote ?? c.body ?? '批注'}
+                </span>
+              </button>
+              {isOpen && (
+                <div className="adk-doc-inline-thread" style={{ marginTop: 0, opacity: 0.78 }}>
+                  {c.body && <div style={{ fontSize: 12 }}>{c.body}</div>}
+                  {c.replies.map((r) => (
+                    <div key={r.id} style={{ fontSize: 11.5, color: 'var(--adk-ink-2)' }}>
+                      <strong>{r.author === 'agent' ? '↳ Agent ' : '↳ 你 '}</strong>
+                      {r.body}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -323,7 +384,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     );
   };
 
-  const renderReadBlock = (block: DocBlock) => {
+  const renderReadBlock = (block: DocBlock, blockIndex: number) => {
     const inlineCtx: RichInlineContext = {
       asks: block.asks,
       embeddedWhiteboards: mergedWhiteboards,
@@ -368,17 +429,18 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       return (
         <div
           style={{
-            padding: '11px 15px',
+            padding: '12px 16px',
             borderRadius: 10,
             border: '1px solid var(--adk-border)',
             borderLeft: `3.5px solid ${st.border}`,
             background: st.bg,
-            fontSize: 14,
+            fontSize: 14.5,
             lineHeight: 1.65,
           }}
         >
-          <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.07em', color: st.border, marginBottom: 4 }}>
-            {st.label}
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: st.border, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
+            <span aria-hidden>ⓘ</span>
+            <span>{st.label}</span>
           </div>
           <RichInlineXml xml={xmlContent} ctx={inlineCtx} />
         </div>
@@ -386,7 +448,11 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     }
 
     if (block.type === 'mermaid') {
-      return <MermaidRenderer code={block.markdown} />;
+      const prevHeading = blocks
+        .slice(0, blockIndex)
+        .reverse()
+        .find((b) => b.type === 'heading');
+      return <MermaidRenderer code={block.markdown} caption={prevHeading?.markdown} />;
     }
 
     if (block.type === 'chart') {
@@ -805,25 +871,45 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       ) : (
         <div
           ref={scrollRef}
-          className="adk-scroll-area"
+          className="adk-doc-scroll"
           onMouseUp={handleReaderMouseUp}
           onScroll={() => selectionPop && setSelectionPop(null)}
         >
           <div className="adk-doc-reader-wrap">
+            {headings.length > 0 && (
+              <nav className="adk-doc-toc" aria-label="文档目录">
+                {headings
+                  .filter((h) => (h.level ?? 1) >= 2 || headings.length <= 3)
+                  .map((h) => (
+                    <button
+                      key={h.blockId}
+                      type="button"
+                      className="adk-doc-toc-item"
+                      data-active={effectiveActiveHeadingId === h.blockId}
+                      style={{ paddingLeft: Math.max(0, (h.level ?? 2) - 2) * 12 + 6 }}
+                      onClick={() => scrollToBlock(h.blockId)}
+                      title={h.markdown}
+                    >
+                      {h.markdown}
+                    </button>
+                  ))}
+              </nav>
+            )}
+
             <div className="adk-doc-paper">
-              {blocks.map((block) => {
+              {blocks.map((block, bIdx) => {
                 const openComments = artifact.comments.filter(
                   (c) =>
                     c.status === 'open' &&
                     c.anchor.kind === 'block' &&
                     c.anchor.blockId === block.blockId,
                 );
-                const resolvedCount = artifact.comments.filter(
+                const resolvedComments = artifact.comments.filter(
                   (c) =>
                     c.status === 'resolved' &&
                     c.anchor.kind === 'block' &&
                     c.anchor.blockId === block.blockId,
-                ).length;
+                );
 
                 return (
                   <div
@@ -925,11 +1011,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                         </div>
                       ) : (
                         <div data-commented={openComments.length > 0 ? 'true' : undefined}>
-                          {renderReadBlock(block)}
+                          {renderReadBlock(block, bIdx)}
                         </div>
                       )}
-
-                      {renderInlineThreads(openComments, resolvedCount)}
 
                       {block.refs?.some((r) => r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]) && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
@@ -951,11 +1035,31 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                         </div>
                       )}
                     </div>
+
+                    {renderMarginThreads(openComments, resolvedComments)}
                   </div>
                 );
               })}
             </div>
           </div>
+
+          {unansweredAsks.length > 0 && (
+            <div className="adk-floating-dock-wrap" style={{ bottom: 14 }}>
+              <div className="adk-floating-dock adk-tabular">
+                <span style={{ color: 'var(--adk-ink-2)', fontWeight: 500 }}>
+                  {unansweredAsks.length} 个待确认决策
+                </span>
+                <button
+                  type="button"
+                  className="adk-btn adk-btn-primary adk-btn-sm"
+                  style={{ borderRadius: 999 }}
+                  onClick={() => scrollToBlock(unansweredAsks[0]!.blockId)}
+                >
+                  前往选择
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -31654,21 +31654,33 @@ function computeExcalidrawBounds(elements) {
         vbH
     };
 }
-function extractRichTextLines(rt) {
-    const out = [];
-    const blocks = rt?.root?.children ?? [];
-    for (const blk of blocks){
-        if (blk.type === 'list' && blk.children) {
-            blk.children.forEach((li, idx)=>{
-                const text = (li.children ?? []).map((t)=>t.text ?? '').join('');
-                if (text) out.push(`${idx + 1}. ${text}`);
+function renderLexicalRunsHtml(runs = []) {
+    return runs.map((r, i)=>{
+        const txt = r.text ?? '';
+        const fmt = r.format ?? 0;
+        let node = txt;
+        if (fmt & 16) {
+            node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                style: {
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                    fontSize: '0.88em',
+                    padding: '1px 4px',
+                    borderRadius: 4,
+                    background: 'rgba(15, 23, 42, 0.06)'
+                },
+                children: node
             });
-        } else if (blk.children) {
-            const text = blk.children.map((t)=>t.text ?? '').join('');
-            if (text) out.push(text);
         }
-    }
-    return out;
+        if (fmt & 1) node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+            children: node
+        });
+        if (fmt & 2) node = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("em", {
+            children: node
+        });
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
+            children: node
+        }, i);
+    });
 }
 const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', onElementMouseDown, onElementDoubleClick })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
         children: [
@@ -31807,7 +31819,7 @@ const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', 
                     }));
                 }
                 if (el.type === 'richtext' && el.richText) {
-                    const rtLines = extractRichTextLines(el.richText);
+                    const blocks = el.richText.root?.children ?? [];
                     return wrapHandlers(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
                         children: [
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
@@ -31816,17 +31828,51 @@ const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', 
                                 width: w,
                                 height: h,
                                 rx: 10,
-                                fill: el.backgroundColor ?? '#ffffff',
-                                stroke: "var(--adk-border-strong)",
-                                strokeWidth: 1.5
+                                fill: el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : '#ffffff',
+                                stroke: "rgba(15, 23, 42, 0.14)",
+                                strokeWidth: 1.3
                             }),
-                            rtLines.map((ln, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                    x: el.x + 14,
-                                    y: el.y + 24 + idx * 20,
-                                    fontSize: 13.5,
-                                    fill: "#18181b",
-                                    children: ln
-                                }, idx))
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("foreignObject", {
+                                x: el.x,
+                                y: el.y,
+                                width: w,
+                                height: h,
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    style: {
+                                        width: '100%',
+                                        height: '100%',
+                                        padding: '10px 14px',
+                                        boxSizing: 'border-box',
+                                        fontSize: 13,
+                                        lineHeight: 1.55,
+                                        color: '#18181b',
+                                        overflow: 'hidden',
+                                        fontFamily: 'inherit'
+                                    },
+                                    children: blocks.map((blk, bIdx)=>{
+                                        if (blk.type === 'list' && blk.children) {
+                                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
+                                                style: {
+                                                    margin: '4px 0 0',
+                                                    paddingLeft: 16
+                                                },
+                                                children: blk.children.map((li, lIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
+                                                        style: {
+                                                            marginBottom: 2
+                                                        },
+                                                        children: renderLexicalRunsHtml(li.children ?? [])
+                                                    }, lIdx))
+                                            }, bIdx);
+                                        }
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                            style: {
+                                                fontWeight: bIdx === 0 ? 600 : 400
+                                            },
+                                            children: renderLexicalRunsHtml(blk.children ?? [])
+                                        }, bIdx);
+                                    })
+                                })
+                            })
                         ]
                     }));
                 }
@@ -32083,6 +32129,7 @@ const MathExpr = ({ tex, display })=>{
 
 
 
+
 function parseSequenceDiagram(code) {
     const lines = code.split('\n').map((l)=>l.trim()).filter((l)=>l && !l.startsWith('%%'));
     if (!lines[0]?.toLowerCase().startsWith('sequencediagram')) return null;
@@ -32164,8 +32211,9 @@ function parseFlowchart(code) {
         edges
     } : null;
 }
-const MermaidRenderer = ({ code })=>{
+const MermaidRenderer = ({ code, caption })=>{
     const [showSource, setShowSource] = (0,external_react_namespaceObject.useState)(false);
+    const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
     const seq = (0,external_react_namespaceObject.useMemo)(()=>parseSequenceDiagram(code), [
         code
     ]);
@@ -32174,9 +32222,10 @@ const MermaidRenderer = ({ code })=>{
         seq
     ]);
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-doc-card",
+        className: "adk-doc-card adk-dot-canvas",
         style: {
-            padding: '12px 14px'
+            padding: '12px 16px',
+            overflow: 'hidden'
         },
         children: [
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -32184,59 +32233,76 @@ const MermaidRenderer = ({ code })=>{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    marginBottom: 8
+                    marginBottom: 10
                 },
                 children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                         style: {
-                            fontSize: 11,
-                            fontWeight: 600,
-                            letterSpacing: '0.05em',
-                            color: 'var(--adk-muted)',
-                            textTransform: 'uppercase'
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            color: 'var(--adk-muted)'
+                        },
+                        children: caption || (seq ? '时序流转图' : flow ? '流程拓扑图' : 'Mermaid Diagram')
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5
                         },
                         children: [
-                            "Mermaid \xb7 ",
-                            seq ? 'Sequence' : flow ? 'Flowchart' : 'Diagram'
-                        ]
-                    }),
-                    (seq || flow) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        className: "adk-seg",
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-seg-btn",
-                                style: {
-                                    height: 20,
-                                    fontSize: 11,
-                                    padding: '0 7px'
-                                },
-                                "data-active": !showSource,
-                                onClick: ()=>setShowSource(false),
-                                children: "图表"
+                            (seq || flow) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-seg",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        style: {
+                                            height: 20,
+                                            fontSize: 11,
+                                            padding: '0 7px'
+                                        },
+                                        "data-active": !showSource,
+                                        onClick: ()=>setShowSource(false),
+                                        children: "图表"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        style: {
+                                            height: 20,
+                                            fontSize: 11,
+                                            padding: '0 7px'
+                                        },
+                                        "data-active": showSource,
+                                        onClick: ()=>setShowSource(true),
+                                        children: "源码"
+                                    })
+                                ]
                             }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
-                                className: "adk-seg-btn",
+                                className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
                                 style: {
-                                    height: 20,
-                                    fontSize: 11,
-                                    padding: '0 7px'
+                                    width: 22,
+                                    height: 22
                                 },
-                                "data-active": showSource,
-                                onClick: ()=>setShowSource(true),
-                                children: "源码"
+                                onClick: ()=>setExpanded((v)=>!v),
+                                title: expanded ? '收起尺寸' : '放大查看',
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
+                                    size: 12
+                                })
                             })
                         ]
                     })
                 ]
             }),
             !showSource && seq ? (()=>{
-                const colW = Math.max(125, Math.min(165, 640 / Math.max(seq.participants.length, 1)));
+                const colW = Math.max(132, Math.min(168, 640 / Math.max(seq.participants.length, 1)));
                 const svgW = Math.max(540, seq.participants.length * colW + 40);
                 const topBoxY = 12;
-                const rowStartY = 76;
-                const rowH = 44;
+                const rowStartY = 82;
+                const rowH = 48;
                 const bottomBoxY = rowStartY + seq.messages.length * rowH + 14;
                 const svgH = bottomBoxY + 46;
                 const xFor = (id)=>{
@@ -32252,6 +32318,7 @@ const MermaidRenderer = ({ code })=>{
                         style: {
                             width: '100%',
                             minWidth: Math.min(svgW, 460),
+                            maxHeight: expanded ? 620 : 380,
                             height: 'auto',
                             display: 'block'
                         },
@@ -32267,37 +32334,36 @@ const MermaidRenderer = ({ code })=>{
                                     orient: "auto-start-reverse",
                                     children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
                                         d: "M 0 1 L 8 5 L 0 9 z",
-                                        fill: "var(--adk-ink-2)"
+                                        fill: "var(--adk-accent)"
                                     })
                                 })
                             }),
                             seq.participants.map((p)=>{
                                 const cx = xFor(p.id);
-                                const bw = Math.min(126, colW - 18);
+                                const bw = Math.min(126, colW - 20);
                                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
                                     children: [
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
                                             x1: cx,
                                             x2: cx,
-                                            y1: topBoxY + 34,
+                                            y1: topBoxY + 36,
                                             y2: bottomBoxY,
-                                            stroke: "var(--adk-border-strong)",
-                                            strokeDasharray: "4 4"
+                                            stroke: "var(--adk-border-strong)"
                                         }),
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
                                             x: cx - bw / 2,
                                             y: topBoxY,
                                             width: bw,
-                                            height: 34,
-                                            rx: 7,
-                                            fill: "var(--adk-surface-2)",
+                                            height: 36,
+                                            rx: 8,
+                                            fill: "var(--adk-surface)",
                                             stroke: "var(--adk-border-strong)"
                                         }),
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
                                             x: cx,
-                                            y: topBoxY + 21,
+                                            y: topBoxY + 22.5,
                                             textAnchor: "middle",
-                                            fontSize: 12,
+                                            fontSize: 12.5,
                                             fontWeight: 600,
                                             fill: "var(--adk-ink)",
                                             children: p.label
@@ -32306,14 +32372,14 @@ const MermaidRenderer = ({ code })=>{
                                             x: cx - bw / 2,
                                             y: bottomBoxY,
                                             width: bw,
-                                            height: 30,
-                                            rx: 7,
-                                            fill: "var(--adk-surface-2)",
+                                            height: 32,
+                                            rx: 8,
+                                            fill: "var(--adk-surface)",
                                             stroke: "var(--adk-border)"
                                         }),
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
                                             x: cx,
-                                            y: bottomBoxY + 19,
+                                            y: bottomBoxY + 20,
                                             textAnchor: "middle",
                                             fontSize: 11.5,
                                             fontWeight: 500,
@@ -32331,17 +32397,17 @@ const MermaidRenderer = ({ code })=>{
                                     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
                                         children: [
                                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
-                                                d: `M ${x1} ${y} L ${x1 + 36} ${y} L ${x1 + 36} ${y + 20} L ${x1 + 4} ${y + 20}`,
+                                                d: `M ${x1} ${y} L ${x1 + 38} ${y} L ${x1 + 38} ${y + 22} L ${x1 + 5} ${y + 22}`,
                                                 fill: "none",
                                                 stroke: "var(--adk-accent)",
-                                                strokeWidth: 1.6,
+                                                strokeWidth: 1.7,
                                                 strokeDasharray: m.dashed ? '4 3' : undefined,
                                                 markerEnd: "url(#adk-seq-arrow)"
                                             }),
                                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                                x: x1 + 42,
-                                                y: y + 14,
-                                                fontSize: 11,
+                                                x: x1 + 45,
+                                                y: y + 15,
+                                                fontSize: 11.5,
                                                 fontWeight: 500,
                                                 fill: "var(--adk-ink)",
                                                 children: m.label
@@ -32354,9 +32420,9 @@ const MermaidRenderer = ({ code })=>{
                                     children: [
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
                                             x1: x1,
-                                            x2: x2 + (x2 > x1 ? -4 : 4),
-                                            y1: y + 12,
-                                            y2: y + 12,
+                                            x2: x2 + (x2 > x1 ? -5 : 5),
+                                            y1: y + 14,
+                                            y2: y + 14,
                                             stroke: "var(--adk-ink-2)",
                                             strokeWidth: 1.5,
                                             strokeDasharray: m.dashed ? '4 3' : undefined,
@@ -32364,9 +32430,9 @@ const MermaidRenderer = ({ code })=>{
                                         }),
                                         m.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
                                             x: midX,
-                                            y: y + 5,
+                                            y: y + 6,
                                             textAnchor: "middle",
-                                            fontSize: 11,
+                                            fontSize: 11.5,
                                             fontWeight: 500,
                                             fill: "var(--adk-ink)",
                                             children: m.label
@@ -32416,7 +32482,7 @@ const MermaidRenderer = ({ code })=>{
                                     orient: "auto",
                                     children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
                                         d: "M 0 1 L 8 5 L 0 9 z",
-                                        fill: "var(--adk-ink-2)"
+                                        fill: "var(--adk-accent)"
                                     })
                                 })
                             }),
@@ -32462,7 +32528,7 @@ const MermaidRenderer = ({ code })=>{
                                             width: w,
                                             height: 42,
                                             rx: 8,
-                                            fill: "var(--adk-surface-2)",
+                                            fill: "var(--adk-surface)",
                                             stroke: "var(--adk-border-strong)"
                                         }),
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
@@ -32602,17 +32668,31 @@ const RichInlineXml = ({ xml, ctx })=>{
                                 }, k);
                             }
                         }
-                        const displayLabel = ref.label ?? `${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`;
+                        const displayLabel = ref.label ?? ref.artifactId;
+                        const kindLabel = ref.targetKind === 'whiteboard' ? '白板' : ref.targetKind === 'verify' ? '验证报告' : ref.targetKind === 'report' ? '数据报表' : ref.targetKind === 'storyboard' ? '视频脚本' : kindDisplayName(ref.targetKind);
+                        const subTag = ref.subId ? `${ref.subId}` : kindLabel;
                         return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                             type: "button",
                             className: "adk-ref-chip",
                             onClick: ()=>ctx.onOpenRef?.(ref),
                             children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
-                                    size: 11
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    style: {
+                                        color: 'var(--adk-accent)',
+                                        display: 'inline-flex',
+                                        alignItems: 'center'
+                                    },
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(KindGlyph, {
+                                        kind: ref.targetKind,
+                                        size: 12
+                                    })
                                 }),
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                     children: displayLabel
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    className: "adk-ref-tag",
+                                    children: subTag
                                 })
                             ]
                         }, k);
@@ -32781,33 +32861,33 @@ function alertStyle(alertType) {
     switch(alertType){
         case 'tip':
             return {
-                border: '#16a34a',
-                bg: 'rgba(22, 163, 74, 0.08)',
-                label: 'TIP'
+                border: '#15803d',
+                bg: 'rgba(22, 163, 74, 0.05)',
+                label: 'Tip'
             };
         case 'important':
             return {
                 border: '#7c3aed',
-                bg: 'rgba(124, 58, 237, 0.08)',
-                label: 'IMPORTANT'
+                bg: 'rgba(124, 58, 237, 0.05)',
+                label: 'Important'
             };
         case 'warning':
             return {
-                border: '#d97706',
-                bg: 'rgba(245, 158, 11, 0.11)',
-                label: 'WARNING'
+                border: '#b45309',
+                bg: 'rgba(245, 158, 11, 0.07)',
+                label: 'Warning'
             };
         case 'caution':
             return {
                 border: '#dc2626',
-                bg: 'rgba(220, 38, 38, 0.09)',
-                label: 'CAUTION'
+                bg: 'rgba(220, 38, 38, 0.06)',
+                label: 'Caution'
             };
         default:
             return {
-                border: 'var(--adk-accent)',
-                bg: 'var(--adk-accent-soft)',
-                label: 'NOTE'
+                border: '#2563eb',
+                bg: 'rgba(37, 99, 235, 0.04)',
+                label: 'Note'
             };
     }
 }
@@ -32823,6 +32903,8 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
     const [editingBlockId, setEditingBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [rawBlockDraft, setRawBlockDraft] = (0,external_react_namespaceObject.useState)('');
     const [showOutline, setShowOutline] = (0,external_react_namespaceObject.useState)(false);
+    const [activeHeadingId, setActiveHeadingId] = (0,external_react_namespaceObject.useState)(null);
+    const [expandedResolved, setExpandedResolved] = (0,external_react_namespaceObject.useState)(new Set());
     const [copiedId, setCopiedId] = (0,external_react_namespaceObject.useState)(null);
     const [statusNotice, setStatusNotice] = (0,external_react_namespaceObject.useState)(null);
     const [selectionPop, setSelectionPop] = (0,external_react_namespaceObject.useState)(null);
@@ -32850,6 +32932,21 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
     const headings = (0,external_react_namespaceObject.useMemo)(()=>blocks.filter((b)=>b.type === 'heading'), [
         blocks
     ]);
+    const unansweredAsks = (0,external_react_namespaceObject.useMemo)(()=>{
+        const items = [];
+        for (const b of blocks){
+            for (const a of b.asks ?? []){
+                if (!a.chosenValue) items.push({
+                    blockId: b.blockId,
+                    askId: a.askId
+                });
+            }
+        }
+        return items;
+    }, [
+        blocks
+    ]);
+    const effectiveActiveHeadingId = activeHeadingId ?? headings.find((h)=>(h.level ?? 1) >= 2)?.blockId ?? headings[0]?.blockId ?? null;
     const handleOpenRef = (ref)=>{
         if (onOpenReferencedArtifact && ([
             'slides',
@@ -32876,6 +32973,7 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             behavior: 'smooth',
             block: 'start'
         });
+        setActiveHeadingId(blockId);
         setShowOutline(false);
     };
     const handleReaderMouseUp = ()=>{
@@ -32948,66 +33046,137 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             setStatusNotice(`白板 JSON 解析失败: ${err instanceof Error ? err.message : String(err)}`);
         }
     };
-    const renderInlineThreads = (openComments, resolvedCount)=>{
-        if (openComments.length === 0 && resolvedCount === 0) return null;
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            style: {
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                marginTop: 6
-            },
-            children: openComments.map((c)=>{
-                const lastReply = c.replies[c.replies.length - 1];
-                const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-doc-inline-thread",
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    style: {
-                                        fontSize: 11.5,
-                                        color: 'var(--adk-ink-2)',
-                                        fontWeight: 500
-                                    },
-                                    children: quote ? `“${quote.slice(0, 48)}${quote.length > 48 ? '…' : ''}”` : '段落批注'
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    className: `adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`,
-                                    children: c.waitingOn === 'agent' ? '待 Agent' : 'Waiting on you'
-                                })
-                            ]
-                        }),
-                        c.body && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            style: {
-                                color: 'var(--adk-ink)'
-                            },
-                            children: c.body
-                        }),
-                        lastReply && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                color: lastReply.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-ink-2)'
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                    children: lastReply.author === 'agent' ? '↳ Agent ' : '↳ 你 '
-                                }),
-                                lastReply.body
-                            ]
-                        })
-                    ]
-                }, c.id);
-            })
+    const renderMarginThreads = (openComments, resolvedComments)=>{
+        if (openComments.length === 0 && resolvedComments.length === 0) return null;
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            className: "adk-doc-margin-col",
+            children: [
+                openComments.map((c)=>{
+                    const lastReply = c.replies[c.replies.length - 1];
+                    const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-inline-thread",
+                        style: {
+                            marginTop: 0
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                style: {
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 6
+                                },
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                        style: {
+                                            fontSize: 11,
+                                            color: 'var(--adk-ink-2)',
+                                            fontWeight: 500,
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            whiteSpace: 'nowrap'
+                                        },
+                                        children: quote ? quote.slice(0, 32) : '段落批注'
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                        className: `adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`,
+                                        children: c.waitingOn === 'agent' ? '待 Agent' : 'Waiting on you'
+                                    })
+                                ]
+                            }),
+                            c.body && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                style: {
+                                    color: 'var(--adk-ink)',
+                                    fontSize: 12
+                                },
+                                children: c.body
+                            }),
+                            lastReply && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                style: {
+                                    fontSize: 11.5,
+                                    color: lastReply.author === 'agent' ? 'var(--adk-accent)' : 'var(--adk-ink-2)'
+                                },
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                        children: lastReply.author === 'agent' ? '↳ Agent ' : '↳ 你 '
+                                    }),
+                                    lastReply.body
+                                ]
+                            })
+                        ]
+                    }, c.id);
+                }),
+                resolvedComments.map((c)=>{
+                    const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
+                    const isOpen = expandedResolved.has(c.id);
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                type: "button",
+                                className: "adk-doc-resolved-pill",
+                                onClick: ()=>setExpandedResolved((prev)=>{
+                                        const next = new Set(prev);
+                                        if (next.has(c.id)) next.delete(c.id);
+                                        else next.add(c.id);
+                                        return next;
+                                    }),
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
+                                        size: 11
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                        style: {
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            whiteSpace: 'nowrap'
+                                        },
+                                        children: [
+                                            "已解决 \xb7 ",
+                                            quote ?? c.body ?? '批注'
+                                        ]
+                                    })
+                                ]
+                            }),
+                            isOpen && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-doc-inline-thread",
+                                style: {
+                                    marginTop: 0,
+                                    opacity: 0.78
+                                },
+                                children: [
+                                    c.body && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        style: {
+                                            fontSize: 12
+                                        },
+                                        children: c.body
+                                    }),
+                                    c.replies.map((r)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                            style: {
+                                                fontSize: 11.5,
+                                                color: 'var(--adk-ink-2)'
+                                            },
+                                            children: [
+                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                                    children: r.author === 'agent' ? '↳ Agent ' : '↳ 你 '
+                                                }),
+                                                r.body
+                                            ]
+                                        }, r.id))
+                                ]
+                            })
+                        ]
+                    }, c.id);
+                })
+            ]
         });
     };
-    const renderReadBlock = (block)=>{
+    const renderReadBlock = (block, blockIndex)=>{
         const inlineCtx = {
             asks: block.asks,
             embeddedWhiteboards: mergedWhiteboards,
@@ -33052,24 +33221,34 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             const st = alertStyle(block.alertType);
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 style: {
-                    padding: '11px 15px',
+                    padding: '12px 16px',
                     borderRadius: 10,
                     border: '1px solid var(--adk-border)',
                     borderLeft: `3.5px solid ${st.border}`,
                     background: st.bg,
-                    fontSize: 14,
+                    fontSize: 14.5,
                     lineHeight: 1.65
                 },
                 children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                         style: {
-                            fontSize: 10.5,
-                            fontWeight: 700,
-                            letterSpacing: '0.07em',
+                            fontSize: 12.5,
+                            fontWeight: 600,
                             color: st.border,
-                            marginBottom: 4
+                            marginBottom: 4,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5
                         },
-                        children: st.label
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                "aria-hidden": true,
+                                children: "ⓘ"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                children: st.label
+                            })
+                        ]
                     }),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
                         xml: xmlContent,
@@ -33079,8 +33258,10 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
             });
         }
         if (block.type === 'mermaid') {
+            const prevHeading = blocks.slice(0, blockIndex).reverse().find((b)=>b.type === 'heading');
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MermaidRenderer, {
-                code: block.markdown
+                code: block.markdown,
+                caption: prevHeading?.markdown
             });
         }
         if (block.type === 'chart') {
@@ -33671,137 +33852,186 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
                         }
                     })
                 ]
-            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 ref: scrollRef,
-                className: "adk-scroll-area",
+                className: "adk-doc-scroll",
                 onMouseUp: handleReaderMouseUp,
                 onScroll: ()=>selectionPop && setSelectionPop(null),
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                    className: "adk-doc-reader-wrap",
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        className: "adk-doc-paper",
-                        children: blocks.map((block)=>{
-                            const openComments = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId);
-                            const resolvedCount = artifact.comments.filter((c)=>c.status === 'resolved' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId).length;
-                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                "data-block-id": block.blockId,
-                                className: "adk-doc-row",
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        className: "adk-doc-gutter adk-tabular",
-                                        children: block.type === 'heading' ? `H${block.level ?? 1}` : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                            type: "button",
-                                            className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm adk-doc-row-trigger",
-                                            style: {
-                                                width: 22,
-                                                height: 22
-                                            },
-                                            title: "对此段落添加批注",
-                                            onClick: ()=>onRequestComment({
-                                                    kind: 'block',
-                                                    blockId: block.blockId,
-                                                    quote: block.markdown.slice(0, 120)
-                                                }),
-                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
-                                                size: 12
-                                            })
-                                        })
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-doc-reader-wrap",
+                        children: [
+                            headings.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("nav", {
+                                className: "adk-doc-toc",
+                                "aria-label": "文档目录",
+                                children: headings.filter((h)=>(h.level ?? 1) >= 2 || headings.length <= 3).map((h)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-doc-toc-item",
+                                        "data-active": effectiveActiveHeadingId === h.blockId,
                                         style: {
-                                            minWidth: 0
+                                            paddingLeft: Math.max(0, (h.level ?? 2) - 2) * 12 + 6
                                         },
-                                        onDoubleClick: ()=>{
-                                            if (mode !== 'read' || editingBlockId === block.blockId) return;
-                                            if (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote' || block.type === 'code' || block.type === 'mermaid' || block.type === 'math') {
-                                                setSelectionPop(null);
-                                                setEditingBlockId(block.blockId);
-                                                setRawBlockDraft(block.markdown);
-                                            }
-                                        },
+                                        onClick: ()=>scrollToBlock(h.blockId),
+                                        title: h.markdown,
+                                        children: h.markdown
+                                    }, h.blockId))
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-doc-paper",
+                                children: blocks.map((block, bIdx)=>{
+                                    const openComments = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId);
+                                    const resolvedComments = artifact.comments.filter((c)=>c.status === 'resolved' && c.anchor.kind === 'block' && c.anchor.blockId === block.blockId);
+                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                        "data-block-id": block.blockId,
+                                        className: "adk-doc-row",
                                         children: [
-                                            editingBlockId === block.blockId && (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(TiptapBlockEditor, {
-                                                block: block,
-                                                onSaveMarkdown: (md)=>void onCommitEdit({
-                                                        kind: 'doc_block_edit',
-                                                        blockId: block.blockId,
-                                                        markdown: md
-                                                    }),
-                                                onCancel: ()=>setEditingBlockId(null)
-                                            }) : editingBlockId === block.blockId && (block.type === 'code' || block.type === 'mermaid' || block.type === 'math') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                className: "adk-doc-card",
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                className: "adk-doc-gutter adk-tabular",
+                                                children: block.type === 'heading' ? `H${block.level ?? 1}` : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                    type: "button",
+                                                    className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm adk-doc-row-trigger",
+                                                    style: {
+                                                        width: 22,
+                                                        height: 22
+                                                    },
+                                                    title: "对此段落添加批注",
+                                                    onClick: ()=>onRequestComment({
+                                                            kind: 'block',
+                                                            blockId: block.blockId,
+                                                            quote: block.markdown.slice(0, 120)
+                                                        }),
+                                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                                                        size: 12
+                                                    })
+                                                })
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                                                 style: {
-                                                    padding: 10,
-                                                    display: 'flex',
-                                                    flexDirection: 'column',
-                                                    gap: 8
+                                                    minWidth: 0
+                                                },
+                                                onDoubleClick: ()=>{
+                                                    if (mode !== 'read' || editingBlockId === block.blockId) return;
+                                                    if (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote' || block.type === 'code' || block.type === 'mermaid' || block.type === 'math') {
+                                                        setSelectionPop(null);
+                                                        setEditingBlockId(block.blockId);
+                                                        setRawBlockDraft(block.markdown);
+                                                    }
                                                 },
                                                 children: [
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
-                                                        className: "adk-notes-textarea",
-                                                        autoFocus: true,
-                                                        value: rawBlockDraft,
-                                                        onChange: (e)=>setRawBlockDraft(e.target.value),
+                                                    editingBlockId === block.blockId && (block.type === 'heading' || block.type === 'paragraph' || block.type === 'callout' || block.type === 'quote') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(TiptapBlockEditor, {
+                                                        block: block,
+                                                        onSaveMarkdown: (md)=>void onCommitEdit({
+                                                                kind: 'doc_block_edit',
+                                                                blockId: block.blockId,
+                                                                markdown: md
+                                                            }),
+                                                        onCancel: ()=>setEditingBlockId(null)
+                                                    }) : editingBlockId === block.blockId && (block.type === 'code' || block.type === 'mermaid' || block.type === 'math') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                        className: "adk-doc-card",
                                                         style: {
-                                                            minHeight: 110,
-                                                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
-                                                        }
-                                                    }),
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                        style: {
+                                                            padding: 10,
                                                             display: 'flex',
-                                                            gap: 6,
-                                                            justifyContent: 'flex-end'
+                                                            flexDirection: 'column',
+                                                            gap: 8
                                                         },
                                                         children: [
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                                type: "button",
-                                                                className: "adk-btn adk-btn-sm",
-                                                                onClick: ()=>setEditingBlockId(null),
-                                                                children: "取消"
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                                                                className: "adk-notes-textarea",
+                                                                autoFocus: true,
+                                                                value: rawBlockDraft,
+                                                                onChange: (e)=>setRawBlockDraft(e.target.value),
+                                                                style: {
+                                                                    minHeight: 110,
+                                                                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+                                                                }
                                                             }),
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                                type: "button",
-                                                                className: "adk-btn adk-btn-primary adk-btn-sm",
-                                                                onClick: ()=>{
-                                                                    void onCommitEdit({
-                                                                        kind: 'doc_block_edit',
-                                                                        blockId: block.blockId,
-                                                                        markdown: rawBlockDraft
-                                                                    });
-                                                                    setEditingBlockId(null);
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                                                style: {
+                                                                    display: 'flex',
+                                                                    gap: 6,
+                                                                    justifyContent: 'flex-end'
                                                                 },
-                                                                children: "保存局部块"
+                                                                children: [
+                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                                        type: "button",
+                                                                        className: "adk-btn adk-btn-sm",
+                                                                        onClick: ()=>setEditingBlockId(null),
+                                                                        children: "取消"
+                                                                    }),
+                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                                        type: "button",
+                                                                        className: "adk-btn adk-btn-primary adk-btn-sm",
+                                                                        onClick: ()=>{
+                                                                            void onCommitEdit({
+                                                                                kind: 'doc_block_edit',
+                                                                                blockId: block.blockId,
+                                                                                markdown: rawBlockDraft
+                                                                            });
+                                                                            setEditingBlockId(null);
+                                                                        },
+                                                                        children: "保存局部块"
+                                                                    })
+                                                                ]
                                                             })
                                                         ]
+                                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                        "data-commented": openComments.length > 0 ? 'true' : undefined,
+                                                        children: renderReadBlock(block, bIdx)
+                                                    }),
+                                                    block.refs?.some((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                        style: {
+                                                            display: 'flex',
+                                                            flexDirection: 'column',
+                                                            gap: 8,
+                                                            marginTop: 8
+                                                        },
+                                                        children: block.refs.filter((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]).map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                                                                scene: mergedWhiteboards[r.artifactId],
+                                                                frameId: r.frame,
+                                                                title: `Whiteboard · ${r.artifactId}`,
+                                                                onOpenFull: autoWhiteboards?.[r.artifactId] && onOpenReferencedArtifact ? ()=>onOpenReferencedArtifact(r.artifactId) : undefined
+                                                            }, rIdx))
                                                     })
                                                 ]
-                                            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                "data-commented": openComments.length > 0 ? 'true' : undefined,
-                                                children: renderReadBlock(block)
                                             }),
-                                            renderInlineThreads(openComments, resolvedCount),
-                                            block.refs?.some((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                style: {
-                                                    display: 'flex',
-                                                    flexDirection: 'column',
-                                                    gap: 8,
-                                                    marginTop: 8
-                                                },
-                                                children: block.refs.filter((r)=>r.targetKind === 'whiteboard' && !r.embed && mergedWhiteboards[r.artifactId]).map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                                                        scene: mergedWhiteboards[r.artifactId],
-                                                        frameId: r.frame,
-                                                        title: `Whiteboard · ${r.artifactId}`,
-                                                        onOpenFull: autoWhiteboards?.[r.artifactId] && onOpenReferencedArtifact ? ()=>onOpenReferencedArtifact(r.artifactId) : undefined
-                                                    }, rIdx))
-                                            })
+                                            renderMarginThreads(openComments, resolvedComments)
                                         ]
-                                    })
-                                ]
-                            }, block.blockId);
+                                    }, block.blockId);
+                                })
+                            })
+                        ]
+                    }),
+                    unansweredAsks.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-floating-dock-wrap",
+                        style: {
+                            bottom: 14
+                        },
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            className: "adk-floating-dock adk-tabular",
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                    style: {
+                                        color: 'var(--adk-ink-2)',
+                                        fontWeight: 500
+                                    },
+                                    children: [
+                                        unansweredAsks.length,
+                                        " 个待确认决策"
+                                    ]
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-primary adk-btn-sm",
+                                    style: {
+                                        borderRadius: 999
+                                    },
+                                    onClick: ()=>scrollToBlock(unansweredAsks[0].blockId),
+                                    children: "前往选择"
+                                })
+                            ]
                         })
                     })
-                })
+                ]
             }),
             selectionPop && mode === 'read' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-doc-selection-pop",
@@ -47673,13 +47903,14 @@ html.dark {
   border-color: var(--adk-accent);
 }
 
-/* ── Document Editorial Canvas (Artideck LiteXML) ──────────────────────── */
+/* ── Document Editorial Canvas (Artideck 3-Column Layout) ───────────────── */
 .adk-doc-shell {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: var(--adk-canvas);
+  background: var(--adk-surface);
+  position: relative;
 }
 
 .adk-doc-toolbar {
@@ -47694,30 +47925,141 @@ html.dark {
   flex-shrink: 0;
 }
 
+.adk-doc-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  container-type: inline-size;
+  container-name: adk-doc;
+  background: var(--adk-surface);
+}
+
 .adk-doc-reader-wrap {
-  max-width: 1040px;
+  max-width: 1180px;
   margin: 0 auto;
-  padding: 28px 24px 72px;
-  display: flex;
+  padding: 28px 24px 84px;
+  display: grid;
+  grid-template-columns: minmax(0, 740px);
+  justify-content: center;
+  gap: 28px;
+  align-items: start;
+}
+
+.adk-doc-toc {
+  display: none;
+  position: sticky;
+  top: 24px;
   flex-direction: column;
-  gap: 0;
+  gap: 3px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding-right: 12px;
+}
+
+.adk-doc-toc-item {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--adk-muted);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.adk-doc-toc-item:hover {
+  color: var(--adk-ink);
+  background: var(--adk-surface-subtle);
+}
+
+.adk-doc-toc-item[data-active='true'] {
+  color: var(--adk-accent);
+  font-weight: 600;
 }
 
 .adk-doc-paper {
   width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
 }
 
 .adk-doc-row {
   position: relative;
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
+}
+
+.adk-doc-margin-col {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@container adk-doc (min-width: 960px) {
+  .adk-doc-reader-wrap {
+    grid-template-columns: 185px minmax(0, 700px) 220px;
+    gap: 24px;
+  }
+
+  .adk-doc-toc {
+    display: flex;
+  }
+
+  .adk-doc-paper {
+    grid-column: 2 / 4;
+  }
+
+  .adk-doc-row {
+    grid-template-columns: 28px minmax(0, 672px) 220px;
+    gap: 10px;
+  }
+
+  .adk-doc-margin-col {
+    margin-top: 2px;
+    padding-left: 14px;
+  }
+}
+
+.adk-doc-resolved-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--adk-border);
+  background: var(--adk-surface-2);
+  color: var(--adk-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.adk-doc-resolved-pill:hover {
+  border-color: var(--adk-border-strong);
+  color: var(--adk-ink-2);
+}
+
+.adk-ref-tag {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--adk-surface-subtle);
+  color: var(--adk-muted);
+  font-weight: 500;
 }
 
 .adk-doc-gutter {

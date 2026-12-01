@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { decodeXmlEntities } from '../../../shared/doc-xml.js';
+import { IconExpand } from '../CraftIcons.js';
 
 interface SeqParticipant {
   id: string;
@@ -102,56 +103,60 @@ function parseFlowchart(code: string): {
   return nodes.size > 0 ? { direction, nodes, edges } : null;
 }
 
-export const MermaidRenderer: React.FC<{ code: string }> = ({ code }) => {
+export const MermaidRenderer: React.FC<{ code: string; caption?: string }> = ({ code, caption }) => {
   const [showSource, setShowSource] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const seq = useMemo(() => parseSequenceDiagram(code), [code]);
   const flow = useMemo(() => (!seq ? parseFlowchart(code) : null), [code, seq]);
 
   return (
-    <div className="adk-doc-card" style={{ padding: '12px 14px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: '0.05em',
-            color: 'var(--adk-muted)',
-            textTransform: 'uppercase',
-          }}
-        >
-          Mermaid · {seq ? 'Sequence' : flow ? 'Flowchart' : 'Diagram'}
+    <div className="adk-doc-card adk-dot-canvas" style={{ padding: '12px 16px', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--adk-muted)' }}>
+          {caption || (seq ? '时序流转图' : flow ? '流程拓扑图' : 'Mermaid Diagram')}
         </span>
-        {(seq || flow) && (
-          <div className="adk-seg">
-            <button
-              type="button"
-              className="adk-seg-btn"
-              style={{ height: 20, fontSize: 11, padding: '0 7px' }}
-              data-active={!showSource}
-              onClick={() => setShowSource(false)}
-            >
-              图表
-            </button>
-            <button
-              type="button"
-              className="adk-seg-btn"
-              style={{ height: 20, fontSize: 11, padding: '0 7px' }}
-              data-active={showSource}
-              onClick={() => setShowSource(true)}
-            >
-              源码
-            </button>
-          </div>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          {(seq || flow) && (
+            <div className="adk-seg">
+              <button
+                type="button"
+                className="adk-seg-btn"
+                style={{ height: 20, fontSize: 11, padding: '0 7px' }}
+                data-active={!showSource}
+                onClick={() => setShowSource(false)}
+              >
+                图表
+              </button>
+              <button
+                type="button"
+                className="adk-seg-btn"
+                style={{ height: 20, fontSize: 11, padding: '0 7px' }}
+                data-active={showSource}
+                onClick={() => setShowSource(true)}
+              >
+                源码
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+            style={{ width: 22, height: 22 }}
+            onClick={() => setExpanded((v) => !v)}
+            title={expanded ? '收起尺寸' : '放大查看'}
+          >
+            <IconExpand size={12} />
+          </button>
+        </div>
       </div>
 
       {!showSource && seq ? (
         (() => {
-          const colW = Math.max(125, Math.min(165, 640 / Math.max(seq.participants.length, 1)));
+          const colW = Math.max(132, Math.min(168, 640 / Math.max(seq.participants.length, 1)));
           const svgW = Math.max(540, seq.participants.length * colW + 40);
           const topBoxY = 12;
-          const rowStartY = 76;
-          const rowH = 44;
+          const rowStartY = 82;
+          const rowH = 48;
           const bottomBoxY = rowStartY + seq.messages.length * rowH + 14;
           const svgH = bottomBoxY + 46;
 
@@ -164,7 +169,13 @@ export const MermaidRenderer: React.FC<{ code: string }> = ({ code }) => {
             <div style={{ overflowX: 'auto' }}>
               <svg
                 viewBox={`0 0 ${svgW} ${svgH}`}
-                style={{ width: '100%', minWidth: Math.min(svgW, 460), height: 'auto', display: 'block' }}
+                style={{
+                  width: '100%',
+                  minWidth: Math.min(svgW, 460),
+                  maxHeight: expanded ? 620 : 380,
+                  height: 'auto',
+                  display: 'block',
+                }}
               >
                 <defs>
                   <marker
@@ -176,45 +187,44 @@ export const MermaidRenderer: React.FC<{ code: string }> = ({ code }) => {
                     markerHeight="6"
                     orient="auto-start-reverse"
                   >
-                    <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--adk-ink-2)" />
+                    <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--adk-accent)" />
                   </marker>
                 </defs>
 
                 {seq.participants.map((p) => {
                   const cx = xFor(p.id);
-                  const bw = Math.min(126, colW - 18);
+                  const bw = Math.min(126, colW - 20);
                   return (
                     <g key={p.id}>
                       <line
                         x1={cx}
                         x2={cx}
-                        y1={topBoxY + 34}
+                        y1={topBoxY + 36}
                         y2={bottomBoxY}
                         stroke="var(--adk-border-strong)"
-                        strokeDasharray="4 4"
                       />
                       <rect
                         x={cx - bw / 2}
                         y={topBoxY}
                         width={bw}
-                        height={34}
-                        rx={7}
-                        fill="var(--adk-surface-2)"
+                        height={36}
+                        rx={8}
+                        fill="var(--adk-surface)"
                         stroke="var(--adk-border-strong)"
                       />
-                      <text x={cx} y={topBoxY + 21} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--adk-ink)">
+                      <text x={cx} y={topBoxY + 22.5} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="var(--adk-ink)">
                         {p.label}
                       </text>
                       <rect
                         x={cx - bw / 2}
                         y={bottomBoxY}
                         width={bw}
-                        height={30}
-                        rx={7}
-                        fill="var(--adk-surface-2)"
+                        height={32}
+                        rx={8}
+                        fill="var(--adk-surface)"
                         stroke="var(--adk-border)"
                       />
-                      <text x={cx} y={bottomBoxY + 19} textAnchor="middle" fontSize={11.5} fontWeight={500} fill="var(--adk-ink-2)">
+                      <text x={cx} y={bottomBoxY + 20} textAnchor="middle" fontSize={11.5} fontWeight={500} fill="var(--adk-ink-2)">
                         {p.label}
                       </text>
                     </g>
@@ -229,14 +239,14 @@ export const MermaidRenderer: React.FC<{ code: string }> = ({ code }) => {
                     return (
                       <g key={idx}>
                         <path
-                          d={`M ${x1} ${y} L ${x1 + 36} ${y} L ${x1 + 36} ${y + 20} L ${x1 + 4} ${y + 20}`}
+                          d={`M ${x1} ${y} L ${x1 + 38} ${y} L ${x1 + 38} ${y + 22} L ${x1 + 5} ${y + 22}`}
                           fill="none"
                           stroke="var(--adk-accent)"
-                          strokeWidth={1.6}
+                          strokeWidth={1.7}
                           strokeDasharray={m.dashed ? '4 3' : undefined}
                           markerEnd="url(#adk-seq-arrow)"
                         />
-                        <text x={x1 + 42} y={y + 14} fontSize={11} fontWeight={500} fill="var(--adk-ink)">
+                        <text x={x1 + 45} y={y + 15} fontSize={11.5} fontWeight={500} fill="var(--adk-ink)">
                           {m.label}
                         </text>
                       </g>
@@ -247,16 +257,16 @@ export const MermaidRenderer: React.FC<{ code: string }> = ({ code }) => {
                     <g key={idx}>
                       <line
                         x1={x1}
-                        x2={x2 + (x2 > x1 ? -4 : 4)}
-                        y1={y + 12}
-                        y2={y + 12}
+                        x2={x2 + (x2 > x1 ? -5 : 5)}
+                        y1={y + 14}
+                        y2={y + 14}
                         stroke="var(--adk-ink-2)"
                         strokeWidth={1.5}
                         strokeDasharray={m.dashed ? '4 3' : undefined}
                         markerEnd="url(#adk-seq-arrow)"
                       />
                       {m.label && (
-                        <text x={midX} y={y + 5} textAnchor="middle" fontSize={11} fontWeight={500} fill="var(--adk-ink)">
+                        <text x={midX} y={y + 6} textAnchor="middle" fontSize={11.5} fontWeight={500} fill="var(--adk-ink)">
                           {m.label}
                         </text>
                       )}
@@ -286,7 +296,7 @@ export const MermaidRenderer: React.FC<{ code: string }> = ({ code }) => {
               <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
                 <defs>
                   <marker id="adk-flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                    <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--adk-ink-2)" />
+                    <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--adk-accent)" />
                   </marker>
                 </defs>
                 {flow.edges.map((e, i) => {
@@ -322,7 +332,7 @@ export const MermaidRenderer: React.FC<{ code: string }> = ({ code }) => {
                   const w = flow.direction === 'LR' ? 128 : 150;
                   return (
                     <g key={id}>
-                      <rect x={p.x} y={p.y} width={w} height={42} rx={8} fill="var(--adk-surface-2)" stroke="var(--adk-border-strong)" />
+                      <rect x={p.x} y={p.y} width={w} height={42} rx={8} fill="var(--adk-surface)" stroke="var(--adk-border-strong)" />
                       <text x={p.x + w / 2} y={p.y + 25} textAnchor="middle" fontSize={12} fontWeight={500} fill="var(--adk-ink)">
                         {flow.nodes.get(id)}
                       </text>

@@ -847,13 +847,14 @@ html.dark {
   border-color: var(--adk-accent);
 }
 
-/* ── Document Editorial Canvas (Artideck LiteXML) ──────────────────────── */
+/* ── Document Editorial Canvas (Artideck 3-Column Layout) ───────────────── */
 .adk-doc-shell {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: var(--adk-canvas);
+  background: var(--adk-surface);
+  position: relative;
 }
 
 .adk-doc-toolbar {
@@ -868,30 +869,141 @@ html.dark {
   flex-shrink: 0;
 }
 
+.adk-doc-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  container-type: inline-size;
+  container-name: adk-doc;
+  background: var(--adk-surface);
+}
+
 .adk-doc-reader-wrap {
-  max-width: 1040px;
+  max-width: 1180px;
   margin: 0 auto;
-  padding: 28px 24px 72px;
-  display: flex;
+  padding: 28px 24px 84px;
+  display: grid;
+  grid-template-columns: minmax(0, 740px);
+  justify-content: center;
+  gap: 28px;
+  align-items: start;
+}
+
+.adk-doc-toc {
+  display: none;
+  position: sticky;
+  top: 24px;
   flex-direction: column;
-  gap: 0;
+  gap: 3px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding-right: 12px;
+}
+
+.adk-doc-toc-item {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--adk-muted);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.adk-doc-toc-item:hover {
+  color: var(--adk-ink);
+  background: var(--adk-surface-subtle);
+}
+
+.adk-doc-toc-item[data-active='true'] {
+  color: var(--adk-accent);
+  font-weight: 600;
 }
 
 .adk-doc-paper {
   width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
 }
 
 .adk-doc-row {
   position: relative;
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
+}
+
+.adk-doc-margin-col {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@container adk-doc (min-width: 960px) {
+  .adk-doc-reader-wrap {
+    grid-template-columns: 185px minmax(0, 700px) 220px;
+    gap: 24px;
+  }
+
+  .adk-doc-toc {
+    display: flex;
+  }
+
+  .adk-doc-paper {
+    grid-column: 2 / 4;
+  }
+
+  .adk-doc-row {
+    grid-template-columns: 28px minmax(0, 672px) 220px;
+    gap: 10px;
+  }
+
+  .adk-doc-margin-col {
+    margin-top: 2px;
+    padding-left: 14px;
+  }
+}
+
+.adk-doc-resolved-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--adk-border);
+  background: var(--adk-surface-2);
+  color: var(--adk-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.adk-doc-resolved-pill:hover {
+  border-color: var(--adk-border-strong);
+  color: var(--adk-ink-2);
+}
+
+.adk-ref-tag {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--adk-surface-subtle);
+  color: var(--adk-muted);
+  font-weight: 500;
 }
 
 .adk-doc-gutter {

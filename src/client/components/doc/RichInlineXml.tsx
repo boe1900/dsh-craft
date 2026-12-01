@@ -7,7 +7,7 @@ import {
   type XmlNode,
 } from '../../../shared/doc-xml.js';
 import type { DocAsk, DocRef } from '../../../shared/schema.js';
-import { IconArrowUpRight, IconCheck } from '../CraftIcons.js';
+import { IconCheck, KindGlyph, kindDisplayName } from '../CraftIcons.js';
 import { ExcalidrawRenderer } from './ExcalidrawRenderer.js';
 import { MathExpr } from './MathExpr.js';
 
@@ -112,9 +112,18 @@ export const RichInlineXml: React.FC<{
               );
             }
           }
-          const displayLabel =
-            ref.label ??
-            `${ref.targetKind}/${ref.artifactId}${ref.subId ? `#${ref.subId}` : ''}`;
+          const displayLabel = ref.label ?? ref.artifactId;
+          const kindLabel =
+            ref.targetKind === 'whiteboard'
+              ? '白板'
+              : ref.targetKind === 'verify'
+                ? '验证报告'
+                : ref.targetKind === 'report'
+                  ? '数据报表'
+                  : ref.targetKind === 'storyboard'
+                    ? '视频脚本'
+                    : kindDisplayName(ref.targetKind);
+          const subTag = ref.subId ? `${ref.subId}` : kindLabel;
           return (
             <button
               key={k}
@@ -122,8 +131,11 @@ export const RichInlineXml: React.FC<{
               className="adk-ref-chip"
               onClick={() => ctx.onOpenRef?.(ref)}
             >
-              <IconArrowUpRight size={11} />
+              <span style={{ color: 'var(--adk-accent)', display: 'inline-flex', alignItems: 'center' }}>
+                <KindGlyph kind={ref.targetKind} size={12} />
+              </span>
               <span>{displayLabel}</span>
+              <span className="adk-ref-tag">{subTag}</span>
             </button>
           );
         }

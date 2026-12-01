@@ -89,21 +89,47 @@ export function computeExcalidrawBounds(elements: ExcalidrawElementLike[]): {
   return { vbX, vbY, vbW, vbH };
 }
 
-function extractRichTextLines(rt: ExcalidrawElementLike['richText']): string[] {
-  const out: string[] = [];
-  const blocks = rt?.root?.children ?? [];
-  for (const blk of blocks) {
-    if (blk.type === 'list' && blk.children) {
-      blk.children.forEach((li, idx) => {
-        const text = (li.children ?? []).map((t) => t.text ?? '').join('');
-        if (text) out.push(`${idx + 1}. ${text}`);
-      });
-    } else if (blk.children) {
-      const text = blk.children.map((t) => t.text ?? '').join('');
-      if (text) out.push(text);
+interface LexicalTextRun {
+  type?: string;
+  text?: string;
+  format?: number;
+}
+
+interface LexicalBlockNode {
+  type?: string;
+  listType?: string;
+  children?: Array<
+    LexicalTextRun & {
+      type?: string;
+      children?: LexicalTextRun[];
     }
-  }
-  return out;
+  >;
+}
+
+function renderLexicalRunsHtml(runs: LexicalTextRun[] = []): React.ReactNode {
+  return runs.map((r, i) => {
+    const txt = r.text ?? '';
+    const fmt = r.format ?? 0;
+    let node: React.ReactNode = txt;
+    if (fmt & 16) {
+      node = (
+        <code
+          style={{
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+            fontSize: '0.88em',
+            padding: '1px 4px',
+            borderRadius: 4,
+            background: 'rgba(15, 23, 42, 0.06)',
+          }}
+        >
+          {node}
+        </code>
+      );
+    }
+    if (fmt & 1) node = <strong>{node}</strong>;
+    if (fmt & 2) node = <em>{node}</em>;
+    return <React.Fragment key={i}>{node}</React.Fragment>;
+  });
 }
 
 export const ExcalidrawSvgLayers: React.FC<{
@@ -277,7 +303,7 @@ export const ExcalidrawSvgLayers: React.FC<{
       }
 
       if (el.type === 'richtext' && el.richText) {
-        const rtLines = extractRichTextLines(el.richText);
+        const blocks = (el.richText.root?.children ?? []) as LexicalBlockNode[];
         return wrapHandlers(
           <>
             <rect
@@ -286,15 +312,44 @@ export const ExcalidrawSvgLayers: React.FC<{
               width={w}
               height={h}
               rx={10}
-              fill={el.backgroundColor ?? '#ffffff'}
-              stroke="var(--adk-border-strong)"
-              strokeWidth={1.5}
+              fill={el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : '#ffffff'}
+              stroke="rgba(15, 23, 42, 0.14)"
+              strokeWidth={1.3}
             />
-            {rtLines.map((ln, idx) => (
-              <text key={idx} x={el.x + 14} y={el.y + 24 + idx * 20} fontSize={13.5} fill="#18181b">
-                {ln}
-              </text>
-            ))}
+            <foreignObject x={el.x} y={el.y} width={w} height={h}>
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  padding: '10px 14px',
+                  boxSizing: 'border-box',
+                  fontSize: 13,
+                  lineHeight: 1.55,
+                  color: '#18181b',
+                  overflow: 'hidden',
+                  fontFamily: 'inherit',
+                }}
+              >
+                {blocks.map((blk, bIdx) => {
+                  if (blk.type === 'list' && blk.children) {
+                    return (
+                      <ul key={bIdx} style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+                        {blk.children.map((li, lIdx) => (
+                          <li key={lIdx} style={{ marginBottom: 2 }}>
+                            {renderLexicalRunsHtml(li.children ?? [])}
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  }
+                  return (
+                    <div key={bIdx} style={{ fontWeight: bIdx === 0 ? 600 : 400 }}>
+                      {renderLexicalRunsHtml((blk.children ?? []) as LexicalTextRun[])}
+                    </div>
+                  );
+                })}
+              </div>
+            </foreignObject>
           </>,
         );
       }

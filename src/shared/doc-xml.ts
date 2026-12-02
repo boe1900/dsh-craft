@@ -398,8 +398,13 @@ function collectAsksAndRefs(
 }
 
 function makeStableBlockId(rawId: string | undefined, idx: number, prefix: string): string {
-  const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-  return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
+  const cleaned = (rawId ?? '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .replace(/^[^a-zA-Z0-9]+/, '')
+    .slice(0, 64);
+  if (cleaned.length > 0) return cleaned;
+  const safePrefix = prefix.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9_-]/g, '') || 'blk';
+  return `${safePrefix}_${idx + 1}`.slice(0, 64);
 }
 
 export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string[] } {
@@ -427,8 +432,8 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
     const refs: DocRef[] = [];
     collectAsksAndRefs(node.children, asks, refs);
 
-    if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
-      const level = Number(tag.slice(1)) as 1 | 2 | 3 | 4;
+    if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
+      const level = Math.min(Number(tag.slice(1)), 4) as 1 | 2 | 3 | 4;
       blocks.push({
         blockId,
         type: 'heading',
@@ -455,7 +460,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
       return;
     }
 
-    if (tag === 'alert') {
+    if (tag === 'alert' || tag === 'banner') {
       const t = node.attrs.type;
       const alertType =
         t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
@@ -674,6 +679,58 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
         footnotes,
         markdown: footnotes.map((f) => `[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
         rawOuterXml: node.rawOuter,
+      });
+      return;
+    }
+
+    if (
+      tag === 'grid' ||
+      tag === 'nested-doc' ||
+      tag === 'code-snippet' ||
+      tag === 'link-card' ||
+      tag === 'video' ||
+      tag === 'attachment' ||
+      tag === 'gallery'
+    ) {
+      blocks.push({
+        blockId,
+        type: tag === 'code-snippet' ? 'code' : 'paragraph',
+        markdown:
+          extractPlainText(node.children) ||
+          node.attrs.title ||
+          node.attrs.name ||
+          node.attrs.url ||
+          tag,
+        rawXml: node.rawInner,
+        rawOuterXml: node.rawOuter,
+        ...(asks.length ? { asks } : {}),
+        ...(refs.length ? { refs } : {}),
+      });
+      return;
+    }
+
+    if (tag === 'pending') {
+      blocks.push({
+        blockId,
+        type: 'callout',
+        alertType: 'warning',
+        markdown: node.attrs.intent ? `[Pending] ${node.attrs.intent}` : '[Pending]',
+        rawXml: node.rawInner,
+        rawOuterXml: node.rawOuter,
+      });
+      return;
+    }
+
+    if (tag === 'ask') {
+      collectAsksAndRefs([node], asks, refs);
+      blocks.push({
+        blockId,
+        type: 'paragraph',
+        markdown: node.attrs.prompt ?? extractPlainText([node]),
+        rawXml: node.rawOuter,
+        rawOuterXml: node.rawOuter,
+        ...(asks.length ? { asks } : {}),
+        ...(refs.length ? { refs } : {}),
       });
       return;
     }

@@ -11,7 +11,12 @@ import {
   blockIdState,
   RichEditor,
 } from '@haklex/rich-editor';
-import { KaTeXRenderer } from '@haklex/rich-editor/renderers';
+import {
+  FootnoteRenderer,
+  KaTeXRenderer,
+  LinkCardRenderer,
+  RubyRenderer,
+} from '@haklex/rich-editor/renderers';
 import { ChartBlockRenderer, ChartEditNode } from '@haklex/rich-ext-chart';
 import { StepsEditNode, StepsRenderer } from '@haklex/rich-ext-steps';
 import {
@@ -31,7 +36,7 @@ import { AlertEditRenderer } from '@haklex/rich-renderer-alert';
 import { CodeBlockEditRenderer } from '@haklex/rich-renderer-codeblock';
 import { ImageEditRenderer } from '@haklex/rich-renderer-image';
 import { MermaidEditRenderer } from '@haklex/rich-renderer-mermaid';
-import { Check, Download, FileCode2, FileUp, MessageSquare } from 'lucide-react';
+import { Check, Download, FileCode2, FileUp, Info, MessageSquare } from 'lucide-react';
 import {
   type DocumentEmbedState,
   type EmbedCommentPin,
@@ -62,6 +67,36 @@ function normalizeXmlForLitexml(xml: string): string {
   return `<doc>\n${trimmed}\n</doc>`;
 }
 
+const ROOT_INLINE_TYPES = new Set(['dsh-ref', 'dsh-ask', 'dsh-pending', 'footnote']);
+
+function normalizeRootInlineNodes(state: SerializedEditorState): SerializedEditorState {
+  const children = (state.root?.children ?? []) as Array<Record<string, unknown>>;
+  if (!children.some((c) => ROOT_INLINE_TYPES.has(String(c.type ?? '')))) {
+    return state;
+  }
+  const wrappedChildren = children.map((child) => {
+    if (!ROOT_INLINE_TYPES.has(String(child.type ?? ''))) return child;
+    return {
+      type: 'paragraph',
+      ...(child.$ ? { $: child.$ } : {}),
+      children: [child],
+      direction: 'ltr',
+      format: '',
+      indent: 0,
+      textFormat: 0,
+      textStyle: '',
+      version: 1,
+    };
+  });
+  return {
+    ...state,
+    root: {
+      ...state.root,
+      children: wrappedChildren as unknown as typeof state.root.children,
+    },
+  };
+}
+
 function extractHeadingsAndAsks(
   state: SerializedEditorState,
 ): { headings: HeadingItem[]; unansweredAsks: AskSummaryItem[] } {
@@ -77,6 +112,26 @@ function extractHeadingsAndAsks(
     return '';
   };
 
+  const walkAsks = (node: Record<string, unknown>, fallbackBlockId: string) => {
+    if (node.type === 'dsh-ask') {
+      const askId = String(node.askId ?? fallbackBlockId);
+      const chosen = typeof node.chosenValue === 'string' ? node.chosenValue : undefined;
+      if (!chosen) unansweredAsks.push({ blockId: String(node.blockId ?? fallbackBlockId), askId, chosen });
+      return;
+    }
+    if (Array.isArray(node.children)) {
+      for (const nested of node.children as Array<Record<string, unknown>>) {
+        walkAsks(nested, fallbackBlockId);
+      }
+    }
+    const contentRoot = (node.content as { root?: { children?: Array<Record<string, unknown>> } } | undefined)?.root;
+    if (Array.isArray(contentRoot?.children)) {
+      for (const nested of contentRoot.children) {
+        walkAsks(nested, fallbackBlockId);
+      }
+    }
+  };
+
   children.forEach((child, idx) => {
     const meta = (child.$ ?? {}) as Record<string, unknown>;
     const blockId = typeof meta.blockId === 'string' && meta.blockId ? meta.blockId : `blk_${idx + 1}`;
@@ -85,11 +140,8 @@ function extractHeadingsAndAsks(
       const level = Number(tag.replace(/[^0-9]/g, '') || '2');
       const text = collectText(child).trim();
       if (text) headings.push({ blockId, level, text });
-    } else if (child.type === 'dsh-ask') {
-      const askId = String(child.askId ?? blockId);
-      const chosen = typeof child.chosenValue === 'string' ? child.chosenValue : undefined;
-      if (!chosen) unansweredAsks.push({ blockId, askId, chosen });
     }
+    walkAsks(child, blockId);
   });
 
   return { headings, unansweredAsks };
@@ -139,7 +191,9 @@ export const HaklexDocumentApp: React.FC<{
 
   const initialEditorState = useMemo(() => {
     try {
-      return deserializeFromXml(normalizeXmlForLitexml(state.xml), registry);
+      return normalizeRootInlineNodes(
+        deserializeFromXml(normalizeXmlForLitexml(state.xml), registry),
+      );
     } catch {
       return deserializeFromXml('<doc><p></p></doc>', registry);
     }
@@ -178,7 +232,9 @@ export const HaklexDocumentApp: React.FC<{
     const editor = editorRef.current;
     if (!editor) return;
     try {
-      const nextSerialized = deserializeFromXml(normalizeXmlForLitexml(state.xml), registry);
+      const nextSerialized = normalizeRootInlineNodes(
+        deserializeFromXml(normalizeXmlForLitexml(state.xml), registry),
+      );
       const parsed = editor.parseEditorState(nextSerialized);
       editor.setEditorState(parsed);
       const meta = extractHeadingsAndAsks(nextSerialized);
@@ -317,8 +373,9 @@ export const HaklexDocumentApp: React.FC<{
           askId,
           chosenValue,
         }),
+      autoWhiteboards: state.autoWhiteboards,
     }),
-    [],
+    [state.autoWhiteboards],
   );
 
   const extraNodes = useMemo(
@@ -329,10 +386,18 @@ export const HaklexDocumentApp: React.FC<{
   const rendererConfig = useMemo(
     () => ({
       Alert: AlertEditRenderer,
+      Banner: ({ type }: { type: string }) => (
+        <span className={`dsh-banner-badge dsh-banner-${type}`}>
+          <Info size={14} />
+        </span>
+      ),
       CodeBlock: CodeBlockEditRenderer,
+      Footnote: FootnoteRenderer,
       Image: ImageEditRenderer,
       KaTeX: KaTeXRenderer,
+      LinkCard: LinkCardRenderer,
       Mermaid: MermaidEditRenderer,
+      Ruby: RubyRenderer,
       Chart: ChartBlockRenderer,
       Steps: StepsRenderer,
       Whiteboard: WhiteboardDisplayRenderer,

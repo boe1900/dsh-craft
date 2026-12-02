@@ -341,4 +341,53 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
     expect(roundTripped).toContain('<b>Artideck</b>');
     expect(roundTripped).toContain('<code>document</code>');
   });
+
+  it('recognizes Haklex banner/grid/code-snippet/pending without fallback warnings and flags chart/markdown issues', async () => {
+    const extendedXml = `<doc>
+      <banner type="info"><p>内部文档评审</p></banner>
+      <grid cols="2"><cell><h3>A</h3><p>左栏</p></cell><cell><h3>B</h3><p>右栏</p></cell></grid>
+      <code-snippet><file name="a.ts" lang="ts">export const x = 1;</file></code-snippet>
+      <pending intent="待补充真实压测数据" />
+    </doc>`;
+    const { blocks, warnings } = parseDocXml(extendedXml);
+    expect(warnings).toEqual([]);
+    expect(blocks).toHaveLength(4);
+
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-lint-'));
+    dirs.push(tmp);
+    const store = new ArtifactStore(tmp);
+    const { warnings: diagWarnings } = await store.create({
+      id: 'lint-doc',
+      sessionId: 's1',
+      title: 'Lint Check',
+      payload: {
+        kind: 'document',
+        xml: `<doc>
+          <p>请检查 **错误粗体** 与 \`raw-code\` 写法。</p>
+          <pending intent="补齐基准数据" />
+          <chart><![CDATA[{"version":1,"type":"bar","x":"region","series":[{"field":"p99"}],"data":[{"region":"Tokyo","p99":120}]}]]></chart>
+        </doc>`,
+        blocks: [],
+      },
+    });
+    const codes = new Set(diagWarnings.map((w) => w.code));
+    expect(codes.has('W_LITEXML_MARKDOWN_SYNTAX')).toBe(true);
+    expect(codes.has('W_DOC_PENDING')).toBe(true);
+    expect(codes.has('W_DOC_CHART_SPEC')).toBe(true);
+
+    // Leading '_' / '-' NanoID blockIds emitted by Haklex are normalized to satisfy StableIdSchema
+    const { artifact: nanoDoc } = await store.create({
+      id: 'nanoid-doc',
+      sessionId: 's1',
+      title: 'NanoID Normalization',
+      payload: {
+        kind: 'document',
+        xml: `<doc><p id="_leadingUnderscore">First</p><chart id="-leadingDash"><![CDATA[{"version":1,"type":"bar","x":"k","series":[{"key":"v"}],"data":[{"k":"a","v":1}]}]]></chart></doc>`,
+        blocks: [],
+      },
+    });
+    if (nanoDoc.payload.kind !== 'document') throw new Error('unexpected');
+    expect(nanoDoc.payload.blocks[0]?.blockId).toBe('leadingUnderscore');
+    expect(nanoDoc.payload.blocks[1]?.blockId).toBe('leadingDash');
+  });
 });

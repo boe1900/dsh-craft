@@ -82,6 +82,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(promptSections).toEqual(['dsh-craft']);
     expect([...registeredTools.keys()].sort()).toEqual([
       'artifact_create',
+      'artifact_doc_guide',
       'artifact_get',
       'artifact_patch_doc',
       'artifact_patch_slides',
@@ -91,6 +92,14 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       'artifact_update_html',
     ]);
     expect(rpcHandler).not.toBeNull();
+
+    const guideRes = (await registeredTools.get('artifact_doc_guide')!.execute(
+      { topic: 'charts' },
+      {},
+    )) as { topic: string; guide: string };
+    expect(guideRes.topic).toBe('charts');
+    expect(guideRes.guide).toContain('"key"');
+    expect(guideRes.guide).toContain('ChartSpec');
 
     const createRes = (await registeredTools.get('artifact_create')!.execute(
       {

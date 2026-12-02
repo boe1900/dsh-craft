@@ -12,6 +12,7 @@ import {
   type Artifact,
   type DiagnosticItem,
 } from '../shared/schema.js';
+import { getDocumentGuide, type DocGuideTopic } from './doc-guide.js';
 import type { ArtifactStore } from './store.js';
 
 export type StoreResolver = (exec: { agent?: { id?: string } }) => Promise<ArtifactStore>;
@@ -408,6 +409,37 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const store = await resolveStore(exec);
         const artifact = await store.resolveComments(parsed);
         return summarizeArtifactMeta(artifact);
+      },
+    }),
+
+    defineTool({
+      name: 'artifact_doc_guide',
+      description:
+        'Return the complete DSH Craft Document LiteXML authoring skill, node catalog, ChartSpec rules, and incremental editing workflow.',
+      parameters: {
+        topic: {
+          type: 'string',
+          description: 'Optional section: "overview" | "nodes" | "charts" | "workflow" | "all" (default "all")',
+        },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: (_args, value) => [
+          {
+            type: 'text',
+            text: String((value as { guide?: string }).guide ?? ''),
+          },
+        ],
+      },
+      async execute(args) {
+        const topic = z
+          .enum(['overview', 'nodes', 'charts', 'workflow', 'all'])
+          .catch('all')
+          .parse(args.topic);
+        return {
+          topic: topic as DocGuideTopic,
+          guide: getDocumentGuide(topic),
+        };
       },
     }),
   ];

@@ -10,16 +10,19 @@ import {
   type Spread,
 } from 'lexical';
 import { createDefaultRegistry, type LitexmlRegistry } from '@haklex/rich-litexml';
-import { ArrowUpRight } from 'lucide-react';
+import { WhiteboardDisplayRenderer } from '@haklex/rich-ext-whiteboard';
+import { ArrowUpRight, Clock } from 'lucide-react';
 
 export interface DshDocActionCallbacks {
   onOpenRef: (artifactId: string, targetKind?: string) => void;
   onSelectAsk: (blockId: string, askId: string, value: string) => void;
+  autoWhiteboards?: Record<string, Record<string, unknown>>;
 }
 
 const defaultCallbacks: DshDocActionCallbacks = {
   onOpenRef: () => {},
   onSelectAsk: () => {},
+  autoWhiteboards: undefined,
 };
 
 export const DshDocActionContext = createContext<DshDocActionCallbacks>(defaultCallbacks);
@@ -32,14 +35,71 @@ export interface DshRefPayload {
   block?: string;
   frame?: string;
   subId?: string;
+  embed?: boolean;
   rawAttrs?: Record<string, string>;
 }
 
 export type SerializedDshRefNode = Spread<DshRefPayload, SerializedLexicalNode>;
 
+function buildWhiteboardFrameSnapshot(
+  scene: Record<string, unknown>,
+  frameId?: string,
+): string {
+  if (!frameId || !Array.isArray(scene.elements)) {
+    return JSON.stringify(scene);
+  }
+  const elements = scene.elements as Array<Record<string, unknown>>;
+  const frameEl = elements.find((el) => el.id === frameId && el.type === 'frame' && !el.isDeleted);
+  if (!frameEl) return JSON.stringify(scene);
+
+  const scoped = elements.filter(
+    (el) => !el.isDeleted && (el.id === frameId || el.frameId === frameId),
+  );
+  if (scoped.length === 0) return JSON.stringify(scene);
+  return JSON.stringify({ ...scene, elements: scoped });
+}
+
 function RefChipView({ payload }: { payload: DshRefPayload }) {
-  const { onOpenRef } = useContext(DshDocActionContext);
+  const { onOpenRef, autoWhiteboards } = useContext(DshDocActionContext);
   const label = payload.label || `${payload.targetKind}/${payload.artifactId}`;
+  const wbScene =
+    payload.embed && payload.targetKind === 'whiteboard'
+      ? autoWhiteboards?.[payload.artifactId]
+      : undefined;
+
+  if (wbScene) {
+    const snapshot = buildWhiteboardFrameSnapshot(wbScene, payload.frame);
+    return (
+      <span
+        className="dsh-embedded-wb"
+        contentEditable={false}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="dsh-embedded-wb-bar">
+          <span className="dsh-embedded-wb-title">
+            <span>{payload.label || payload.artifactId}</span>
+            {payload.frame && <span className="dsh-badge">{payload.frame}</span>}
+          </span>
+          <button
+            type="button"
+            className="dsh-btn"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenRef(payload.artifactId, payload.targetKind);
+            }}
+          >
+            <ArrowUpRight size={12} />
+            <span>打开白板</span>
+          </button>
+        </span>
+        <span className="dsh-embedded-wb-stage">
+          <WhiteboardDisplayRenderer snapshot={snapshot} />
+        </span>
+      </span>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -54,6 +114,7 @@ function RefChipView({ payload }: { payload: DshRefPayload }) {
       <ArrowUpRight size={12} />
       <span>{label}</span>
       {payload.group && <span className="dsh-badge">{payload.group}</span>}
+      {payload.frame && <span className="dsh-badge">{payload.frame}</span>}
     </button>
   );
 }
@@ -76,7 +137,10 @@ export class DshRefNode extends DecoratorNode<React.JSX.Element> {
 
   createDOM(_config: EditorConfig): HTMLElement {
     const span = document.createElement('span');
-    span.style.display = 'inline-block';
+    span.style.display = this.__payload.embed && this.__payload.targetKind === 'whiteboard' ? 'block' : 'inline-block';
+    if (this.__payload.embed && this.__payload.targetKind === 'whiteboard') {
+      span.style.width = '100%';
+    }
     return span;
   }
 
@@ -104,6 +168,7 @@ export class DshRefNode extends DecoratorNode<React.JSX.Element> {
       block: typeof s.block === 'string' ? s.block : undefined,
       frame: typeof s.frame === 'string' ? s.frame : undefined,
       subId: typeof s.subId === 'string' ? s.subId : undefined,
+      embed: typeof s.embed === 'boolean' ? s.embed : undefined,
       rawAttrs: s.rawAttrs,
     });
   }
@@ -129,7 +194,7 @@ export interface DshAskOption {
 export interface DshAskPayload {
   askId: string;
   blockId: string;
-  prompt: string;
+  prompt?: string;
   options: DshAskOption[];
   recommend?: string;
   chosenValue?: string;
@@ -139,10 +204,17 @@ export type SerializedDshAskNode = Spread<DshAskPayload, SerializedLexicalNode>;
 
 function AskCardView({ payload }: { payload: DshAskPayload }) {
   const { onSelectAsk } = useContext(DshDocActionContext);
+  const inlineOnly = !payload.prompt;
   return (
-    <div className="dsh-ask-card" data-ask-id={payload.askId} contentEditable={false}>
-      <div style={{ fontSize: 13, fontWeight: 600 }}>{payload.prompt}</div>
-      <div className="dsh-ask-options">
+    <span
+      className={inlineOnly ? 'dsh-ask-inline' : 'dsh-ask-card'}
+      data-ask-id={payload.askId}
+      contentEditable={false}
+    >
+      {payload.prompt && (
+        <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{payload.prompt}</span>
+      )}
+      <span className="dsh-ask-options" style={inlineOnly ? { marginTop: 0 } : undefined}>
         {payload.options.map((opt) => {
           const selected = payload.chosenValue === opt.value;
           const isRec = payload.recommend === opt.value;
@@ -152,15 +224,19 @@ function AskCardView({ payload }: { payload: DshAskPayload }) {
               type="button"
               className="dsh-ask-opt"
               data-selected={selected}
-              onClick={() => onSelectAsk(payload.blockId || payload.askId, payload.askId, opt.value)}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSelectAsk(payload.blockId || payload.askId, payload.askId, opt.value);
+              }}
             >
               {opt.label}
               {isRec && !selected ? ' · 推荐' : ''}
             </button>
           );
         })}
-      </div>
-    </div>
+      </span>
+    </span>
   );
 }
 
@@ -181,8 +257,10 @@ export class DshAskNode extends DecoratorNode<React.JSX.Element> {
   }
 
   createDOM(_config: EditorConfig): HTMLElement {
-    const div = document.createElement('div');
-    return div;
+    const span = document.createElement('span');
+    span.style.display = this.__payload.prompt ? 'block' : 'inline-flex';
+    span.style.verticalAlign = 'middle';
+    return span;
   }
 
   updateDOM(): boolean {
@@ -190,7 +268,7 @@ export class DshAskNode extends DecoratorNode<React.JSX.Element> {
   }
 
   isInline(): boolean {
-    return false;
+    return true;
   }
 
   static importJSON(serializedNode: SerializedLexicalNode & Record<string, unknown>): DshAskNode {
@@ -198,7 +276,7 @@ export class DshAskNode extends DecoratorNode<React.JSX.Element> {
     return new DshAskNode({
       askId: String(s.askId ?? 'ask_1'),
       blockId: String(s.blockId ?? s.askId ?? 'ask_1'),
-      prompt: String(s.prompt ?? ''),
+      prompt: typeof s.prompt === 'string' && s.prompt ? s.prompt : undefined,
       options: Array.isArray(s.options) ? s.options : [],
       recommend: typeof s.recommend === 'string' ? s.recommend : undefined,
       chosenValue: typeof s.chosenValue === 'string' ? s.chosenValue : undefined,
@@ -218,7 +296,69 @@ export class DshAskNode extends DecoratorNode<React.JSX.Element> {
   }
 }
 
-export const dshExtraNodes = [DshRefNode, DshAskNode];
+export interface DshPendingPayload {
+  intent: string;
+}
+
+export type SerializedDshPendingNode = Spread<DshPendingPayload, SerializedLexicalNode>;
+
+export class DshPendingNode extends DecoratorNode<React.JSX.Element> {
+  __payload: DshPendingPayload;
+
+  static getType(): string {
+    return 'dsh-pending';
+  }
+
+  static clone(node: DshPendingNode): DshPendingNode {
+    return new DshPendingNode(node.__payload, node.__key);
+  }
+
+  constructor(payload: DshPendingPayload, key?: NodeKey) {
+    super(key);
+    this.__payload = payload;
+  }
+
+  createDOM(_config: EditorConfig): HTMLElement {
+    const span = document.createElement('span');
+    span.style.display = 'inline-flex';
+    span.style.verticalAlign = 'middle';
+    return span;
+  }
+
+  updateDOM(): boolean {
+    return false;
+  }
+
+  isInline(): boolean {
+    return true;
+  }
+
+  static importJSON(serializedNode: SerializedLexicalNode & Record<string, unknown>): DshPendingNode {
+    const s = serializedNode as unknown as SerializedDshPendingNode;
+    return new DshPendingNode({
+      intent: String(s.intent ?? '待补充说明'),
+    });
+  }
+
+  exportJSON(): SerializedDshPendingNode {
+    return {
+      ...this.__payload,
+      type: 'dsh-pending',
+      version: 1,
+    };
+  }
+
+  decorate(): React.JSX.Element {
+    return (
+      <span className="dsh-pending-pill" contentEditable={false}>
+        <Clock size={12} />
+        <span>待补全：{this.__payload.intent}</span>
+      </span>
+    );
+  }
+}
+
+export const dshExtraNodes = [DshRefNode, DshAskNode, DshPendingNode];
 
 export function $isDshRefNode(node: LexicalNode | null | undefined): node is DshRefNode {
   return node instanceof DshRefNode;
@@ -320,6 +460,11 @@ export function createDshLitexmlRegistry(): LitexmlRegistry {
 
   registry.registerReader('alert', readAlertLike);
   registry.registerReader('note', readAlertLike);
+  registry.registerReader('footnote', (el) => ({
+    type: 'footnote',
+    identifier: el.getAttribute('ref') ?? el.getAttribute('identifier') ?? '1',
+    version: 1,
+  }));
 
   registry.registerReader('ref', (el) => {
     const attrs = collectElementAttrs(el);
@@ -341,6 +486,7 @@ export function createDshLitexmlRegistry(): LitexmlRegistry {
       block: attrs.block,
       frame: attrs.frame,
       subId: attrs.sub ?? attrs.slide,
+      embed: attrs.embed === 'true',
       rawAttrs: attrs,
       version: 1,
     };
@@ -352,6 +498,7 @@ export function createDshLitexmlRegistry(): LitexmlRegistry {
     if (!attrs.kind && n.targetKind) attrs.kind = n.targetKind;
     if (!attrs.artifact && n.artifactId) attrs.artifact = n.artifactId;
     if (n.label) attrs.label = n.label;
+    if (n.embed) attrs.embed = 'true';
     return {
       tag: 'ref',
       attrs,
@@ -362,17 +509,22 @@ export function createDshLitexmlRegistry(): LitexmlRegistry {
   registry.registerReader('ask', (el) => {
     const id = el.getAttribute('id') ?? 'ask_1';
     const promptEl = el.querySelector('prompt');
-    const promptText = promptEl?.textContent?.trim() || el.getAttribute('prompt') || '请选择方案';
+    const promptText = promptEl?.textContent?.trim() || el.getAttribute('prompt') || undefined;
+    const parentEl = el.parentElement;
+    const parentBlockId =
+      parentEl && parentEl.tagName.toLowerCase() !== 'doc'
+        ? parentEl.getAttribute('id') || undefined
+        : undefined;
     const options: DshAskOption[] = Array.from(el.querySelectorAll('option')).map((opt) => ({
       value: opt.getAttribute('value') ?? opt.textContent?.trim() ?? '',
       label: opt.textContent?.trim() || opt.getAttribute('value') || '',
     }));
     return {
       type: 'dsh-ask',
-      $: { blockId: id },
+      $: { blockId: parentBlockId ?? id },
       askId: id,
-      blockId: id,
-      prompt: promptText,
+      blockId: parentBlockId ?? id,
+      ...(promptText ? { prompt: promptText } : {}),
       options,
       recommend: el.getAttribute('recommend') ?? undefined,
       chosenValue: el.getAttribute('chosen') ?? undefined,
@@ -385,17 +537,32 @@ export function createDshLitexmlRegistry(): LitexmlRegistry {
     const attrs: Record<string, string> = { id: n.askId };
     if (n.recommend) attrs.recommend = n.recommend;
     if (n.chosenValue) attrs.chosen = n.chosenValue;
+    const children: Array<{ tag: string; attrs: Record<string, string>; children: string[] }> = [];
+    if (n.prompt) {
+      children.push({ tag: 'prompt', attrs: {}, children: [n.prompt] });
+    }
+    for (const opt of n.options) {
+      children.push({ tag: 'option', attrs: { value: opt.value }, children: [opt.label] });
+    }
     return {
       tag: 'ask',
       attrs,
-      children: [
-        { tag: 'prompt', attrs: {}, children: [n.prompt] },
-        ...n.options.map((opt) => ({
-          tag: 'option',
-          attrs: { value: opt.value },
-          children: [opt.label],
-        })),
-      ],
+      children,
+    };
+  });
+
+  registry.registerReader('pending', (el) => ({
+    type: 'dsh-pending',
+    intent: el.getAttribute('intent') ?? '待补充',
+    version: 1,
+  }));
+
+  registry.registerWriter('dsh-pending', (node) => {
+    const n = node as unknown as SerializedDshPendingNode;
+    return {
+      tag: 'pending',
+      attrs: { intent: n.intent },
+      selfClosing: true,
     };
   });
 

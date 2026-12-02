@@ -832,8 +832,10 @@ function collectAsksAndRefs(nodes, asks, refs) {
     }
 }
 function makeStableBlockId(rawId, idx, prefix) {
-    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 64);
+    if (cleaned.length > 0) return cleaned;
+    const safePrefix = prefix.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9_-]/g, '') || 'blk';
+    return `${safePrefix}_${idx + 1}`.slice(0, 64);
 }
 function parseDocXml(xml) {
     const warnings = [];
@@ -854,8 +856,8 @@ function parseDocXml(xml) {
         const asks = [];
         const refs = [];
         collectAsksAndRefs(node.children, asks, refs);
-        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
-            const level = Number(tag.slice(1));
+        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
+            const level = Math.min(Number(tag.slice(1)), 4);
             blocks.push({
                 blockId,
                 type: 'heading',
@@ -888,7 +890,7 @@ function parseDocXml(xml) {
             });
             return;
         }
-        if (tag === 'alert') {
+        if (tag === 'alert' || tag === 'banner') {
             const t = node.attrs.type;
             const alertType = t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
             blocks.push({
@@ -1087,6 +1089,54 @@ function parseDocXml(xml) {
                 footnotes,
                 markdown: footnotes.map((f)=>`[${f.ref}] ${doc_xml_extractPlainText(doc_xml_parseXmlFragment(f.contentXml))}`).join('\n'),
                 rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'grid' || tag === 'nested-doc' || tag === 'code-snippet' || tag === 'link-card' || tag === 'video' || tag === 'attachment' || tag === 'gallery') {
+            blocks.push({
+                blockId,
+                type: tag === 'code-snippet' ? 'code' : 'paragraph',
+                markdown: doc_xml_extractPlainText(node.children) || node.attrs.title || node.attrs.name || node.attrs.url || tag,
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
+            });
+            return;
+        }
+        if (tag === 'pending') {
+            blocks.push({
+                blockId,
+                type: 'callout',
+                alertType: 'warning',
+                markdown: node.attrs.intent ? `[Pending] ${node.attrs.intent}` : '[Pending]',
+                rawXml: node.rawInner,
+                rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if (tag === 'ask') {
+            collectAsksAndRefs([
+                node
+            ], asks, refs);
+            blocks.push({
+                blockId,
+                type: 'paragraph',
+                markdown: node.attrs.prompt ?? doc_xml_extractPlainText([
+                    node
+                ]),
+                rawXml: node.rawOuter,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
             });
             return;
         }

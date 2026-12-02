@@ -2,16 +2,30 @@ import type { Context } from '@deepseek-ai/cordis';
 
 export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式 Artifact 规范
 
-当用户需要制作演示文稿（Slides）、对比 UI/架构方案（Artboard）、交互式调试组件/模拟器（HTML Bench）、评审设计文档（Document）、绘制拓扑草图（Whiteboard）或展示核查报告（Verify）时，优先调用 \`artifact_create\` 渲染交互卡片，而不是输出大段 Markdown 文字墙。
+当用户需要评审设计文档（\`document\`）、共同勾勒拓扑草图（\`whiteboard\`）、对比 UI/方案方向（\`artboard\`）、交互式调参组件（\`html\`）、演示文稿（\`slides\`）或核查实测结论（\`verify\`）时，优先调用 \`artifact_create\` 渲染交互页面，而不是输出大段 Markdown 文字墙。
 
-### 1. Document（必须使用 Artideck LiteXML \`doc.xml\`）
-- **结构强制要求**：\`payload: { kind: "document", xml: "<doc>...</doc>" }\`。严禁只传旧版 \`blocks\` 数组；严禁把表格写成 \`<p>| a | b |</p>\`；严禁在正文写纯文本 \`"Chart"\` 占位符！
-- **高表现力范式**：开篇 \`<h1>\` + 导语 \`<p>\` + 顶置 \`<alert type="note">\`（内放 \`<ref .../>\` 与关键 \`<ask>\`）→ 分节 \`<h2>/<h3>\` → 穿插 \`<mermaid>\`、\`<chart>\`、\`<steps>\`、\`<table>\`、\`<details>\`、\`<math>\`、\`<footnote-section>\`。
-- **关键标签速查**：
-  - 行内格式：\`<b>\`、\`<i>\`、\`<u>\`、\`<s>\`、\`<code>\`、\`<mark>\`、\`<a href="...">\`、\`<math>P_{99}</math>\`、\`<footnote ref="1"/>\`
-  - 行内决策与引用：\`<ask id="alert-policy" prompt="选择默认策略" recommend="adaptive"><option value="fixed">固定冷却</option><option value="adaptive">自适应冷却</option></ask>\`、\`<ref whiteboard="arch-map" frame="f-main" embed="true">架构拓扑</ref>\`、\`<ref artboard="screens" group="policy" />\`
-  - 数据图表（务必合法 JSON 放入 CDATA）：\`<chart id="c1"><![CDATA[{"version":1,"type":"bar","x":"region","series":[{"field":"p99","label":"P99 (ms)"}],"data":[{"region":"Tokyo","p99":148},{"region":"Virginia","p99":214}]}]]></chart>\`
-  - XML 转义：文本中的 \`<\`、\`&\` 需转义为 \`&lt;\`、\`&amp;\`，或在 \`<codeblock>\` / \`<chart>\` 内使用 \`<![CDATA[...]]>\`。
+### 选型速判
+- **\`document\`**：架构设计、RFC、技术评审、故障复盘、深度拆解或讲解已有结构。
+- **\`whiteboard\`**：模块/数据流尚在推演中需要一起拖拽画框连线；定稿后在 \`document\` 中用 \`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>\` 嵌入展示。
+- **\`artboard\`**：多种视觉排版、交互状态或流程对比（\`mode: "choose"\`）。
+- **\`html\`**：单页可交互调试面板、滑块/动效或实时模拟器。
+- **\`slides\`**：面向受众的演示文稿与演讲备注；**\`verify\`**：实测数字锚定与未验证缺口清单。
+
+### 1. Document（Haklex LiteXML \`doc.xml\` 规范，可调用 \`artifact_doc_guide\` 查阅完整标签表）
+- **结构强制要求**：\`payload: { kind: "document", xml: "<doc>...</doc>" }\`。严禁只传旧版 \`blocks\` 数组；严禁把表格写成 \`<p>| a | b |</p>\`；严禁在正文写 \`"Chart"\` 占位或用代码块画 ASCII 框图。
+- **绝对红线（LiteXML ≠ Markdown）**：\`<doc>\` 内**不会解析**任何 Markdown 语法！\`**粗体**\`、\`\\\`code\\\`\`、\`## 标题\`、\`- 列表\`、\`[文](url)\` 会原样显示成字面符号。行内必须用 \`<b>\`、\`<i>\`、\`<u>\`、\`<s>\`、\`<code>\`、\`<mark>\`、\`<a href="...">\`、\`<math>...</math>\`、\`<footnote ref="1" />\`。
+- **嵌套容器必须放块级子元素**：\`<alert>\`、\`<banner>\`、\`<details>\`、\`<step>\`、\`<grid><cell>\`、\`<blockquote>\`、\`<li>\`、\`<th>\`、\`<td>\` 内必须包裹 \`<p>\` / \`<ul>\` / \`<codeblock>\`，不能直接裸放文本。
+- **按读者理解选块（拒绝纯文本墙）**：
+  - 关系/流程/时序 → \`<mermaid><![CDATA[flowchart LR ...]]></mermaid>\` 或嵌入式白板 \`<p><ref whiteboard="slug" frame="f1" embed="true">架构拓扑</ref></p>\`
+  - 数值对比/趋势 → \`<chart><![CDATA[...]]></chart>\`；精确属性矩阵 → \`<table><tr><th><p>...</p></th></tr>...</table>\`
+  - 有序多块步骤 → \`<steps><step title="无序号标题"><p>...</p></step></steps>\`；折叠长配置/细节 → \`<details summary="展开详情"><codeblock lang="ts"><![CDATA[...]]></codeblock></details>\`
+  - 语义提醒/通栏公告 → \`<alert type="note|tip|important|warning|caution"><p>...</p></alert>\` / \`<banner type="info"><p>...</p></banner>\`
+  - 行内决策提问 → \`<p>选择策略：<ask id="alert-policy" recommend="adaptive"><option value="fixed">固定冷却</option><option value="adaptive">自适应冷却</option></ask></p>\`
+  - 草稿待调查缺口 → \`<pending intent="待补充压测数据" />\`（最终定稿前应全部补齐清除）。
+- **\`<chart>\` 硬约束（务必用 \`key\`，严禁写成 \`field\`）**：
+  \`<chart><![CDATA[{"version":1,"type":"bar","title":"P99 延迟对比","x":"region","series":[{"key":"before","label":"改造前"},{"key":"after","label":"改造后"}],"highlight":"after","format":{"unit":"ms"},"data":[{"region":"Tokyo","before":312,"after":148},{"region":"Virginia","before":390,"after":214}]}]]></chart>\`
+  （\`highlight\` 必须是某个 \`series[].key\`，不能填 \`data\` 里的分类值；正文中 \`<\` / \`&\` 转义为 \`&lt;\` / \`&amp;\`，代码与 JSON 用 \`<![CDATA[...]]>\`）。
+- **完整词表**：首次撰写复杂工程文档或不确定扩展标签（\`<banner>\`、\`<grid>\`、\`<code-snippet>\`、\`<link-card>\`、\`ChartSpec\` 全字段）时，先调用 \`artifact_doc_guide\` 获取完整指南。
 
 ### 2. Slides（推荐直接用 Artideck \`deck.xml\`）
 - **结构与节奏**：遵循 \`cover\` → \`fact\`（\`<big>\` + \`<fact>\`）→ \`two-cols\`（左痛点/右方案或左叙事/右 \`<embed whiteboard="..." frame="..."/>\`）→ \`code\`（\`<magic><step><![CDATA[...]]></step></magic>\`）→ \`quote\` → \`end\`；每列不超过 4 条要点，每条简洁有力，口播词写入 \`<notes>\`。

@@ -1,4 +1,4 @@
-import { parseDocXml, sanitizeSafeImageSrc } from '../shared/doc-xml.js';
+import { parseDocXml, parseXmlFragment, sanitizeSafeImageSrc, type XmlNode } from '../shared/doc-xml.js';
 import { parseTweaksFromHtml } from '../shared/tweaks.js';
 import type {
   Artifact,
@@ -205,9 +205,13 @@ export function runStaticDiagnostics(
           message: w,
         });
       }
+      collectDocumentLiteXmlIssues(p.xml, issues);
     }
     const blockIds = new Set<string>();
     for (const block of p.blocks) {
+      if (block.type === 'chart' && block.chartSpec) {
+        validateDocChartSpec(block.blockId, block.chartSpec, issues);
+      }
       if (block.type === 'image' && block.imageSrc && !sanitizeSafeImageSrc(block.imageSrc)) {
         issues.push({
           code: 'W_UNSAFE_IMAGE_SRC',
@@ -389,4 +393,110 @@ function readFieldPath(obj: unknown, fieldPath: string): unknown {
 
 function deepEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+const VALID_CHART_TYPES = new Set(['bar', 'line', 'area', 'pie', 'scatter']);
+
+function validateDocChartSpec(
+  blockId: string,
+  spec: Record<string, unknown>,
+  issues: DiagnosticItem[],
+): void {
+  if (spec.version !== 1) {
+    issues.push({
+      code: 'W_DOC_CHART_SPEC',
+      severity: 'warning',
+      source: 'static',
+      location: blockId,
+      message: `Chart "${blockId}" should declare "version": 1.`,
+    });
+  }
+  if (typeof spec.type !== 'string' || !VALID_CHART_TYPES.has(spec.type)) {
+    issues.push({
+      code: 'W_DOC_CHART_SPEC',
+      severity: 'warning',
+      source: 'static',
+      location: blockId,
+      message: `Chart "${blockId}" has invalid type "${String(spec.type ?? '')}"; expected bar|line|area|pie|scatter.`,
+    });
+  }
+  if (typeof spec.x !== 'string' || !spec.x.trim()) {
+    issues.push({
+      code: 'W_DOC_CHART_SPEC',
+      severity: 'warning',
+      source: 'static',
+      location: blockId,
+      message: `Chart "${blockId}" is missing category field "x".`,
+    });
+  }
+  const series = Array.isArray(spec.series) ? spec.series : [];
+  if (series.length === 0) {
+    issues.push({
+      code: 'W_DOC_CHART_SPEC',
+      severity: 'warning',
+      source: 'static',
+      location: blockId,
+      message: `Chart "${blockId}" must include at least one series entry ({ key, label? }).`,
+    });
+  }
+  const seriesKeys = new Set<string>();
+  for (const item of series) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.key === 'string' && rec.key.trim()) {
+      seriesKeys.add(rec.key);
+    } else if (typeof rec.field === 'string') {
+      issues.push({
+        code: 'W_DOC_CHART_SPEC',
+        severity: 'warning',
+        source: 'static',
+        location: blockId,
+        message: `Chart "${blockId}" series entry uses "field" ("${rec.field}"); Haklex chart requires "key".`,
+      });
+    }
+  }
+  if (typeof spec.highlight === 'string' && spec.type !== 'pie' && seriesKeys.size > 0 && !seriesKeys.has(spec.highlight)) {
+    issues.push({
+      code: 'W_DOC_CHART_SPEC',
+      severity: 'warning',
+      source: 'static',
+      location: blockId,
+      message: `Chart "${blockId}" highlight "${spec.highlight}" must match a series[].key, not a data category.`,
+    });
+  }
+}
+
+const RAW_SKIP_TAGS = new Set(['codeblock', 'pre', 'code', 'code-snippet', 'file', 'mermaid', 'math', 'chart', 'excalidraw']);
+const MARKDOWN_IN_XML_RE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|(?:^|\n)\s*#{1,6}\s+\S)/;
+
+function collectDocumentLiteXmlIssues(xml: string, issues: DiagnosticItem[]): void {
+  const nodes = parseXmlFragment(xml);
+  const walk = (list: Array<XmlNode | string>, insideRaw: boolean) => {
+    for (const item of list) {
+      if (typeof item === 'string') {
+        if (!insideRaw && MARKDOWN_IN_XML_RE.test(item)) {
+          issues.push({
+            code: 'W_LITEXML_MARKDOWN_SYNTAX',
+            severity: 'warning',
+            source: 'static',
+            location: 'doc.xml',
+            message:
+              'Detected raw Markdown tokens (**bold**, `code`, or # heading) inside LiteXML prose; use XML tags (<b>, <code>, <h2>) instead.',
+          });
+        }
+        continue;
+      }
+      if (item.tag === 'pending') {
+        issues.push({
+          code: 'W_DOC_PENDING',
+          severity: 'warning',
+          source: 'static',
+          location: item.attrs.id || 'pending',
+          message: `Unresolved <pending> placeholder remains${item.attrs.intent ? `: ${item.attrs.intent}` : '.'}`,
+        });
+      }
+      walk(item.children, insideRaw || RAW_SKIP_TAGS.has(item.tag));
+    }
+  };
+  walk(nodes, false);
 }

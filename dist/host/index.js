@@ -161,7 +161,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要制作演示文稿（Slides）、对比 UI/架构方案（Artboard）、交互式调试组件/模拟器（HTML Bench）、评审设计文档（Document）、绘制拓扑草图（Whiteboard）或展示核查报告（Verify）时，优先调用 `artifact_create` 渲染交互卡片，而不是输出大段 Markdown 文字墙。\n\n### 1. Document（必须使用 Artideck LiteXML `doc.xml`）\n- **结构强制要求**：`payload: { kind: "document", xml: "<doc>...</doc>" }`。严禁只传旧版 `blocks` 数组；严禁把表格写成 `<p>| a | b |</p>`；严禁在正文写纯文本 `"Chart"` 占位符！\n- **高表现力范式**：开篇 `<h1>` + 导语 `<p>` + 顶置 `<alert type="note">`（内放 `<ref .../>` 与关键 `<ask>`）→ 分节 `<h2>/<h3>` → 穿插 `<mermaid>`、`<chart>`、`<steps>`、`<table>`、`<details>`、`<math>`、`<footnote-section>`。\n- **关键标签速查**：\n  - 行内格式：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<mark>`、`<a href="...">`、`<math>P_{99}</math>`、`<footnote ref="1"/>`\n  - 行内决策与引用：`<ask id="alert-policy" prompt="选择默认策略" recommend="adaptive"><option value="fixed">固定冷却</option><option value="adaptive">自适应冷却</option></ask>`、`<ref whiteboard="arch-map" frame="f-main" embed="true">架构拓扑</ref>`、`<ref artboard="screens" group="policy" />`\n  - 数据图表（务必合法 JSON 放入 CDATA）：`<chart id="c1"><![CDATA[{"version":1,"type":"bar","x":"region","series":[{"field":"p99","label":"P99 (ms)"}],"data":[{"region":"Tokyo","p99":148},{"region":"Virginia","p99":214}]}]]></chart>`\n  - XML 转义：文本中的 `<`、`&` 需转义为 `&lt;`、`&amp;`，或在 `<codeblock>` / `<chart>` 内使用 `<![CDATA[...]]>`。\n\n### 2. Slides（推荐直接用 Artideck `deck.xml`）\n- **结构与节奏**：遵循 `cover` → `fact`（`<big>` + `<fact>`）→ `two-cols`（左痛点/右方案或左叙事/右 `<embed whiteboard="..." frame="..."/>`）→ `code`（`<magic><step><![CDATA[...]]></step></magic>`）→ `quote` → `end`；每列不超过 4 条要点，每条简洁有力，口播词写入 `<notes>`。\n- **标准模板**：\n  ```xml\n  <deck title="方案评审" lang="zh"><theme name="paper" appearance="light" accent="#0f766e" transition="view"/>\n    <slide id="cover" layout="cover"><kicker>ARCHITECTURE</kicker><h1>核心标题</h1><subtitle>一句话副标题</subtitle><notes>开场词</notes></slide>\n    <group id="core" title="核心对比">\n      <slide id="metrics" layout="fact"><big value="148 ms" unit="P99 实测延迟"/><fact value="-52%" label="误报率"/><fact value="99.98%" label="送达率"/></slide>\n      <slide id="split" layout="two-cols"><h2>架构演进</h2><col><h3>旧方案</h3><ul steps="true"><li>单点轮询</li><li>误报率高</li></ul></col><col><embed whiteboard="arch-map" frame="f-main"/></col></slide>\n    </group>\n  </deck>\n  ```\n- 后续局部更新调用 `artifact_patch_slides`，保留 `slideId`、`blockId` 与用户拖拽产生的 `free` / `style`；若收到 `W_SLIDE_OVERFLOW` 告警，立即精简文案或拆页。\n\n### 3. Whiteboard（Excalidraw 多页白板）\n- 使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "核心流程", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`。\n- **防重叠坐标守则（务必遵守）**：\n  - 先用 `frame` 分区（如 `id: "f-main"`, `x: 40, y: 40, width: 920, height: 320, name: "主流程"`）；\n  - 内部节点盒子统一尺寸 `width: 180, height: 84`，水平步进 `x += 250`（留足 70px 箭头通道），纵向间隔 `y += 140`，禁止节点重叠！\n  - 每个矩形节点内部放居中的 `text` 元素（`x: box.x + 16, y: box.y + 24, width: 148, containerId: box.id`），节点间用 `type: "arrow"`（`points: [[0,0],[70,0]]`，配 `startBinding`/`endBinding`）连接；\n  - 推荐高对比配色：主节点 `backgroundColor: "#d1fae5", strokeColor: "#0f766e"`、告警/判定菱形 `type: "diamond", backgroundColor: "#fef3c7", strokeColor: "#d97706"`、异常终端 `backgroundColor: "#fee2e2", strokeColor: "#dc2626"`。\n\n### 4. Artboard 与 HTML Bench\n- **Artboard**：使用 `sharedTokensCss` 定义 CSS 变量（`--surface`, `--accent`, `--border`），并通过 `pages: [{ id: "design", name: "设计方案" }, { id: "flow", name: "流转图" }]`、`groups`（选型 `mode: "choose"` 配 `recommendedVariantId`）、`notes`（`kind: "sticky"` 黄色便利贴与 `"title"` 横幅）及 `edges` / `conditions`（流程连线与条件节点）组织复杂界面与状态流转。\n- **HTML Bench**：完整可交互单页 `index.html`，通过 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema` 声明实时滑块/开关/配色调参控件，交互容器标注 `data-art-id="..."`。\n\n### 5. Verify（`verify.xml` + 反幻觉约束）\n- 推荐使用 `payload: { kind: "verify", xml: "<verify title=\\"...\\"><p>...</p><claim id=\\"c1\\" judge=\\"agent\\" from=\\"...\\" capturedAt=\\"...\\"><title>...</title><result><code>4 passed</code></result><table>...</table><output>...</output></claim><gap id=\\"g1\\"><title>...</title><why>...</why><needs>...</needs></gap><ref artboard=\\"...\\" /></verify>" }`。\n- `judge: "agent"` 项的 `result`/`copiedScalars` 中每个数字和结论必须逐字存在于真实命令输出 `rawOutput` 中；未实测项诚实写入 `<gap>`，严禁伪造验证通过。\n\n### 6. 人类编辑保护与批注闭环\n- 收到 `[Craft 反馈]` 或 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 获取最新状态与 `snapshotRev`，再局部更新并通过 `replyToComments` / `artifact_resolve_comments` 回复关闭对应批注。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要评审设计文档（`document`）、共同勾勒拓扑草图（`whiteboard`）、对比 UI/方案方向（`artboard`）、交互式调参组件（`html`）、演示文稿（`slides`）或核查实测结论（`verify`）时，优先调用 `artifact_create` 渲染交互页面，而不是输出大段 Markdown 文字墙。\n\n### 选型速判\n- **`document`**：架构设计、RFC、技术评审、故障复盘、深度拆解或讲解已有结构。\n- **`whiteboard`**：模块/数据流尚在推演中需要一起拖拽画框连线；定稿后在 `document` 中用 `<p><ref whiteboard="slug" frame="f1" embed="true" /></p>` 嵌入展示。\n- **`artboard`**：多种视觉排版、交互状态或流程对比（`mode: "choose"`）。\n- **`html`**：单页可交互调试面板、滑块/动效或实时模拟器。\n- **`slides`**：面向受众的演示文稿与演讲备注；**`verify`**：实测数字锚定与未验证缺口清单。\n\n### 1. Document（Haklex LiteXML `doc.xml` 规范，可调用 `artifact_doc_guide` 查阅完整标签表）\n- **结构强制要求**：`payload: { kind: "document", xml: "<doc>...</doc>" }`。严禁只传旧版 `blocks` 数组；严禁把表格写成 `<p>| a | b |</p>`；严禁在正文写 `"Chart"` 占位或用代码块画 ASCII 框图。\n- **绝对红线（LiteXML ≠ Markdown）**：`<doc>` 内**不会解析**任何 Markdown 语法！`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会原样显示成字面符号。行内必须用 `<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<mark>`、`<a href="...">`、`<math>...</math>`、`<footnote ref="1" />`。\n- **嵌套容器必须放块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内必须包裹 `<p>` / `<ul>` / `<codeblock>`，不能直接裸放文本。\n- **按读者理解选块（拒绝纯文本墙）**：\n  - 关系/流程/时序 → `<mermaid><![CDATA[flowchart LR ...]]></mermaid>` 或嵌入式白板 `<p><ref whiteboard="slug" frame="f1" embed="true">架构拓扑</ref></p>`\n  - 数值对比/趋势 → `<chart><![CDATA[...]]></chart>`；精确属性矩阵 → `<table><tr><th><p>...</p></th></tr>...</table>`\n  - 有序多块步骤 → `<steps><step title="无序号标题"><p>...</p></step></steps>`；折叠长配置/细节 → `<details summary="展开详情"><codeblock lang="ts"><![CDATA[...]]></codeblock></details>`\n  - 语义提醒/通栏公告 → `<alert type="note|tip|important|warning|caution"><p>...</p></alert>` / `<banner type="info"><p>...</p></banner>`\n  - 行内决策提问 → `<p>选择策略：<ask id="alert-policy" recommend="adaptive"><option value="fixed">固定冷却</option><option value="adaptive">自适应冷却</option></ask></p>`\n  - 草稿待调查缺口 → `<pending intent="待补充压测数据" />`（最终定稿前应全部补齐清除）。\n- **`<chart>` 硬约束（务必用 `key`，严禁写成 `field`）**：\n  `<chart><![CDATA[{"version":1,"type":"bar","title":"P99 延迟对比","x":"region","series":[{"key":"before","label":"改造前"},{"key":"after","label":"改造后"}],"highlight":"after","format":{"unit":"ms"},"data":[{"region":"Tokyo","before":312,"after":148},{"region":"Virginia","before":390,"after":214}]}]]></chart>`\n  （`highlight` 必须是某个 `series[].key`，不能填 `data` 里的分类值；正文中 `<` / `&` 转义为 `&lt;` / `&amp;`，代码与 JSON 用 `<![CDATA[...]]>`）。\n- **完整词表**：首次撰写复杂工程文档或不确定扩展标签（`<banner>`、`<grid>`、`<code-snippet>`、`<link-card>`、`ChartSpec` 全字段）时，先调用 `artifact_doc_guide` 获取完整指南。\n\n### 2. Slides（推荐直接用 Artideck `deck.xml`）\n- **结构与节奏**：遵循 `cover` → `fact`（`<big>` + `<fact>`）→ `two-cols`（左痛点/右方案或左叙事/右 `<embed whiteboard="..." frame="..."/>`）→ `code`（`<magic><step><![CDATA[...]]></step></magic>`）→ `quote` → `end`；每列不超过 4 条要点，每条简洁有力，口播词写入 `<notes>`。\n- **标准模板**：\n  ```xml\n  <deck title="方案评审" lang="zh"><theme name="paper" appearance="light" accent="#0f766e" transition="view"/>\n    <slide id="cover" layout="cover"><kicker>ARCHITECTURE</kicker><h1>核心标题</h1><subtitle>一句话副标题</subtitle><notes>开场词</notes></slide>\n    <group id="core" title="核心对比">\n      <slide id="metrics" layout="fact"><big value="148 ms" unit="P99 实测延迟"/><fact value="-52%" label="误报率"/><fact value="99.98%" label="送达率"/></slide>\n      <slide id="split" layout="two-cols"><h2>架构演进</h2><col><h3>旧方案</h3><ul steps="true"><li>单点轮询</li><li>误报率高</li></ul></col><col><embed whiteboard="arch-map" frame="f-main"/></col></slide>\n    </group>\n  </deck>\n  ```\n- 后续局部更新调用 `artifact_patch_slides`，保留 `slideId`、`blockId` 与用户拖拽产生的 `free` / `style`；若收到 `W_SLIDE_OVERFLOW` 告警，立即精简文案或拆页。\n\n### 3. Whiteboard（Excalidraw 多页白板）\n- 使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "核心流程", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`。\n- **防重叠坐标守则（务必遵守）**：\n  - 先用 `frame` 分区（如 `id: "f-main"`, `x: 40, y: 40, width: 920, height: 320, name: "主流程"`）；\n  - 内部节点盒子统一尺寸 `width: 180, height: 84`，水平步进 `x += 250`（留足 70px 箭头通道），纵向间隔 `y += 140`，禁止节点重叠！\n  - 每个矩形节点内部放居中的 `text` 元素（`x: box.x + 16, y: box.y + 24, width: 148, containerId: box.id`），节点间用 `type: "arrow"`（`points: [[0,0],[70,0]]`，配 `startBinding`/`endBinding`）连接；\n  - 推荐高对比配色：主节点 `backgroundColor: "#d1fae5", strokeColor: "#0f766e"`、告警/判定菱形 `type: "diamond", backgroundColor: "#fef3c7", strokeColor: "#d97706"`、异常终端 `backgroundColor: "#fee2e2", strokeColor: "#dc2626"`。\n\n### 4. Artboard 与 HTML Bench\n- **Artboard**：使用 `sharedTokensCss` 定义 CSS 变量（`--surface`, `--accent`, `--border`），并通过 `pages: [{ id: "design", name: "设计方案" }, { id: "flow", name: "流转图" }]`、`groups`（选型 `mode: "choose"` 配 `recommendedVariantId`）、`notes`（`kind: "sticky"` 黄色便利贴与 `"title"` 横幅）及 `edges` / `conditions`（流程连线与条件节点）组织复杂界面与状态流转。\n- **HTML Bench**：完整可交互单页 `index.html`，通过 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema` 声明实时滑块/开关/配色调参控件，交互容器标注 `data-art-id="..."`。\n\n### 5. Verify（`verify.xml` + 反幻觉约束）\n- 推荐使用 `payload: { kind: "verify", xml: "<verify title=\\"...\\"><p>...</p><claim id=\\"c1\\" judge=\\"agent\\" from=\\"...\\" capturedAt=\\"...\\"><title>...</title><result><code>4 passed</code></result><table>...</table><output>...</output></claim><gap id=\\"g1\\"><title>...</title><why>...</why><needs>...</needs></gap><ref artboard=\\"...\\" /></verify>" }`。\n- `judge: "agent"` 项的 `result`/`copiedScalars` 中每个数字和结论必须逐字存在于真实命令输出 `rawOutput` 中；未实测项诚实写入 `<gap>`，严禁伪造验证通过。\n\n### 6. 人类编辑保护与批注闭环\n- 收到 `[Craft 反馈]` 或 `E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN` / `E_REJECT_OPEN` 时，必须先调用 `artifact_get` 获取最新状态与 `snapshotRev`，再局部更新并通过 `replyToComments` / `artifact_resolve_comments` 回复关闭对应批注。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -431,8 +431,10 @@ function collectAsksAndRefs(nodes, asks, refs) {
     }
 }
 function makeStableBlockId(rawId, idx, prefix) {
-    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-    return cleaned.length > 0 ? cleaned : `${prefix}_${idx + 1}`;
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 64);
+    if (cleaned.length > 0) return cleaned;
+    const safePrefix = prefix.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9_-]/g, '') || 'blk';
+    return `${safePrefix}_${idx + 1}`.slice(0, 64);
 }
 function parseDocXml(xml) {
     const warnings = [];
@@ -450,8 +452,8 @@ function parseDocXml(xml) {
         const asks = [];
         const refs = [];
         collectAsksAndRefs(node.children, asks, refs);
-        if ('h1' === tag || 'h2' === tag || 'h3' === tag || 'h4' === tag) {
-            const level = Number(tag.slice(1));
+        if ('h1' === tag || 'h2' === tag || 'h3' === tag || 'h4' === tag || 'h5' === tag || 'h6' === tag) {
+            const level = Math.min(Number(tag.slice(1)), 4);
             blocks.push({
                 blockId,
                 type: 'heading',
@@ -481,7 +483,7 @@ function parseDocXml(xml) {
                 refs
             } : {}
         });
-        if ('alert' === tag) {
+        if ('alert' === tag || 'banner' === tag) {
             const t = node.attrs.type;
             const alertType = 'tip' === t || 'important' === t || 'warning' === t || 'caution' === t ? t : 'note';
             blocks.push({
@@ -665,6 +667,48 @@ function parseDocXml(xml) {
                 footnotes,
                 markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
                 rawOuterXml: node.rawOuter
+            });
+            return;
+        }
+        if ('grid' === tag || 'nested-doc' === tag || 'code-snippet' === tag || 'link-card' === tag || 'video' === tag || 'attachment' === tag || 'gallery' === tag) return void blocks.push({
+            blockId,
+            type: 'code-snippet' === tag ? 'code' : 'paragraph',
+            markdown: extractPlainText(node.children) || node.attrs.title || node.attrs.name || node.attrs.url || tag,
+            rawXml: node.rawInner,
+            rawOuterXml: node.rawOuter,
+            ...asks.length ? {
+                asks
+            } : {},
+            ...refs.length ? {
+                refs
+            } : {}
+        });
+        if ('pending' === tag) return void blocks.push({
+            blockId,
+            type: 'callout',
+            alertType: 'warning',
+            markdown: node.attrs.intent ? `[Pending] ${node.attrs.intent}` : '[Pending]',
+            rawXml: node.rawInner,
+            rawOuterXml: node.rawOuter
+        });
+        if ('ask' === tag) {
+            collectAsksAndRefs([
+                node
+            ], asks, refs);
+            blocks.push({
+                blockId,
+                type: 'paragraph',
+                markdown: node.attrs.prompt ?? extractPlainText([
+                    node
+                ]),
+                rawXml: node.rawOuter,
+                rawOuterXml: node.rawOuter,
+                ...asks.length ? {
+                    asks
+                } : {},
+                ...refs.length ? {
+                    refs
+                } : {}
             });
             return;
         }
@@ -2608,9 +2652,11 @@ function runStaticDiagnostics(artifact, lookup) {
                 location: 'doc.xml',
                 message: w
             });
+            collectDocumentLiteXmlIssues(p.xml, issues);
         }
         const blockIds = new Set();
         for (const block of p.blocks){
+            if ('chart' === block.type && block.chartSpec) validateDocChartSpec(block.blockId, block.chartSpec, issues);
             if ('image' === block.type && block.imageSrc && !sanitizeSafeImageSrc(block.imageSrc)) issues.push({
                 code: 'W_UNSAFE_IMAGE_SRC',
                 severity: 'warning',
@@ -2750,6 +2796,102 @@ function readFieldPath(obj, fieldPath) {
 }
 function deepEqual(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
+}
+const VALID_CHART_TYPES = new Set([
+    'bar',
+    'line',
+    'area',
+    'pie',
+    'scatter'
+]);
+function validateDocChartSpec(blockId, spec, issues) {
+    if (1 !== spec.version) issues.push({
+        code: 'W_DOC_CHART_SPEC',
+        severity: 'warning',
+        source: 'static',
+        location: blockId,
+        message: `Chart "${blockId}" should declare "version": 1.`
+    });
+    if ('string' != typeof spec.type || !VALID_CHART_TYPES.has(spec.type)) issues.push({
+        code: 'W_DOC_CHART_SPEC',
+        severity: 'warning',
+        source: 'static',
+        location: blockId,
+        message: `Chart "${blockId}" has invalid type "${String(spec.type ?? '')}"; expected bar|line|area|pie|scatter.`
+    });
+    if ('string' != typeof spec.x || !spec.x.trim()) issues.push({
+        code: 'W_DOC_CHART_SPEC',
+        severity: 'warning',
+        source: 'static',
+        location: blockId,
+        message: `Chart "${blockId}" is missing category field "x".`
+    });
+    const series = Array.isArray(spec.series) ? spec.series : [];
+    if (0 === series.length) issues.push({
+        code: 'W_DOC_CHART_SPEC',
+        severity: 'warning',
+        source: 'static',
+        location: blockId,
+        message: `Chart "${blockId}" must include at least one series entry ({ key, label? }).`
+    });
+    const seriesKeys = new Set();
+    for (const item of series){
+        if (!item || 'object' != typeof item) continue;
+        const rec = item;
+        if ('string' == typeof rec.key && rec.key.trim()) seriesKeys.add(rec.key);
+        else if ('string' == typeof rec.field) issues.push({
+            code: 'W_DOC_CHART_SPEC',
+            severity: 'warning',
+            source: 'static',
+            location: blockId,
+            message: `Chart "${blockId}" series entry uses "field" ("${rec.field}"); Haklex chart requires "key".`
+        });
+    }
+    if ('string' == typeof spec.highlight && 'pie' !== spec.type && seriesKeys.size > 0 && !seriesKeys.has(spec.highlight)) issues.push({
+        code: 'W_DOC_CHART_SPEC',
+        severity: 'warning',
+        source: 'static',
+        location: blockId,
+        message: `Chart "${blockId}" highlight "${spec.highlight}" must match a series[].key, not a data category.`
+    });
+}
+const RAW_SKIP_TAGS = new Set([
+    'codeblock',
+    'pre',
+    'code',
+    'code-snippet',
+    'file',
+    'mermaid',
+    'math',
+    'chart',
+    'excalidraw'
+]);
+const MARKDOWN_IN_XML_RE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|(?:^|\n)\s*#{1,6}\s+\S)/;
+function collectDocumentLiteXmlIssues(xml, issues) {
+    const nodes = parseXmlFragment(xml);
+    const walk = (list, insideRaw)=>{
+        for (const item of list){
+            if ('string' == typeof item) {
+                if (!insideRaw && MARKDOWN_IN_XML_RE.test(item)) issues.push({
+                    code: 'W_LITEXML_MARKDOWN_SYNTAX',
+                    severity: 'warning',
+                    source: 'static',
+                    location: 'doc.xml',
+                    message: 'Detected raw Markdown tokens (**bold**, `code`, or # heading) inside LiteXML prose; use XML tags (<b>, <code>, <h2>) instead.'
+                });
+                continue;
+            }
+            if ('pending' === item.tag) issues.push({
+                code: 'W_DOC_PENDING',
+                severity: 'warning',
+                source: 'static',
+                location: item.attrs.id || 'pending',
+                message: `Unresolved <pending> placeholder remains${item.attrs.intent ? `: ${item.attrs.intent}` : '.'}`
+            });
+            walk(item.children, insideRaw || RAW_SKIP_TAGS.has(item.tag));
+        }
+    };
+    walk(nodes, false);
 }
 class ConflictError extends Error {
     code = 'CONFLICT';
@@ -3854,6 +3996,30 @@ function markOrphanedComments(artifact) {
         };
     });
 }
+const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Artboard / Slides / HTML / Verify）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`（结构稳定后，用 `document` 嵌入引用：`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>`）\n   - 多视觉方向/UI 排版选择 → `artboard`；单个交互组件调参 → `html`；演示演讲 → `slides`；实测证据汇总 → `verify`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>` → 顶置 `<alert type="note">` 或 `<banner type="info">`（放跨产物 `<ref>` 与关键决策摘要）\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或嵌入式白板 `<ref whiteboard="..." frame="..." embed="true" />`（**禁止**用代码块画 ASCII 框图）\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **纯文本转义**：正文中出现 `<` / `&` 需转义为 `&lt;` / `&amp;`；代码与 JSON（`<codeblock>`、`<chart>`、`<mermaid>`）优先使用 `<![CDATA[...]]>`。';
+const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts"><![CDATA[...]]></codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>`\n- `<mermaid><![CDATA[flowchart LR ...]]></mermaid>`\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>`\n- `<banner type="info|success|warning|note"><p>...</p></banner>`\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref artboard="ui-options" group="layout" />`、`<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`、`<ref verify="ver-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
+const CHARTS_GUIDE = '# <chart> ChartSpec 完整规范（注意使用 series[].key！）\n\n```xml\n<chart><![CDATA[{\n  "version": 1,\n  "type": "bar",\n  "title": "各区域 P99 延迟对比",\n  "subtitle": "采样窗口：最近 7 天",\n  "x": "region",\n  "xLabel": "边缘区域",\n  "series": [\n    { "key": "before", "label": "改造前" },\n    { "key": "after", "label": "改造后" }\n  ],\n  "highlight": "after",\n  "format": { "unit": "ms", "compact": true, "decimals": 0 },\n  "y": { "min": 0, "max": 450 },\n  "refs": [{ "y": 280, "label": "SLA 红线" }],\n  "data": [\n    { "region": "Tokyo", "before": 312, "after": 148 },\n    { "region": "Virginia", "before": 390, "after": 214 }\n  ],\n  "source": "PulseWatch 灰度观测"\n}]]></chart>\n```\n\n硬约束：\n1. `series` 每项必须写 **`"key"`**（严禁写成 `"field"`），最多 6 个系列。\n2. `type` 支持 `bar` / `line` / `area` / `pie` / `scatter`；`pie` 最多 6 行且数值非负。\n3. `data` 每行必须包含 `x` 字段与所有 `series[].key`，数值必须为纯数字或 `null`（单位放 `format.unit`）。\n4. `highlight` 必须是某个 `series[].key`（或饼图切片名），不能填 `data` 里的分类值。';
+const WORKFLOW_GUIDE = "# 文档增量修改与协同闭环工作流\n\n1. **Block ID 守则**：\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 后续修改必须先调用 `artifact_get` 读出最新状态、`snapshotRev`、`pendingHumanChanges` 与 `comments`，再调用 `artifact_patch_doc`（按 `blockId` 执行 `replace` / `insertAfter` / `delete`）。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n2. **问询（Ask）与批注闭环**：\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，在 `artifact_patch_doc` 中通过 `noteAsks` 标记已消费的 `askId`，并通过 `replyToComments` 或 `artifact_resolve_comments` 回复说明具体改了什么并关闭线程。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。";
+function getDocumentGuide(topic = 'all') {
+    switch(topic){
+        case 'overview':
+            return OVERVIEW_GUIDE;
+        case 'nodes':
+            return NODES_GUIDE;
+        case 'charts':
+            return CHARTS_GUIDE;
+        case 'workflow':
+            return WORKFLOW_GUIDE;
+        case 'all':
+        default:
+            return [
+                OVERVIEW_GUIDE,
+                NODES_GUIDE,
+                CHARTS_GUIDE,
+                WORKFLOW_GUIDE
+            ].join('\n\n---\n\n');
+    }
+}
 function summarizeArtifactMeta(artifact, warnings = []) {
     const openComments = artifact.comments.filter((c)=>'open' === c.status).length;
     let itemCount = 0;
@@ -4357,6 +4523,41 @@ function registerCraftTools(ctx, resolveStore) {
                 const store = await resolveStore(exec);
                 const artifact = await store.resolveComments(parsed);
                 return summarizeArtifactMeta(artifact);
+            }
+        }),
+        defineTool({
+            name: 'artifact_doc_guide',
+            description: 'Return the complete DSH Craft Document LiteXML authoring skill, node catalog, ChartSpec rules, and incremental editing workflow.',
+            parameters: {
+                topic: {
+                    type: 'string',
+                    description: 'Optional section: "overview" | "nodes" | "charts" | "workflow" | "all" (default "all")'
+                }
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>[
+                        {
+                            type: 'text',
+                            text: String(value.guide ?? '')
+                        }
+                    ]
+            },
+            async execute (args) {
+                const topic = z["enum"]([
+                    'overview',
+                    'nodes',
+                    'charts',
+                    'workflow',
+                    'all'
+                ]).catch('all').parse(args.topic);
+                return {
+                    topic: topic,
+                    guide: getDocumentGuide(topic)
+                };
             }
         })
     ];

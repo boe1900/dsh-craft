@@ -7,6 +7,7 @@ interface PinOverlayProps {
   pendingAnchor: CommentAnchor | null;
   onCancelPending: () => void;
   focusedCommentId?: string;
+  onLocateComment?: (comment: CommentPin) => void;
   onCreateComment: (anchor: CommentAnchor, body: string) => Promise<boolean>;
   onReplyComment: (commentId: string, body: string) => Promise<boolean>;
 }
@@ -35,6 +36,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
   pendingAnchor,
   onCancelPending,
   focusedCommentId,
+  onLocateComment,
   onCreateComment,
   onReplyComment,
 }) => {
@@ -178,8 +180,10 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
             暂无批注。开启「批注模式」点击画布或页面元素即可添加定点批注。
           </div>
         ) : (
-          visible.map((c) => (
-            <div
+          visible.map((c) => {
+            const locate = c.anchor.kind === 'block' && !c.orphan && onLocateComment;
+            const Summary = locate ? 'button' : 'div';
+            return <div
               key={c.id}
               ref={c.id === focusedCommentId ? (node) => { node?.scrollIntoView({ block: 'nearest' }); } : undefined}
               style={{
@@ -194,36 +198,44 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                 opacity: c.status === 'resolved' ? 0.68 : 1,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span
-                  style={{
-                    fontSize: 11,
-                    color: 'var(--adk-muted)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {describeAnchor(c.anchor)}
+              <Summary
+                type={locate ? 'button' : undefined}
+                className={locate ? 'adk-pin-locate' : undefined}
+                onClick={locate ? () => locate(c) : undefined}
+                style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 7 }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: 'var(--adk-muted)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {describeAnchor(c.anchor)}
+                  </span>
+                  <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                    {c.orphan && <span className="adk-badge adk-badge-warn">孤儿锚点</span>}
+                    {c.status === 'resolved' ? (
+                      <span className="adk-badge adk-badge-ok">
+                        <IconCheck size={10} />
+                        已解决
+                      </span>
+                    ) : (
+                      <span className={`adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`}>
+                        {c.waitingOn === 'agent' ? '等待 Agent' : 'Waiting on you'}
+                      </span>
+                    )}
+                  </span>
                 </span>
-                <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                  {c.orphan && <span className="adk-badge adk-badge-warn">孤儿锚点</span>}
-                  {c.status === 'resolved' ? (
-                    <span className="adk-badge adk-badge-ok">
-                      <IconCheck size={10} />
-                      已解决
-                    </span>
-                  ) : (
-                    <span className={`adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`}>
-                      {c.waitingOn === 'agent' ? '等待 Agent' : 'Waiting on you'}
-                    </span>
-                  )}
-                </div>
-              </div>
 
-              <div style={{ fontSize: 12.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', color: 'var(--adk-ink)' }}>
-                {c.body}
-              </div>
+                <span style={{ fontSize: 12.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', color: 'var(--adk-ink)' }}>
+                  {c.body}
+                </span>
+                {locate && <span className="adk-pin-locate-label">定位原文</span>}
+              </Summary>
 
               {c.replies.map((r) => (
                 <div
@@ -267,8 +279,8 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                   回复
                 </button>
               </div>
-            </div>
-          ))
+            </div>;
+          })
         )}
       </div>
     </div>

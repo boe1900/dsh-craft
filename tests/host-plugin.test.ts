@@ -196,6 +196,56 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     const fromFile = await create({ id: 'file-doc', title: 'From file', payload: { kind: 'document' }, xmlFile: 'complete.xml' }, exec) as { xmlPath: string };
     expect(await fs.readFile(fromFile.xmlPath, 'utf8')).toBe(draft);
 
+    const otherText = 'Unrelated write-up. '.repeat(3_000);
+    const review = '<p id="review">The date is <b>December 2</b>.</p>';
+    const choice = '<p id="choice"><ask id="strategy" chosen="weighted"><option value="weighted">Weighted</option><option value="simple">Simple</option></ask></p>';
+    const reviewXml = `<doc>${review}${choice}<p id="unrelated">${otherText}</p></doc>`;
+    await create({ id: 'review-doc', title: 'Review', payload: { kind: 'document', xml: reviewXml } }, exec);
+    const comment = await store.addComment({
+      artifactId: 'review-doc', expectedRev: 1,
+      anchor: { kind: 'block', blockId: 'review', quote: 'December 2', textOffset: 12 },
+      body: 'Use December 3.',
+    });
+    const submitted = await rpcHandler!('submitFeedback', {
+      sessionId: 'sess_host_1', artifactId: 'review-doc', expectedRev: comment.rev, action: 'submit',
+    });
+    expect(submitted).toMatchObject({ value: { data: { wake: { delivered: true, mode: 'followup' } } } });
+    expect(JSON.stringify(followups.at(-1))).toContain('feedback');
+    expect(JSON.stringify(followups.at(-1))).toContain('December 2');
+
+    const get = registeredTools.get('artifact_get')!.execute;
+    const brief = await get({ artifactId: 'review-doc', view: 'feedback' }, exec) as { snapshotRev: number };
+    const full = await get({ artifactId: 'review-doc' }, exec);
+    expect(brief).toMatchObject({
+      comments: [{ anchor: { blockId: 'review', quote: 'December 2', textOffset: 12 } }],
+      asks: [{ blockId: 'choice', askId: 'strategy', chosenValue: 'weighted' }],
+      blocks: [{ blockId: 'review', xml: review }, { blockId: 'choice', xml: choice }],
+    });
+    expect(JSON.stringify(brief).length).toBeLessThan(4_000);
+    expect(full).toMatchObject({ artifact: { payload: { xml: reviewXml } } });
+    expect((await store.require('review-doc')).comments[0]?.unreadByAgent).toBe(false);
+
+    const commentId = comment.comments[0]!.id;
+    const changed = review.replace('December 2', 'December 3');
+    await publish({
+      artifactId: 'review-doc', snapshotRev: brief.snapshotRev,
+      ops: [{ op: 'replace', block: { blockId: 'review', type: 'paragraph', rawOuterXml: changed } }],
+      noteAsks: [{ blockId: 'choice', askId: 'strategy' }],
+      replyToComments: [{ commentId, reply: 'Updated the date.' }],
+    }, exec);
+    const final = await store.require('review-doc');
+    expect(final.comments[0]).toMatchObject({ status: 'resolved', replies: [{ body: 'Updated the date.' }] });
+    expect(final.payload).toMatchObject({ xml: expect.stringContaining(changed) });
+    expect(final.payload).toMatchObject({ xml: expect.stringContaining(otherText) });
+    expect(await get({ artifactId: 'review-doc', view: 'feedback' }, exec))
+      .toMatchObject({ asks: [], comments: [] });
+    await store.applyUserEdit({
+      sessionId: final.sessionId, artifactId: final.id, expectedRev: final.rev,
+      mutation: { kind: 'doc_ask_select', blockId: 'choice', askId: 'strategy', chosenValue: 'simple' },
+    });
+    expect(await get({ artifactId: 'review-doc', view: 'feedback' }, exec))
+      .toMatchObject({ asks: [{ askId: 'strategy', chosenValue: 'simple' }] });
+
     await presetFork.dispose();
     await hostFork.dispose();
   });

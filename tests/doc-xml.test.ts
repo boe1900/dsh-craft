@@ -171,7 +171,7 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
     if (afterWb.payload.kind !== 'document') throw new Error('unexpected');
     expect(afterWb.payload.embeddedWhiteboards?.['pulsewatch-topology']).toBeTruthy();
 
-    const patchedXml = updateAskInXml(PULSEWATCH_SAMPLE_XML, 'alert-suppression', 'fixed');
+    const patchedXml = updateAskInXml(PULSEWATCH_SAMPLE_XML, 'alert-suppression', { chosenValue: 'fixed' });
     expect(patchedXml).toContain('chosen="fixed"');
   });
 

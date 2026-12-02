@@ -121,6 +121,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [sidebarTab, setSidebarTab] = useState<'comments' | 'tweaks'>('comments');
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
   const [focusedCommentId, setFocusedCommentId] = useState<string>();
+  const documentFrameRef = useRef<HTMLIFrameElement>(null);
   const [selectedSlideId, setSelectedSlideId] = useState<string | null>(null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -222,6 +223,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           <DocumentView
             artifact={art}
             payload={art.payload}
+            frameRef={documentFrameRef}
             autoWhiteboards={autoWhiteboards}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
@@ -264,6 +266,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     (artifact?.diagnostics.staticIssues.length ?? 0) +
     (artifact?.diagnostics.runtimeIssues.length ?? 0);
   const openCommentsCount = artifact?.comments.filter((c) => c.status === 'open').length ?? 0;
+  const isDocument = artifact?.payload.kind === 'document';
   const supportsTweaks =
     artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
   const submitButton = (
@@ -299,6 +302,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   return (
     <div
       className={compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full'}
+      data-document={isDocument ? '' : undefined}
       style={
         standalone
           ? { height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column' }
@@ -452,7 +456,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
                   </button>
                 )}
               </div>
-              {compact && (
+              {(compact || isDocument) && (
                 <button
                   type="button"
                   className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
@@ -471,6 +475,12 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
                   comments={artifact.comments}
                   pendingAnchor={pendingAnchor}
                   focusedCommentId={focusedCommentId}
+                  onLocateComment={isDocument ? ({ id, anchor }) => {
+                    documentFrameRef.current?.contentWindow?.postMessage(
+                      { source: 'dsh-craft-parent', type: 'LOCATE_DOC_COMMENT', comment: { id, anchor } },
+                      window.location.origin,
+                    );
+                  } : undefined}
                   onCancelPending={() => setPendingAnchor(null)}
                   onCreateComment={async (anchor, body) => Boolean(await addComment(anchor, body))}
                   onReplyComment={async (commentId, body) => Boolean(await replyComment(commentId, body))}

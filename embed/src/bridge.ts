@@ -1,3 +1,7 @@
+import type { CommentAnchor } from '../../src/shared/schema.js';
+
+export type DocumentCommentAnchor = Extract<CommentAnchor, { kind: 'block' }>;
+
 export interface EmbedCommentReply {
   id: string;
   author: 'user' | 'agent';
@@ -8,6 +12,7 @@ export interface EmbedCommentReply {
 export interface EmbedCommentPin {
   id: string;
   status: 'open' | 'resolved';
+  orphan?: boolean;
   waitingOn: 'user' | 'agent';
   anchor:
     | { kind: 'block'; blockId: string; quote?: string; textOffset?: number }
@@ -50,7 +55,7 @@ export interface WhiteboardEmbedState {
 
 export type ParentToEmbedMessage =
   | { source: 'dsh-craft-parent'; type: 'SYNC_STATE'; state: DocumentEmbedState | WhiteboardEmbedState }
-  | { source: 'dsh-craft-parent'; type: 'SCROLL_TO_BLOCK'; blockId: string };
+  | { source: 'dsh-craft-parent'; type: 'LOCATE_DOC_COMMENT'; comment: { id: string; anchor: DocumentCommentAnchor } };
 
 export type EmbedToParentMessage =
   | { source: 'dsh-craft-embed'; type: 'READY' }

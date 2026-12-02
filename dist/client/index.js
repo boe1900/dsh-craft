@@ -2230,12 +2230,15 @@ function parseDocXml(xml) {
     lines.push('</doc>');
     return lines.join('\n');
 }
-function updateAskInXml(xml, askId, chosenValue) {
-    const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
-    return xml.replace(re, (_m, prefix, suffix)=>{
-        const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
-        return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
+function updateAskInXml(xml, askId, { chosenValue, submitted }) {
+    const tokens = /<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<ask(?=\s|\/?>)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+    return xml.replace(tokens, (tag)=>{
+        if (!tag.toLowerCase().startsWith('<ask') || parseAttributes(tag).id !== askId) return tag;
+        const attributes = /\s+([\w:-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+        const rest = tag.replace(attributes, (attr, name)=>name === 'chosen' && chosenValue !== undefined || name === 'submitted' && submitted !== undefined ? '' : attr);
+        const chosen = chosenValue === undefined ? '' : ` chosen="${escapeXmlAttr(chosenValue)}"`;
+        const status = submitted ? ' submitted="true"' : '';
+        return rest.replace(/\/?>$/, (close)=>`${chosen}${status}${close}`);
     });
 }
 function extractMarkdownFromBlocks(blocks) {
@@ -9416,10 +9419,16 @@ let cachedTransportModePromise = null;
     }
     return cachedTransportModePromise;
 }
-const HaklexEmbedFrame = ({ mode, artifactId, title, state, onEmbedMessage })=>{
+const HaklexEmbedFrame = ({ mode, artifactId, title, state, frameRef, onEmbedMessage })=>{
     const [embedUrl, setEmbedUrl] = (0,external_react_namespaceObject.useState)(null);
     const [ready, setReady] = (0,external_react_namespaceObject.useState)(false);
-    const iframeRef = (0,external_react_namespaceObject.useRef)(null);
+    const localFrameRef = (0,external_react_namespaceObject.useRef)(null);
+    const iframeRef = frameRef ?? localFrameRef;
+    const attachFrame = (0,external_react_namespaceObject.useCallback)((frame)=>{
+        iframeRef.current = frame;
+    }, [
+        iframeRef
+    ]);
     const latestStateRef = (0,external_react_namespaceObject.useRef)(state);
     latestStateRef.current = state;
     const onMessageRef = (0,external_react_namespaceObject.useRef)(onEmbedMessage);
@@ -9464,7 +9473,9 @@ const HaklexEmbedFrame = ({ mode, artifactId, title, state, onEmbedMessage })=>{
         };
         window.addEventListener('message', handler);
         return ()=>window.removeEventListener('message', handler);
-    }, []);
+    }, [
+        iframeRef
+    ]);
     (0,external_react_namespaceObject.useEffect)(()=>{
         if (!ready) return;
         iframeRef.current?.contentWindow?.postMessage({
@@ -9473,6 +9484,7 @@ const HaklexEmbedFrame = ({ mode, artifactId, title, state, onEmbedMessage })=>{
             state
         }, '*');
     }, [
+        iframeRef,
         ready,
         state
     ]);
@@ -9490,7 +9502,7 @@ const HaklexEmbedFrame = ({ mode, artifactId, title, state, onEmbedMessage })=>{
         });
     }
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-        ref: iframeRef,
+        ref: attachFrame,
         title: title,
         src: embedUrl,
         sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads",
@@ -9513,7 +9525,7 @@ const HaklexEmbedFrame = ({ mode, artifactId, title, state, onEmbedMessage })=>{
 
 
 
-const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequestComment, onDismissComments, onOpenReferencedArtifact })=>{
+const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEdit, onRequestComment, onDismissComments, onOpenReferencedArtifact })=>{
     const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
             ...autoWhiteboards ?? {},
             ...payload.embeddedWhiteboards ?? {}
@@ -9611,6 +9623,7 @@ const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequ
         children: [
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(HaklexEmbedFrame, {
                 mode: "document",
+                frameRef: frameRef,
                 artifactId: artifact.id,
                 title: artifact.title || '文档编辑器',
                 state: embedState,
@@ -10031,7 +10044,7 @@ function describeAnchor(anchor) {
             return `验收项 ${anchor.itemId}`;
     }
 }
-const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId, onCreateComment, onReplyComment })=>{
+const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId, onLocateComment, onCreateComment, onReplyComment })=>{
     const [filter, setFilter] = (0,external_react_namespaceObject.useState)('all');
     const [draftBody, setDraftBody] = (0,external_react_namespaceObject.useState)('');
     const [replyDrafts, setReplyDrafts] = (0,external_react_namespaceObject.useState)({});
@@ -10218,7 +10231,10 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                         lineHeight: 1.6
                     },
                     children: "暂无批注。开启「批注模式」点击画布或页面元素即可添加定点批注。"
-                }) : visible.map((c)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                }) : visible.map((c)=>{
+                    const locate = c.anchor.kind === 'block' && !c.orphan && onLocateComment;
+                    const Summary = locate ? 'button' : 'div';
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                         ref: c.id === focusedCommentId ? (node)=>{
                             node?.scrollIntoView({
                                 block: 'nearest'
@@ -10236,59 +10252,75 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                             opacity: c.status === 'resolved' ? 0.68 : 1
                         },
                         children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(Summary, {
+                                type: locate ? 'button' : undefined,
+                                className: locate ? 'adk-pin-locate' : undefined,
+                                onClick: locate ? ()=>locate(c) : undefined,
                                 style: {
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: 6
+                                    display: 'grid',
+                                    gridTemplateColumns: 'minmax(0, 1fr)',
+                                    gap: 7
                                 },
                                 children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                        style: {
-                                            fontSize: 11,
-                                            color: 'var(--adk-muted)',
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
-                                            whiteSpace: 'nowrap'
-                                        },
-                                        children: describeAnchor(c.anchor)
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
                                         style: {
                                             display: 'flex',
-                                            gap: 4,
-                                            flexShrink: 0
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: 6
                                         },
                                         children: [
-                                            c.orphan && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                className: "adk-badge adk-badge-warn",
-                                                children: "孤儿锚点"
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                style: {
+                                                    fontSize: 11,
+                                                    color: 'var(--adk-muted)',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                    whiteSpace: 'nowrap'
+                                                },
+                                                children: describeAnchor(c.anchor)
                                             }),
-                                            c.status === 'resolved' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                className: "adk-badge adk-badge-ok",
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                                style: {
+                                                    display: 'flex',
+                                                    gap: 4,
+                                                    flexShrink: 0
+                                                },
                                                 children: [
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
-                                                        size: 10
+                                                    c.orphan && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                        className: "adk-badge adk-badge-warn",
+                                                        children: "孤儿锚点"
                                                     }),
-                                                    "已解决"
+                                                    c.status === 'resolved' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                                        className: "adk-badge adk-badge-ok",
+                                                        children: [
+                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
+                                                                size: 10
+                                                            }),
+                                                            "已解决"
+                                                        ]
+                                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                                        className: `adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`,
+                                                        children: c.waitingOn === 'agent' ? '等待 Agent' : 'Waiting on you'
+                                                    })
                                                 ]
-                                            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                className: `adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`,
-                                                children: c.waitingOn === 'agent' ? '等待 Agent' : 'Waiting on you'
                                             })
                                         ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                        style: {
+                                            fontSize: 12.5,
+                                            lineHeight: 1.5,
+                                            whiteSpace: 'pre-wrap',
+                                            color: 'var(--adk-ink)'
+                                        },
+                                        children: c.body
+                                    }),
+                                    locate && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                        className: "adk-pin-locate-label",
+                                        children: "定位原文"
                                     })
                                 ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    fontSize: 12.5,
-                                    lineHeight: 1.5,
-                                    whiteSpace: 'pre-wrap',
-                                    color: 'var(--adk-ink)'
-                                },
-                                children: c.body
                             }),
                             c.replies.map((r)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                                     style: {
@@ -10355,7 +10387,8 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                                 ]
                             })
                         ]
-                    }, c.id))
+                    }, c.id);
+                })
             })
         ]
     });
@@ -20206,6 +20239,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [sidebarTab, setSidebarTab] = (0,external_react_namespaceObject.useState)('comments');
     const [pendingAnchor, setPendingAnchor] = (0,external_react_namespaceObject.useState)(null);
     const [focusedCommentId, setFocusedCommentId] = (0,external_react_namespaceObject.useState)();
+    const documentFrameRef = (0,external_react_namespaceObject.useRef)(null);
     const [selectedSlideId, setSelectedSlideId] = (0,external_react_namespaceObject.useState)(null);
     const [selectedBlockId, setSelectedBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
@@ -20308,6 +20342,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocumentView, {
                     artifact: art,
                     payload: art.payload,
+                    frameRef: documentFrameRef,
                     autoWhiteboards: autoWhiteboards,
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
@@ -20341,6 +20376,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const selectedSlideBlock = slidesPayload && selectedBlockId ? slidesPayload.slides.find((s)=>s.slideId === (selectedSlideId ?? slidesPayload.slides[0]?.slideId))?.blocks.find((b)=>b.blockId === selectedBlockId) ?? null : null;
     const totalDiagnostics = (artifact?.diagnostics.staticIssues.length ?? 0) + (artifact?.diagnostics.runtimeIssues.length ?? 0);
     const openCommentsCount = artifact?.comments.filter((c)=>c.status === 'open').length ?? 0;
+    const isDocument = artifact?.payload.kind === 'document';
     const supportsTweaks = artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
     const submitButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
         type: "button",
@@ -20387,6 +20423,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     }
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full',
+        "data-document": isDocument ? '' : undefined,
         style: standalone ? {
             height: '100vh',
             width: '100vw',
@@ -20609,7 +20646,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                             })
                                         ]
                                     }),
-                                    compact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    (compact || isDocument) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
                                         onClick: ()=>setDrawerOpen(false),
@@ -20631,6 +20668,16 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                     comments: artifact.comments,
                                     pendingAnchor: pendingAnchor,
                                     focusedCommentId: focusedCommentId,
+                                    onLocateComment: isDocument ? ({ id, anchor })=>{
+                                        documentFrameRef.current?.contentWindow?.postMessage({
+                                            source: 'dsh-craft-parent',
+                                            type: 'LOCATE_DOC_COMMENT',
+                                            comment: {
+                                                id,
+                                                anchor
+                                            }
+                                        }, window.location.origin);
+                                    } : undefined,
                                     onCancelPending: ()=>setPendingAnchor(null),
                                     onCreateComment: async (anchor, body)=>Boolean(await addComment(anchor, body)),
                                     onReplyComment: async (commentId, body)=>Boolean(await replyComment(commentId, body))
@@ -22796,6 +22843,44 @@ html.dark {
 }
 
 .adk-modal-sidebar[hidden] { display: none; }
+
+.adk-workspace-embedded[data-document] {
+  container: adk-document / inline-size;
+}
+
+@container adk-document (width < 1040px) {
+  .adk-workspace-embedded[data-document] > .adk-modal-body {
+    flex-direction: column;
+  }
+
+  .adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
+    position: static;
+    width: 100%;
+    height: min(62%, 420px);
+    border-left: 0;
+    border-top: 1px solid var(--adk-border);
+    box-shadow: none;
+  }
+}
+
+.adk-pin-locate {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adk-pin-locate-label {
+  color: var(--adk-accent);
+  font-size: 11px;
+}
+
+.adk-pin-locate:hover .adk-pin-locate-label {
+  text-decoration: underline;
+}
 
 .adk-modal-footer {
   display: flex;

@@ -14,6 +14,7 @@ import { HaklexEmbedFrame } from './HaklexEmbedFrame.js';
 interface DocumentViewProps {
   artifact: Artifact;
   payload: DocumentPayload;
+  frameRef: { current: HTMLIFrameElement | null };
   autoWhiteboards?: Record<string, unknown>;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
@@ -27,6 +28,7 @@ interface DocumentViewProps {
 export const DocumentView: React.FC<DocumentViewProps> = ({
   artifact,
   payload,
+  frameRef,
   autoWhiteboards,
   onCommitEdit,
   onRequestComment,
@@ -156,6 +158,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     <div className="adk-doc-shell">
       <HaklexEmbedFrame
         mode="document"
+        frameRef={frameRef}
         artifactId={artifact.id}
         title={artifact.title || '文档编辑器'}
         state={embedState}

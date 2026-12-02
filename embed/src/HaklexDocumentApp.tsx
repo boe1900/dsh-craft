@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type LexicalEditor,
   type SerializedEditorState,
@@ -6,6 +6,7 @@ import {
 import {
   RichEditor,
 } from '@haklex/rich-editor';
+import { ActionButton } from '@haklex/rich-editor-ui';
 import {
   FootnoteRenderer,
   KaTeXRenderer,
@@ -24,13 +25,13 @@ import { deserializeFromXml, serializeToXml } from '@haklex/rich-litexml';
 import { BlockHandlePlugin } from '@haklex/rich-plugin-block-handle';
 import { FloatingToolbarPlugin } from '@haklex/rich-plugin-floating-toolbar';
 import { FloatingLinkEditorPlugin } from '@haklex/rich-plugin-link-edit';
-import { findCommentBlock, getCommentSelection, locateCommentQuote } from './documentComments';
+import { findCommentBlock, findCommentTarget, getCommentSelection } from './documentComments';
 import { SlashMenuPlugin } from '@haklex/rich-plugin-slash-menu';
 import { ToolbarPlugin } from '@haklex/rich-plugin-toolbar';
 import { AlertEditRenderer } from '@haklex/rich-renderer-alert';
 import { CodeBlockEditRenderer } from '@haklex/rich-renderer-codeblock';
 import { ImageEditRenderer } from '@haklex/rich-renderer-image';
-import { MermaidEditRenderer } from '@haklex/rich-renderer-mermaid';
+import { HaklexMermaidDiagram } from './HaklexMermaidDiagram';
 import { Check, Info, MessageSquare } from 'lucide-react';
 import {
   type DocumentEmbedState,
@@ -147,8 +148,8 @@ function extractHeadingsAndAsks(
 
 export const HaklexDocumentApp: React.FC<{
   state: DocumentEmbedState;
-  scrollToBlockId: string | null;
-}> = ({ state, scrollToBlockId }) => {
+  commentToLocate: Pick<EmbedCommentPin, 'id' | 'anchor'> | null;
+}> = ({ state, commentToLocate }) => {
   const registry = useMemo(() => createDshLitexmlRegistry(), []);
 
   const initialEditorState = useMemo(() => {
@@ -164,11 +165,13 @@ export const HaklexDocumentApp: React.FC<{
   }, [state.artifactId, registry]);
 
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
+  const [focusedComment, setFocusedComment] = useState(commentToLocate);
   const [expandedResolved, setExpandedResolved] = useState<Set<string>>(() => new Set());
   const [hoverBtn, setHoverBtn] = useState<{ blockId: string; top: number; left: number; edge: number } | null>(
     null,
   );
   const [commentSelection, setCommentSelection] = useState<ReturnType<typeof getCommentSelection>>(null);
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
   const [activeEditor, setActiveEditor] = useState<LexicalEditor | null>(null);
   const [editorRootReady, setEditorRootReady] = useState(false);
   const [headings, setHeadings] = useState<HeadingItem[]>(
@@ -180,8 +183,10 @@ export const HaklexDocumentApp: React.FC<{
 
   const editorRef = useRef<LexicalEditor | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLElement | null>(null);
   const lastCommittedXmlRef = useRef(state.xml);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blockComments = useMemo(() => state.comments.filter((c) => c.anchor.kind === 'block'), [state.comments]);
 
   useEffect(() => {
     if (state.xml === lastCommittedXmlRef.current) return;
@@ -203,16 +208,28 @@ export const HaklexDocumentApp: React.FC<{
     }
   }, [state.xml, registry]);
 
+  useEffect(() => setFocusedComment(commentToLocate), [commentToLocate]);
+
   useEffect(() => {
-    if (!scrollToBlockId) return;
-    const el = scrollRef.current?.querySelector(`[data-block-id="${CSS.escape(scrollToBlockId)}"]`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [scrollToBlockId]);
+    const root = activeEditor?.getRootElement();
+    const target = root && focusedComment && findCommentTarget(root, focusedComment.anchor);
+    if (!target) return;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    const rect = (target.element ?? target.range)?.getBoundingClientRect();
+    if (rect?.height) {
+      window.scrollBy({ top: rect.top + (rect.height - window.innerHeight) / 2, behavior });
+    } else {
+      target.block.scrollIntoView({ behavior, block: 'center' });
+    }
+  }, [activeEditor, editorRootReady, focusedComment]);
 
   useEffect(() => {
     const root = activeEditor?.getRootElement();
     if (!root) return;
-    const selectionChanged = () => setCommentSelection(getCommentSelection(root));
+    const selectionChanged = () => {
+      setCommentSelection(getCommentSelection(root));
+      setCopyStatus(null);
+    };
     document.addEventListener('selectionchange', selectionChanged);
     window.addEventListener('scroll', selectionChanged, { passive: true });
     window.addEventListener('resize', selectionChanged);
@@ -224,32 +241,109 @@ export const HaklexDocumentApp: React.FC<{
   }, [activeEditor, editorRootReady]);
 
   useEffect(() => {
-    const root = scrollRef.current;
+    const root = activeEditor?.getRootElement();
     if (!root) return;
+    const supportsHighlight = typeof Highlight !== 'undefined';
     const highlight = () => {
       root.querySelectorAll('[data-commented-block]').forEach((el) => el.removeAttribute('data-commented-block'));
+      root.querySelectorAll('[data-focused-comment]').forEach((el) => el.removeAttribute('data-focused-comment'));
+      root.querySelectorAll('[data-commented-diagram], [data-focused-diagram]').forEach((el) => {
+        el.removeAttribute('data-commented-diagram');
+        el.removeAttribute('data-focused-diagram');
+      });
       const ranges: Range[] = [];
-      for (const { anchor, status } of state.comments) {
-        if (status !== 'open' || anchor.kind !== 'block' || typeof anchor.blockId !== 'string') continue;
-        const block = root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(anchor.blockId)}"]`);
-        if (!block) continue;
-        const quote = typeof anchor.quote === 'string' ? anchor.quote : '';
-        const offset = typeof anchor.textOffset === 'number' ? anchor.textOffset : undefined;
-        const range = quote && locateCommentQuote(block, quote, offset);
-        if (range && typeof Highlight !== 'undefined') ranges.push(range);
-        else block.setAttribute('data-commented-block', 'true');
+      for (const { anchor, status } of blockComments) {
+        if (status !== 'open') continue;
+        const target = findCommentTarget(root, anchor);
+        if (!target) continue;
+        if (target.element) target.element.setAttribute('data-commented-diagram', 'true');
+        else if (target.range && supportsHighlight) ranges.push(target.range);
+        else target.block.setAttribute('data-commented-block', 'true');
       }
-      if (typeof Highlight !== 'undefined') CSS.highlights.set('craft-comment', new Highlight(...ranges));
+      const focused = focusedComment && findCommentTarget(root, focusedComment.anchor);
+      if (focused && focused.element) {
+        focused.element.setAttribute('data-focused-diagram', 'true');
+      } else if (focused && (!focused.range || !supportsHighlight)) {
+        focused.block.setAttribute('data-focused-comment', 'true');
+      }
+      if (supportsHighlight) {
+        CSS.highlights.set('craft-comment', new Highlight(...ranges));
+        if (focused && focused.range) {
+          const highlight = new Highlight(focused.range);
+          highlight.priority = 1;
+          CSS.highlights.set('craft-comment-focus', highlight);
+        } else {
+          CSS.highlights.delete('craft-comment-focus');
+        }
+      }
     };
 
     const observer = new MutationObserver(highlight);
-    observer.observe(root, { subtree: true, childList: true, characterData: true });
+    observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-block-id'] });
     highlight();
     return () => {
       observer.disconnect();
       CSS.highlights?.delete('craft-comment');
+      CSS.highlights?.delete('craft-comment-focus');
     };
-  }, [state.comments, editorRootReady]);
+  }, [activeEditor, blockComments, editorRootReady, focusedComment]);
+
+  useLayoutEffect(() => {
+    const root = activeEditor?.getRootElement();
+    const rail = railRef.current;
+    if (!root || !rail) return;
+    const cards = [...rail.querySelectorAll<HTMLElement>('[data-thread-id]')];
+    const anchors = new Map(blockComments.map(({ id, anchor }) => [id, anchor]));
+    let frame = 0;
+    const layout = () => {
+      if (!rail.offsetWidth) return;
+      const origin = rail.getBoundingClientRect();
+      const endOfText = root.getBoundingClientRect().bottom - origin.top;
+      const positions = cards.map((card) => {
+        const anchor = anchors.get(card.dataset.threadId!);
+        const target = anchor && findCommentTarget(root, anchor);
+        const block = target && target.block.getBoundingClientRect();
+        const text = target && (target.element?.getBoundingClientRect() ?? target.range?.getClientRects()[0]);
+        const y = block
+          ? (text ? text.top + text.height / 2 : block.top + Math.min(14, block.height / 2)) - origin.top
+          : endOfText;
+        return { card, y, x: block ? block.right + 4 - origin.left : 0 };
+      }).sort((a, b) => a.y - b.y);
+
+      let nextTop = 0;
+      for (const { card, x, y } of positions) {
+        const top = Math.max(nextTop, y - 16);
+        card.style.setProperty('--thread-top', `${top}px`);
+        if (x < 0) {
+          const rise = top + 16 - y;
+          card.style.setProperty('--thread-connector', `${x}px`);
+          card.style.setProperty('--thread-connector-top', `${y - top}px`);
+          card.style.setProperty('--thread-connector-length', `${Math.hypot(x, rise)}px`);
+          card.style.setProperty('--thread-connector-angle', `${Math.atan2(rise, -x)}rad`);
+        } else {
+          card.style.removeProperty('--thread-connector-length');
+        }
+        nextTop = top + card.offsetHeight + 8;
+      }
+      rail.style.setProperty('--threads-height', `${nextTop + 24}px`);
+    };
+    const scheduleLayout = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(layout);
+    };
+    const sizes = new ResizeObserver(scheduleLayout);
+    sizes.observe(root);
+    sizes.observe(rail);
+    cards.forEach((card) => sizes.observe(card));
+    const edits = new MutationObserver(scheduleLayout);
+    edits.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-block-id'] });
+    layout();
+    return () => {
+      sizes.disconnect();
+      edits.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [activeEditor, blockComments, editorRootReady]);
 
   useEffect(() => {
     if (!activeEditor) {
@@ -348,6 +442,21 @@ export const HaklexDocumentApp: React.FC<{
     postToParent({ source: 'dsh-craft-embed', type: 'DISMISS_COMMENTS' });
   };
 
+  const commentOnSelection = () => {
+    if (!commentSelection) return;
+    postToParent({ source: 'dsh-craft-embed', type: 'REQUEST_COMMENT', anchor: commentSelection.anchor });
+  };
+
+  const copySelection = async () => {
+    if (!commentSelection) return;
+    try {
+      await navigator.clipboard.writeText(commentSelection.text);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus(document.execCommand('copy') ? 'copied' : 'failed');
+    }
+  };
+
   const actionCallbacks = useMemo(
     () => ({
       onOpenRef: (artifactId: string, targetKind?: string) =>
@@ -383,7 +492,7 @@ export const HaklexDocumentApp: React.FC<{
       Image: ImageEditRenderer,
       KaTeX: KaTeXRenderer,
       LinkCard: LinkCardRenderer,
-      Mermaid: MermaidEditRenderer,
+      Mermaid: HaklexMermaidDiagram,
       Ruby: RubyRenderer,
       Chart: ChartBlockRenderer,
       Steps: StepsRenderer,
@@ -395,34 +504,31 @@ export const HaklexDocumentApp: React.FC<{
   const renderCommentCard = (c: EmbedCommentPin) => {
     const lastReply = c.replies[c.replies.length - 1];
     const quote = 'quote' in c.anchor && typeof c.anchor.quote === 'string' ? c.anchor.quote : undefined;
-    const blockId = 'blockId' in c.anchor && typeof c.anchor.blockId === 'string' ? c.anchor.blockId : undefined;
     return (
-      <div
-        key={c.id}
+      <button
+        type="button"
         className="dsh-comment-card"
-        onClick={() => blockId && scrollToBlock(blockId)}
+        disabled={c.orphan}
+        title={c.orphan ? '原文已删除' : '定位原文'}
+        onClick={() => setFocusedComment({ id: c.id, anchor: c.anchor })}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+        <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
           <span style={{ fontWeight: 600, fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {quote ? `“${quote.slice(0, 32)}”` : '段落批注'}
           </span>
           <span className="dsh-badge">
             {c.waitingOn === 'agent' ? '待 Agent' : '等你确认'}
           </span>
-        </div>
-        <div style={{ marginTop: 4 }}>{c.body}</div>
+        </span>
+        <span style={{ display: 'block', marginTop: 4 }}>{c.body}</span>
         {lastReply && (
-          <div style={{ marginTop: 5, fontSize: 11, color: 'var(--dsh-muted)' }}>
+          <span style={{ display: 'block', marginTop: 5, fontSize: 11, color: 'var(--dsh-muted)' }}>
             {lastReply.author === 'agent' ? 'Agent' : '你'}: {lastReply.body}
-          </div>
+          </span>
         )}
-      </div>
+      </button>
     );
   };
-
-  const blockComments = state.comments.filter(
-    (c) => c.anchor.kind === 'block',
-  );
 
   return (
     <WhiteboardConfigProvider
@@ -461,7 +567,24 @@ export const HaklexDocumentApp: React.FC<{
               }
             >
               {editorRootReady && <BlockHandlePlugin />}
-              <FloatingToolbarPlugin />
+              <FloatingToolbarPlugin
+                actions={commentSelection && (
+                  <ActionButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    icon
+                    aria-label="批注选中文字"
+                    title="评论"
+                    data-comment-action
+                    data-selection-toolbar-comment
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={commentOnSelection}
+                  >
+                    <MessageSquare size={16} />
+                  </ActionButton>
+                )}
+              />
               <SlashMenuPlugin />
               <FloatingLinkEditorPlugin />
               <WhiteboardPlugin />
@@ -485,7 +608,7 @@ export const HaklexDocumentApp: React.FC<{
               </nav>
 
               {blockComments.length > 0 && (
-                <aside className="dsh-doc-rail" aria-label="文档批注">
+                <aside ref={railRef} className="dsh-doc-rail" aria-label="文档批注">
                   {blockComments.map((c) => {
                     const resolved = c.status === 'resolved';
                     const expanded = expandedResolved.has(c.id);
@@ -494,7 +617,12 @@ export const HaklexDocumentApp: React.FC<{
                         ? c.anchor.quote
                         : '';
                     return (
-                      <div key={c.id}>
+                      <div
+                        key={c.id}
+                        className="dsh-doc-thread"
+                        data-thread-id={c.id}
+                        data-focused={focusedComment?.id === c.id}
+                      >
                         {resolved && (
                           <button
                             type="button"
@@ -541,22 +669,22 @@ export const HaklexDocumentApp: React.FC<{
             )}
 
             {commentSelection && (
-              <button
-                type="button"
-                className="dsh-selection-comment-btn"
+              <div
+                className="dsh-selection-menu"
+                role="group"
+                aria-label="选区操作"
                 style={{
-                  top: Math.min(window.innerHeight - 36, Math.max(44, commentSelection.rect.bottom + 6)),
-                  left: Math.max(6, Math.min(window.innerWidth - 92, commentSelection.rect.right - 78)),
+                  top: Math.min(window.innerHeight - 40, Math.max(44, commentSelection.rect.bottom + 6)),
+                  left: Math.max(6, Math.min(window.innerWidth - 126, commentSelection.rect.left)),
                 }}
                 data-comment-action
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => postToParent({
-                  source: 'dsh-craft-embed', type: 'REQUEST_COMMENT', anchor: commentSelection.anchor,
-                })}
               >
-                <MessageSquare size={14} />
-                批注选中文字
-              </button>
+                <button type="button" aria-label="批注选中文字" onClick={commentOnSelection}>评论</button>
+                <button type="button" onClick={() => void copySelection()}>
+                  {copyStatus === 'copied' ? '已复制' : copyStatus === 'failed' ? '复制失败' : '复制'}
+                </button>
+              </div>
             )}
 
             {unansweredAsks.length > 0 && (

@@ -605,17 +605,15 @@ export class ArtifactStore {
       }
     }
 
+    let xml = input.xml ?? serializeDocToXml(blocks);
     if (input.noteAsks?.length) {
-      for (const note of input.noteAsks) {
-        const idx = blocks.findIndex((b) => b.blockId === note.blockId);
-        if (idx !== -1 && blocks[idx].asks) {
-          blocks[idx] = {
-            ...blocks[idx],
-            asks: blocks[idx].asks!.map((a) =>
-              a.askId === note.askId ? { ...a, submitted: true } : a,
-            ),
-          };
-        }
+      const notedBlocks = input.xml === undefined ? parseDocXml(xml).blocks : blocks;
+      for (const block of notedBlocks) {
+        const source = block.rawOuterXml;
+        if (!source) continue;
+        const notes = input.noteAsks.filter((note) => note.blockId === block.blockId);
+        const updated = notes.reduce((partial, { askId }) => updateAskInXml(partial, askId, { submitted: true }), source);
+        if (updated !== source) xml = xml.replace(source, () => updated);
       }
     }
 
@@ -632,7 +630,7 @@ export class ArtifactStore {
         ...current.payload,
         kind: 'document',
         blocks,
-        xml: input.xml !== undefined && !input.noteAsks?.length ? input.xml : serializeDocToXml(blocks),
+        xml,
       },
       comments: updatedComments,
     });
@@ -947,16 +945,17 @@ export class ArtifactStore {
         xml: serializeDocToXml(nextBlocks),
       };
     } else if (m.kind === 'doc_ask_select' && current.payload.kind === 'document') {
+      const choice = { chosenValue: m.chosenValue, submitted: false };
       const nextBlocks = current.payload.blocks.map((b) =>
         b.blockId === m.blockId && b.asks
           ? {
               ...b,
-              ...(b.rawXml ? { rawXml: updateAskInXml(b.rawXml, m.askId, m.chosenValue) } : {}),
+              ...(b.rawXml ? { rawXml: updateAskInXml(b.rawXml, m.askId, choice) } : {}),
               ...(b.rawOuterXml
-                ? { rawOuterXml: updateAskInXml(b.rawOuterXml, m.askId, m.chosenValue) }
+                ? { rawOuterXml: updateAskInXml(b.rawOuterXml, m.askId, choice) }
                 : {}),
               asks: b.asks.map((a) =>
-                a.askId === m.askId ? { ...a, chosenValue: m.chosenValue } : a,
+                a.askId === m.askId ? { ...a, ...choice } : a,
               ),
             }
           : b,
@@ -964,7 +963,7 @@ export class ArtifactStore {
       nextPayload = {
         ...current.payload,
         blocks: nextBlocks,
-        xml: updateAskInXml(current.payload.xml, m.askId, m.chosenValue),
+        xml: updateAskInXml(current.payload.xml, m.askId, choice),
       };
     } else if (m.kind === 'doc_xml_replace' && current.payload.kind === 'document') {
       const { blocks: parsedBlocks } = parseDocXml(m.xml);

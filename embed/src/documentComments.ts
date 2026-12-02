@@ -14,7 +14,7 @@ export function findCommentBlock(root: HTMLElement, node: Node | null): HTMLElem
   return null;
 }
 
-export function getCommentSelection(root: HTMLElement): { anchor: BlockAnchor; rect: DOMRect } | null {
+export function getCommentSelection(root: HTMLElement): { anchor: BlockAnchor; rect: DOMRect; text: string } | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
   const range = selection.getRangeAt(0);
@@ -29,7 +29,27 @@ export function getCommentSelection(root: HTMLElement): { anchor: BlockAnchor; r
   return {
     anchor: { kind: 'block', blockId: block.dataset.blockId, quote, textOffset: prefix.toString().length + text.indexOf(quote) },
     rect: range.getBoundingClientRect(),
+    text,
   };
+}
+
+export function findCommentTarget(root: HTMLElement, anchor: Record<string, unknown>) {
+  const { blockId, quote, textOffset } = anchor;
+  if (typeof blockId !== 'string') return null;
+  const block = root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
+  if (!block) return null;
+  const target = anchor.target;
+  if (target && typeof target === 'object' && 'kind' in target && target.kind === 'mermaid'
+    && 'elementId' in target && typeof target.elementId === 'string') {
+    const element = block.querySelector<SVGElement>(
+      `.dsh-diagram-inline [role="button"][data-mermaid-element="${CSS.escape(target.elementId)}"]`,
+    );
+    return { block, element, range: null };
+  }
+  const range = typeof quote === 'string' && quote
+    ? locateCommentQuote(block, quote, typeof textOffset === 'number' ? textOffset : undefined)
+    : null;
+  return { block, element: null, range };
 }
 
 export function locateCommentQuote(block: HTMLElement, quote: string, textOffset?: number): Range | null {

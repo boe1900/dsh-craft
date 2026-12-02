@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type { SessionId } from '@deepseek-ai/dsh-session';
-import type { Artifact, CommentAnchor } from '../shared/schema.js';
+import type { Artifact, CommentAnchor, DocBlock } from '../shared/schema.js';
 
 interface WakeableAgent {
   id?: string;
@@ -25,7 +25,8 @@ function formatAnchor(anchor: CommentAnchor): string {
       if (target?.kind === 'whiteboard') {
         return `doc block ${anchor.blockId}, whiteboard ${target.artifactId}, element ${target.elementId}`;
       }
-      return `doc block ${anchor.blockId}${target ? `, Mermaid element ${target.elementId}` : ''}`;
+      const quote = anchor.quote ? `, quote ${JSON.stringify(anchor.quote)}` : '';
+      return `doc block ${anchor.blockId}${target ? `, Mermaid element ${target.elementId}` : ''}${quote}`;
     }
     case 'whiteboard_node':
       return anchor.elementId
@@ -34,6 +35,14 @@ function formatAnchor(anchor: CommentAnchor): string {
     case 'verify_item':
       return `verify item ${anchor.itemId}`;
   }
+}
+
+export function getPendingDocumentAsks(blocks: DocBlock[]) {
+  return blocks.flatMap(({ blockId, asks }) =>
+    (asks ?? []).flatMap(({ askId, chosenValue, submitted }) =>
+      chosenValue !== undefined && !submitted ? [{ blockId, askId, chosenValue }] : [],
+    ),
+  );
 }
 
 /**
@@ -81,14 +90,12 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
       }
     }
   } else if (artifact.payload.kind === 'document') {
-    const answered = artifact.payload.blocks.flatMap((b) =>
-      (b.asks ?? [])
-        .filter((a) => a.chosenValue !== undefined)
-        .map((a) => `block ${b.blockId} / ask ${a.askId}: ${a.chosenValue}`),
-    );
+    const answered = getPendingDocumentAsks(artifact.payload.blocks);
     if (answered.length > 0) {
       lines.push(`- 文档内联问题选择 (${answered.length}项):`);
-      for (const item of answered) lines.push(`  * ${item}`);
+      for (const { blockId, askId, chosenValue } of answered) {
+        lines.push(`  * block ${blockId} / ask ${askId}: ${chosenValue}`);
+      }
     }
   } else if (artifact.payload.kind === 'verify') {
     const p = artifact.payload;
@@ -122,9 +129,15 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
     }
   }
 
-  lines.push(
-    '请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。',
-  );
+  if (artifact.payload.kind === 'document') {
+    lines.push(
+      `调用 artifact_get({"artifactId":${JSON.stringify(artifact.id)},"view":"feedback"}) 读取待处理批注、原文块、已选项和 snapshotRev。明确的局部修改直接用 artifact_patch_doc 的 ops，修改并用 replyToComments 一次提交。需要额外上下文时，按块 ID 从 xmlPath 读取相关原文。仅需答复时用 artifact_resolve_comments。`,
+    );
+  } else {
+    lines.push(
+      '请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。',
+    );
+  }
   return lines.join('\n');
 }
 

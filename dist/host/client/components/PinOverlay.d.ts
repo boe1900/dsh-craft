@@ -5,6 +5,7 @@ interface PinOverlayProps {
     pendingAnchor: CommentAnchor | null;
     onCancelPending: () => void;
     focusedCommentId?: string;
+    onLocateComment?: (comment: CommentPin) => void;
     onCreateComment: (anchor: CommentAnchor, body: string) => Promise<boolean>;
     onReplyComment: (commentId: string, body: string) => Promise<boolean>;
 }

@@ -42,7 +42,8 @@ export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式 Artifact 规范
 - **HTML Bench**：完整可交互单页 \`index.html\`，通过 \`<script type="application/json" data-craft-tweaks>\` 或 \`tweakSchema\` 声明实时滑块/开关/配色调参控件，交互容器标注 \`data-art-id="..."\`。
 
 ### 5. 人类编辑保护与批注闭环
-- 收到 \`[Craft 反馈]\` 或 \`E_UNCONSUMED_HUMAN_EDITS\` / \`W_HUMAN_EDIT_OVERWRITTEN\` / \`E_REJECT_OPEN\` 时，必须先调用 \`artifact_get\` 获取最新状态与 \`snapshotRev\`，再局部更新并通过 \`replyToComments\` / \`artifact_resolve_comments\` 回复关闭对应批注。`;
+- 文档收到批注后，先调用 \`artifact_get({artifactId, view:"feedback"})\` 获取对应原文块、版本号和待处理事项。明确的小改动直接按块修改，在同一次 \`artifact_patch_doc\` 中附批注回复。需要核实事实时按需读取相关原文或证据。
+- 其他产物收到反馈或遇到版本冲突时，先调用 \`artifact_get\` 获取最新状态与 \`snapshotRev\`，再用对应工具局部更新并回复批注。`;
 
 export function registerCraftPrompt(ctx: Context): void {
   const sp = (ctx as unknown as {

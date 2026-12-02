@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CRAFT_DOCUMENT_WEB_PATH,
   CRAFT_EMBED_API_ROUTE,
@@ -48,6 +48,7 @@ export interface HaklexEmbedFrameProps {
   artifactId: string;
   title: string;
   state: unknown;
+  frameRef?: { current: HTMLIFrameElement | null };
   onEmbedMessage: (msg: Record<string, unknown>) => void;
 }
 
@@ -56,11 +57,16 @@ export const HaklexEmbedFrame: React.FC<HaklexEmbedFrameProps> = ({
   artifactId,
   title,
   state,
+  frameRef,
   onEmbedMessage,
 }) => {
   const [embedUrl, setEmbedUrl] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const localFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeRef = frameRef ?? localFrameRef;
+  const attachFrame = useCallback((frame: HTMLIFrameElement | null) => {
+    iframeRef.current = frame;
+  }, [iframeRef]);
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
   const onMessageRef = useRef(onEmbedMessage);
@@ -103,7 +109,7 @@ export const HaklexEmbedFrame: React.FC<HaklexEmbedFrameProps> = ({
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, []);
+  }, [iframeRef]);
 
   useEffect(() => {
     if (!ready) return;
@@ -111,7 +117,7 @@ export const HaklexEmbedFrame: React.FC<HaklexEmbedFrameProps> = ({
       { source: 'dsh-craft-parent', type: 'SYNC_STATE', state },
       '*',
     );
-  }, [ready, state]);
+  }, [iframeRef, ready, state]);
 
   if (!embedUrl) {
     return (
@@ -132,7 +138,7 @@ export const HaklexEmbedFrame: React.FC<HaklexEmbedFrameProps> = ({
 
   return (
     <iframe
-      ref={iframeRef}
+      ref={attachFrame}
       title={title}
       src={embedUrl}
       sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"

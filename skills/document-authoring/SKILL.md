@@ -13,7 +13,7 @@ Documents use Haklex Rich Editor and LiteXML. For an ordinary document, read the
 1. For a long document, start with `artifact_create` using `title`, `payload: {kind: "document"}`, and `outline: ["First section", "Second section"]`. The card shows the title, headings, and pending sections. Short documents can use `payload.xml`. Use `xmlFile` on creation if the source file is already complete.
 2. Use the host's file tools to write LiteXML at the returned `draftXmlPath`. Use `xmlPath` as the published reference and preserve existing block IDs. The published path is managed by Craft.
 3. Publish a coherent batch with `artifact_patch_doc` using `artifactId`, `xmlFile`, and `snapshotRev` from the creation result or last successful publish. The open document updates through the usual sync. Keep `<pending>` for sections that still need work. Use the returned diagnostics to check the final publish.
-4. When feedback arrives or the revision changes, use `artifact_get` and merge the latest edits into the draft before retrying. Small edits can still use `artifact_patch_doc` block operations.
+4. For feedback, call `artifact_get({artifactId, view:"feedback"})` for the latest revision, pending threads and choices, and the relevant LiteXML blocks. Use `artifact_patch_doc` with block operations for small edits. Read other blocks from `xmlPath` only as needed. On a revision conflict, use the latest feedback view and merge newer edits before retrying.
 
 Read [node recipes](./references/nodes-and-recipes.md) or call `artifact_doc_guide` with the section you need.
 
@@ -63,4 +63,4 @@ Do not write a wall of paragraphs. Match each piece of information to the highes
    - In prose (`<p>`, `<h1>`, `<li>`, `<td>`), escape `&amp;`, `&lt;`, `&gt;`, `&quot;` instead of CDATA.
 5. **Preserve IDs, human edits, and close comment threads**:
    - Omit `id="..."` when authoring brand-new blocks (the server/editor assigns stable IDs); **preserve** existing `id="..."` when patching (`artifact_patch_doc`) so comments and `<ref block="..."/>` links stay attached.
-   - When feedback arrives (`pendingHumanChanges` / open comments), call `artifact_get` first, apply changes + acknowledge human choices (`noteAsks`), then pass `replyToComments` or call `artifact_resolve_comments`.
+   - Publish the focused edit and `replyToComments: [{commentId, reply}]` together. Record choices applied in the edit with `noteAsks: [{blockId, askId}]`. For a reply without a document edit, use `artifact_resolve_comments`.

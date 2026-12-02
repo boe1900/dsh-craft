@@ -93,11 +93,11 @@ const WORKFLOW_GUIDE = `# 文档增量修改与协同闭环工作流
    - 用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布一组可读内容。用返回的 \`rev\` 继续。收到版本冲突时先读取并合并最新版本。
 2. **Block ID 守则**
    - 新建文档块时可省略 \`id\`，由引擎分配稳定 \`blockId\`。
-   - 收到用户反馈或版本冲突时，先调用 \`artifact_get\` 读出最新状态、\`snapshotRev\`、\`pendingHumanChanges\` 与 \`comments\`，再调用 \`artifact_patch_doc\`（按 \`blockId\` 执行 \`replace\` / \`insertAfter\` / \`delete\`）。
+   - 收到用户反馈时，调用 \`artifact_get({artifactId, view:"feedback"})\` 获取 \`snapshotRev\`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 \`artifact_patch_doc\` 的 \`ops\`。需要额外上下文时按块 ID 从 \`xmlPath\` 读取。
    - 保留原有 \`id\` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。
 3. **问询（Ask）与批注闭环**
    - 收到 \`[Craft 反馈]\` 后，确认用户已选择的 \`<ask>\` 选项与批注诉求。
-   - 修改对应段落后，在 \`artifact_patch_doc\` 中通过 \`noteAsks\` 标记已消费的 \`askId\`，并通过 \`replyToComments\` 或 \`artifact_resolve_comments\` 回复说明具体改了什么并关闭线程。
+   - 修改对应段落后，将 \`replyToComments: [{commentId, reply}]\` 放在同一次 \`artifact_patch_doc\` 调用中。已落实的选择用 \`noteAsks: [{blockId, askId}]\` 记录。只需答复时调用 \`artifact_resolve_comments\`。
    - 严禁替用户编造未提交的 \`<ask>\` 选择或验收结论。`;
 
 export function getDocumentGuide(topic: DocGuideTopic = 'all'): string {

@@ -1,5 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis';
-import type { Artifact } from '../shared/schema.js';
+import type { Artifact, DocBlock } from '../shared/schema.js';
+export declare function getPendingDocumentAsks(blocks: DocBlock[]): {
+    blockId: string;
+    askId: string;
+    chosenValue: string;
+}[];
 /**
  * Construct a compact, actionable feedback notice for the active Agent turn.
  */

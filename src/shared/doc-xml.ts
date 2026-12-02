@@ -841,12 +841,21 @@ export function serializeDocToXml(blocks: DocBlock[]): string {
   return lines.join('\n');
 }
 
-export function updateAskInXml(xml: string, askId: string, chosenValue: string): string {
-  const escapedId = askId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(<ask\\b[^>]*\\bid=["']${escapedId}["'][^>]*)(>)`, 'i');
-  return xml.replace(re, (_m, prefix: string, suffix: string) => {
-    const cleaned = prefix.replace(/\s+chosen=["'][^"']*["']/i, '');
-    return `${cleaned} chosen="${escapeXmlAttr(chosenValue)}"${suffix}`;
+export function updateAskInXml(
+  xml: string,
+  askId: string,
+  { chosenValue, submitted }: { chosenValue?: string; submitted?: boolean },
+): string {
+  const tokens = /<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<ask(?=\s|\/?>)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  return xml.replace(tokens, (tag) => {
+    if (!tag.toLowerCase().startsWith('<ask') || parseAttributes(tag).id !== askId) return tag;
+    const attributes = /\s+([\w:-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+    const rest = tag.replace(attributes, (attr, name: string) =>
+      (name === 'chosen' && chosenValue !== undefined) || (name === 'submitted' && submitted !== undefined) ? '' : attr,
+    );
+    const chosen = chosenValue === undefined ? '' : ` chosen="${escapeXmlAttr(chosenValue)}"`;
+    const status = submitted ? ' submitted="true"' : '';
+    return rest.replace(/\/?>$/, (close) => `${chosen}${status}${close}`);
   });
 }
 

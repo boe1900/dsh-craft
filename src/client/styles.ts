@@ -468,6 +468,44 @@ html.dark {
 
 .adk-modal-sidebar[hidden] { display: none; }
 
+.adk-workspace-embedded[data-document] {
+  container: adk-document / inline-size;
+}
+
+@container adk-document (width < 1040px) {
+  .adk-workspace-embedded[data-document] > .adk-modal-body {
+    flex-direction: column;
+  }
+
+  .adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
+    position: static;
+    width: 100%;
+    height: min(62%, 420px);
+    border-left: 0;
+    border-top: 1px solid var(--adk-border);
+    box-shadow: none;
+  }
+}
+
+.adk-pin-locate {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adk-pin-locate-label {
+  color: var(--adk-accent);
+  font-size: 11px;
+}
+
+.adk-pin-locate:hover .adk-pin-locate-label {
+  text-decoration: underline;
+}
+
 .adk-modal-footer {
   display: flex;
   align-items: center;

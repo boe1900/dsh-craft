@@ -4,6 +4,7 @@ import { createCraftClient, type RpcCaller } from '../../src/client/hooks/useArt
 import { ensureCraftStyles } from '../../src/client/styles';
 import {
   type DocumentEmbedState,
+  type EmbedCommentPin,
   type ParentToEmbedMessage,
   postToParent,
   type WhiteboardEmbedState,
@@ -50,7 +51,7 @@ export const App: React.FC = () => {
     sessionId: string;
   } | null>(null);
   const [standaloneError, setStandaloneError] = useState<string | null>(null);
-  const [scrollToBlockId, setScrollToBlockId] = useState<string | null>(null);
+  const [commentToLocate, setCommentToLocate] = useState<Pick<EmbedCommentPin, 'id' | 'anchor'> | null>(null);
 
   const isEmbedded = typeof window !== 'undefined' && window.parent !== window;
   const httpRpc = useMemo(() => createStandaloneHttpRpc(), []);
@@ -63,12 +64,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (isEmbedded) {
       const onMessage = (e: MessageEvent) => {
+        if (e.source !== window.parent) return;
         const msg = e.data as ParentToEmbedMessage | undefined;
         if (!msg || msg.source !== 'dsh-craft-parent') return;
         if (msg.type === 'SYNC_STATE') {
           setEmbedState(msg.state);
-        } else if (msg.type === 'SCROLL_TO_BLOCK') {
-          setScrollToBlockId(msg.blockId);
+        } else if (msg.type === 'LOCATE_DOC_COMMENT' && msg.comment?.anchor?.kind === 'block') {
+          setCommentToLocate(msg.comment);
         }
       };
       window.addEventListener('message', onMessage);
@@ -146,5 +148,5 @@ export const App: React.FC = () => {
     return <HaklexWhiteboardApp state={embedState} />;
   }
 
-  return <HaklexDocumentApp state={embedState} scrollToBlockId={scrollToBlockId} />;
+  return <HaklexDocumentApp key={embedState.artifactId} state={embedState} commentToLocate={commentToLocate} />;
 };

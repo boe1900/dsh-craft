@@ -9,13 +9,66 @@ import {
   SlidePatchOpSchema,
   type Artifact,
   type DiagnosticItem,
+  type HumanChangeEntry,
 } from '../shared/schema.js';
+import { serializeDocToXml } from '../shared/doc-xml.js';
 import { isActiveArtifactKind } from '../shared/protocol.js';
 import { getDocumentGuide, type DocGuideTopic } from './doc-guide.js';
 import { makeDocumentOutline, readDocumentXml } from './document-file.js';
+import { getPendingDocumentAsks } from './feedback.js';
 import type { ArtifactStore } from './store.js';
 
 export type StoreResolver = (exec: { agent?: { id?: string } }) => Promise<ArtifactStore>;
+
+const COMMENT_REPLY_ITEM = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    commentId: { type: 'string', required: true },
+    reply: { type: 'string', required: true, description: 'What was changed or the answer to the comment.' },
+  },
+} as const;
+
+const COMMENT_REPLIES = {
+  type: 'array',
+  items: {
+    ...COMMENT_REPLY_ITEM,
+    properties: {
+      ...COMMENT_REPLY_ITEM.properties,
+      resolve: { type: 'boolean', description: 'Defaults to true. Set false if the thread needs a human reply.' },
+    },
+  },
+} as const;
+
+function getDocumentFeedback(artifact: Artifact, changes: HumanChangeEntry[]) {
+  if (artifact.payload.kind !== 'document') throw new Error('The feedback view is for Documents.');
+  const comments = artifact.comments.filter((c) => c.status === 'open' && c.waitingOn === 'agent');
+  const asks = getPendingDocumentAsks(artifact.payload.blocks);
+  const blockIds = new Set(asks.map(({ blockId }) => blockId));
+  for (const { anchor } of comments) {
+    if (anchor.kind === 'block') blockIds.add(anchor.blockId);
+  }
+  for (const change of changes) {
+    if (change.targetType !== 'doc_block') continue;
+    blockIds.add(change.targetId);
+    const delta = change.currentValue as { changedIds?: unknown } | undefined;
+    if (change.field === 'xml_summary' && Array.isArray(delta?.changedIds)) {
+      for (const id of delta.changedIds) {
+        if (typeof id === 'string') blockIds.add(id);
+      }
+    }
+  }
+  let contextBytes = 16_000;
+  const blocks = artifact.payload.blocks.filter((block) => blockIds.has(block.blockId)).map((block) => {
+    const xml = block.rawOuterXml ?? serializeDocToXml([block]);
+    const bytes = Buffer.byteLength(xml);
+    if (bytes > contextBytes) return { blockId: block.blockId, type: block.type, readFrom: 'xmlPath' };
+    contextBytes -= bytes;
+    return { blockId: block.blockId, type: block.type, xml };
+  });
+  const diagnostics = [...artifact.diagnostics.staticIssues, ...artifact.diagnostics.runtimeIssues];
+  return { comments, asks, blocks, diagnostics: diagnostics.filter((issue) => issue.location && blockIds.has(issue.location)) };
+}
 
 function summarizeArtifactMeta(
   artifact: Artifact,
@@ -185,9 +238,10 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_get',
       description:
-        'Read the latest Artifact state, unconsumed user edits (pendingHumanChanges), static + browser runtime diagnostics, open comments, and snapshotRev.',
+        'Read the latest Artifact state and snapshotRev. For a Document feedback turn use view: "feedback" for pending threads, user edits, choices and the relevant XML blocks.',
       parameters: {
         artifactId: { type: 'string', required: true, description: 'Artifact ID to inspect' },
+        view: { type: 'string', enum: ['full', 'feedback'], description: 'Use feedback to process Document comments. Full returns the entire artifact.' },
         ackHumanChanges: {
           type: 'boolean',
           description: 'Mark unread human edits and comments as read (default true)',
@@ -202,16 +256,29 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           },
         ],
         presentationMeta: (_args, value) => {
-          const v = value as { artifact?: Artifact };
-          return v.artifact ? summarizeArtifactMeta(v.artifact) : {};
+          const { artifact, artifactId, title, kind, rev } = value as {
+            artifact?: Artifact; artifactId: string; title: string; kind: string; rev: number;
+          };
+          return artifact ? summarizeArtifactMeta(artifact) : { artifactId, title, kind, rev };
         },
       },
       async execute(args, exec) {
         const artifactId = z.string().min(1).parse(args.artifactId);
         const ack = typeof args.ackHumanChanges === 'boolean' ? args.ackHumanChanges : true;
         const store = await resolveStore(exec);
-        if (!isActiveArtifactKind((await store.require(artifactId)).payload.kind)) throw new Error('Artifact kind is paused.');
+        const { payload } = await store.require(artifactId);
+        if (!isActiveArtifactKind(payload.kind)) throw new Error('Artifact kind is paused.');
+        if (args.view === 'feedback' && payload.kind !== 'document') throw new Error('The feedback view is for Documents.');
         const res = await store.getForAgent(artifactId, ack);
+        if (args.view === 'feedback') {
+          return JSON.parse(JSON.stringify({
+            ...summarizeArtifactMeta(res.artifact),
+            snapshotRev: res.snapshotRev,
+            unconsumedHumanChanges: res.unconsumedHumanChanges,
+            ...store.documentPaths(artifactId),
+            ...getDocumentFeedback(res.artifact, res.unconsumedHumanChanges),
+          })) as Record<string, JsonValue>;
+        }
         return JSON.parse(JSON.stringify({
           ...res,
           ...(res.artifact.payload.kind === 'document' ? store.documentPaths(artifactId) : {}),
@@ -226,7 +293,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       parameters: {
         artifactId: { type: 'string', required: true },
         ops: { type: 'array', required: true, items: { type: 'json' } },
-        replyToComments: { type: 'array', items: { type: 'json' } },
+        replyToComments: COMMENT_REPLIES,
         snapshotRev: { type: 'integer', description: 'snapshotRev obtained from artifact_get' },
         overwriteReason: { type: 'string', description: 'Explicit reason if overwriting unconsumed human edits' },
       },
@@ -261,7 +328,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       parameters: {
         artifactId: { type: 'string', required: true },
         html: { type: 'string', required: true },
-        replyToComments: { type: 'array', items: { type: 'json' } },
+        replyToComments: COMMENT_REPLIES,
         snapshotRev: { type: 'integer' },
       },
       output: {
@@ -295,10 +362,21 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         'Patch Document blocks by blockId, or publish a saved LiteXML draft by workspace path and snapshotRev. Use xmlFile for long content.',
       parameters: {
         artifactId: { type: 'string', required: true },
-        ops: { type: 'array', items: { type: 'json' }, description: 'Block operations (replace, insertAfter, delete). Omit when using xmlFile.' },
+        ops: { type: 'array', items: { type: 'json' }, description: 'Use for small edits. Replace: {op:"replace",block:{blockId,type,rawOuterXml}}. Keep the original ID in the block and its XML. Insert: {op:"insertAfter",afterBlockId,block}. Delete: {op:"delete",blockId}.' },
         xmlFile: { type: 'string', description: 'Saved draft .xml file inside the workspace or its Craft artifact directory. Requires snapshotRev.' },
-        noteAsks: { type: 'array', items: { type: 'json' } },
-        replyToComments: { type: 'array', items: { type: 'json' } },
+        noteAsks: {
+          type: 'array',
+          description: 'Mark choices applied in this change using blockId and askId from the feedback view.',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              blockId: { type: 'string', required: true },
+              askId: { type: 'string', required: true },
+            },
+          },
+        },
+        replyToComments: COMMENT_REPLIES,
         snapshotRev: { type: 'integer' },
         overwriteReason: { type: 'string' },
       },
@@ -337,7 +415,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         upsertPages: { type: 'array', items: { type: 'json' } },
         deletePageIds: { type: 'array', items: { type: 'string' } },
         activePageId: { type: 'string' },
-        replyToComments: { type: 'array', items: { type: 'json' } },
+        replyToComments: COMMENT_REPLIES,
         snapshotRev: { type: 'integer' },
         overwriteReason: { type: 'string' },
       },
@@ -372,7 +450,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       parameters: {
         artifactId: { type: 'string', required: true },
         snapshotRev: { type: 'integer' },
-        resolutions: { type: 'array', required: true, items: { type: 'json' } },
+        resolutions: { type: 'array', required: true, items: COMMENT_REPLY_ITEM },
       },
       output: {
         schema: { type: 'object', additionalProperties: true },

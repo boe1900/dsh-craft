@@ -29,5 +29,8 @@ export declare function parseDocXml(xml: string): {
  * instead of lossily regenerating tags/attributes/comments.
  */
 export declare function serializeDocToXml(blocks: DocBlock[]): string;
-export declare function updateAskInXml(xml: string, askId: string, chosenValue: string): string;
+export declare function updateAskInXml(xml: string, askId: string, { chosenValue, submitted }: {
+    chosenValue?: string;
+    submitted?: boolean;
+}): string;
 export declare function extractMarkdownFromBlocks(blocks: DocBlock[]): string;

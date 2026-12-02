@@ -2470,7 +2470,7 @@ function readArtifactComments(kind, raw, state) {
         ];
     });
 }
-function writeArtifactComments(kind, pins, previous) {
+function writeArtifactComments(kind, pins, previous, deletedCommentId) {
     const byId = new Map(pins.map((pin)=>[
             pin.id,
             pin
@@ -2534,6 +2534,7 @@ function writeArtifactComments(kind, pins, previous) {
         });
     };
     for (const raw of nativeThreads(previous)){
+        if (void 0 !== deletedCommentId && raw && 'object' == typeof raw && 'id' in raw && raw.id === deletedCommentId) continue;
         const parsed = NativeThreadSchema.safeParse(raw);
         if (!parsed.success) {
             if (raw && 'object' == typeof raw && 'messages' in raw) comments.push(raw);
@@ -2946,14 +2947,14 @@ async function listArtifactsOnDisk(rootDir, sessionId) {
     items.sort((a, b)=>b.updatedAt.localeCompare(a.updatedAt));
     return items;
 }
-async function writeArtifactSplitAtomic(rootDir, artifact) {
+async function writeArtifactSplitAtomic(rootDir, artifact, deletedCommentId) {
     const normalized = ArtifactSchema.parse(artifact);
     const dir = artifactDirPath(rootDir, normalized.payload.kind, normalized.id);
     await promises.mkdir(dir, {
         recursive: true
     });
     const commentsPath = node_path.join(dir, 'comments.json');
-    const nativeComments = isNativeKind(normalized.payload.kind) ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath)) : void 0;
+    const nativeComments = isNativeKind(normalized.payload.kind) ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath), deletedCommentId) : void 0;
     let payloadMeta;
     switch(normalized.payload.kind){
         case 'document':
@@ -3550,9 +3551,9 @@ class ArtifactStore {
     async listBySession(sessionId) {
         return listArtifactsOnDisk(this.rootDir, sessionId);
     }
-    async writeAtomic(artifact, expectedRev) {
+    async writeAtomic(artifact, expectedRev, deletedCommentId) {
         const save = async ()=>{
-            const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact);
+            const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact, deletedCommentId);
             this.cache.set(normalized.id, normalized);
             this.emitUpdate(normalized);
             return normalized;
@@ -4505,6 +4506,19 @@ class ArtifactStore {
             updatedAt: now,
             comments
         }, current.rev);
+    }
+    async deleteComment(input) {
+        const current = await this.require(input.artifactId);
+        const comments = current.comments.filter((comment)=>comment.id !== input.commentId);
+        if (comments.length === current.comments.length) return current;
+        if (current.rev !== input.expectedRev) throw new ConflictError(`Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`, current);
+        return this.writeAtomic({
+            ...current,
+            comments,
+            rev: current.rev + 1,
+            lastEditedBy: 'user',
+            updatedAt: new Date().toISOString()
+        }, current.rev, input.commentId);
     }
     async applyFeedbackSubmission(req) {
         let working = await this.require(req.artifactId);
@@ -5494,6 +5508,21 @@ function makeRpcHandler(ctx, service) {
                 case 'replyComment':
                     {
                         const artifact = await store.replyCommentAsUser(payload);
+                        return {
+                            status: 'ok',
+                            data: {
+                                artifact
+                            }
+                        };
+                    }
+                case 'deleteComment':
+                    {
+                        if ('string' != typeof payload.artifactId || 'number' != typeof payload.expectedRev || 'string' != typeof payload.commentId) throw new Error('Invalid comment deletion request.');
+                        const artifact = await store.deleteComment({
+                            artifactId: payload.artifactId,
+                            expectedRev: payload.expectedRev,
+                            commentId: payload.commentId
+                        });
                         return {
                             status: 'ok',
                             data: {

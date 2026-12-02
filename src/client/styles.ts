@@ -477,21 +477,19 @@ html.dark {
   top: 0;
   right: 0;
   bottom: 0;
+  width: min(310px, 88%);
   z-index: 25;
   box-shadow: -8px 0 28px rgba(0, 0, 0, 0.08);
 }
 
-@container adk-document (width < 1100px) {
+@container adk-document (min-width: 1100px) {
   .adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
-    top: auto;
-    width: 100%;
-    height: min(62%, 460px);
-    border-left: 0;
-    border-top: 1px solid var(--adk-border);
-    border-radius: 16px 16px 0 0;
-    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.12);
+    width: min(310px, calc((100% - 668px) / 2 - 16px));
   }
 }
+
+.adk-pin-actions { display: flex; justify-content: flex-end; gap: 4px; }
+.adk-btn.adk-pin-delete:hover { color: var(--adk-err); }
 
 .adk-pin-locate {
   padding: 0;
@@ -501,15 +499,6 @@ html.dark {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-.adk-pin-locate-label {
-  color: var(--adk-accent);
-  font-size: 11px;
-}
-
-.adk-pin-locate:hover .adk-pin-locate-label {
-  text-decoration: underline;
 }
 
 .adk-modal-footer {

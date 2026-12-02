@@ -153,6 +153,7 @@ export function writeArtifactComments(
   kind: NativeKind,
   pins: CommentPin[],
   previous: string | undefined,
+  deletedCommentId?: string,
 ): { comments: unknown[]; state: ArtifactCommentState } {
   const byId = new Map(pins.map((pin) => [pin.id, pin]));
   const state: ArtifactCommentState = Object.create(null);
@@ -200,6 +201,7 @@ export function writeArtifactComments(
   };
 
   for (const raw of nativeThreads(previous)) {
+    if (deletedCommentId !== undefined && raw && typeof raw === 'object' && 'id' in raw && raw.id === deletedCommentId) continue;
     const parsed = NativeThreadSchema.safeParse(raw);
     if (!parsed.success) {
       if (raw && typeof raw === 'object' && 'messages' in raw) comments.push(raw);

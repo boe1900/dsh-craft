@@ -33,6 +33,7 @@ export interface CraftClientApi {
     commentId: string;
     body: string;
   }): Promise<Artifact>;
+  deleteComment(input: { artifactId: string; expectedRev: number; commentId: string }): Promise<Artifact>;
   submitFeedback(req: Omit<SubmitFeedbackRequest, 'sessionId'>): Promise<{
     artifact: Artifact;
     wake: { delivered: boolean; mode?: string };
@@ -88,6 +89,10 @@ export function createCraftClient(rpc: RpcCaller, sessionId: string): CraftClien
     },
     async replyComment(input) {
       const res = await invoke<{ artifact: Artifact }>('replyComment', input as unknown as Record<string, unknown>);
+      return res.artifact;
+    },
+    async deleteComment(input) {
+      const res = await invoke<{ artifact: Artifact }>('deleteComment', input);
       return res.artifact;
     },
     async submitFeedback(req) {
@@ -214,6 +219,14 @@ export function useArtifactSync(
     [client, activeArtifact, runMutation],
   );
 
+  const deleteComment = useCallback(
+    (commentId: string) => {
+      if (!client) return Promise.resolve(null);
+      return runMutation((cur) => client.deleteComment({ artifactId: cur.id, expectedRev: cur.rev, commentId }));
+    },
+    [client, runMutation],
+  );
+
   const submitFeedback = useCallback(
     async (opts?: Omit<SubmitFeedbackRequest, 'sessionId' | 'artifactId' | 'expectedRev'>, expectedRev?: number) => {
       if (!client || !activeArtifact) return null;
@@ -254,6 +267,7 @@ export function useArtifactSync(
     commitEdit,
     addComment,
     replyComment,
+    deleteComment,
     submitFeedback,
     reportDiagnostics,
   };

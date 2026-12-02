@@ -135,6 +135,11 @@ export declare class ArtifactStore {
         commentId: string;
         body: string;
     }): Promise<Artifact>;
+    deleteComment(input: {
+        artifactId: string;
+        expectedRev: number;
+        commentId: string;
+    }): Promise<Artifact>;
     applyFeedbackSubmission(req: SubmitFeedbackRequest): Promise<Artifact>;
     reportRuntimeDiagnostics(req: ReportRuntimeDiagnosticsRequest): Promise<Artifact>;
 }

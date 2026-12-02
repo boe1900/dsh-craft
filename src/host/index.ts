@@ -216,6 +216,15 @@ function makeRpcHandler(ctx: Context, service: CraftHostService) {
           const artifact = await store.replyCommentAsUser(payload as never);
           return { status: 'ok', data: { artifact } };
         }
+        case 'deleteComment': {
+          if (typeof payload.artifactId !== 'string' || typeof payload.expectedRev !== 'number' || typeof payload.commentId !== 'string') {
+            throw new Error('Invalid comment deletion request.');
+          }
+          const artifact = await store.deleteComment({
+            artifactId: payload.artifactId, expectedRev: payload.expectedRev, commentId: payload.commentId,
+          });
+          return { status: 'ok', data: { artifact } };
+        }
         case 'submitFeedback': {
           const artifact = await store.applyFeedbackSubmission(payload as never);
           const wake = await deliverFeedbackWake(ctx, artifact);

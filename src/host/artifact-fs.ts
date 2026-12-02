@@ -453,13 +453,14 @@ export async function listArtifactsOnDisk(
 export async function writeArtifactSplitAtomic(
   rootDir: string,
   artifact: Artifact,
+  deletedCommentId?: string,
 ): Promise<Artifact> {
   const normalized = ArtifactSchema.parse(artifact);
   const dir = artifactDirPath(rootDir, normalized.payload.kind, normalized.id);
   await fsp.mkdir(dir, { recursive: true });
   const commentsPath = path.join(dir, 'comments.json');
   const nativeComments = isNativeKind(normalized.payload.kind)
-    ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath))
+    ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath), deletedCommentId)
     : undefined;
 
   let payloadMeta: Record<string, unknown> | undefined;

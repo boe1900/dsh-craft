@@ -132,9 +132,9 @@ export class ArtifactStore {
     return listArtifactsOnDisk(this.rootDir, sessionId);
   }
 
-  private async writeAtomic(artifact: Artifact, expectedRev?: number | null): Promise<Artifact> {
+  private async writeAtomic(artifact: Artifact, expectedRev?: number | null, deletedCommentId?: string): Promise<Artifact> {
     const save = async () => {
-      const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact);
+      const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact, deletedCommentId);
       this.cache.set(normalized.id, normalized);
       this.emitUpdate(normalized);
       return normalized;
@@ -1197,6 +1197,25 @@ export class ArtifactStore {
       updatedAt: now,
       comments,
     }, current.rev);
+  }
+
+  async deleteComment(input: { artifactId: string; expectedRev: number; commentId: string }): Promise<Artifact> {
+    const current = await this.require(input.artifactId);
+    const comments = current.comments.filter((comment) => comment.id !== input.commentId);
+    if (comments.length === current.comments.length) return current;
+    if (current.rev !== input.expectedRev) {
+      throw new ConflictError(
+        `Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`,
+        current,
+      );
+    }
+    return this.writeAtomic({
+      ...current,
+      comments,
+      rev: current.rev + 1,
+      lastEditedBy: 'user',
+      updatedAt: new Date().toISOString(),
+    }, current.rev, input.commentId);
   }
 
   async applyFeedbackSubmission(req: SubmitFeedbackRequest): Promise<Artifact> {

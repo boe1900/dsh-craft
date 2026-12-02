@@ -44,7 +44,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [activeArtifactId, setActiveArtifactId] = useState(initialArtifactId);
   const [history, setHistory] = useState<string[]>([]);
   const [autoWhiteboards, setAutoWhiteboards] = useState<Record<string, unknown>>({});
-  const [editingDocumentId, setEditingDocumentId] = useState<string>();
 
   useEffect(() => {
     setActiveArtifactId(initialArtifactId);
@@ -59,6 +58,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     commitEdit,
     addComment,
     replyComment,
+    deleteComment,
     submitFeedback,
     reportDiagnostics,
   } = useArtifactSync(client, activeArtifactId);
@@ -184,6 +184,12 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     }
   };
 
+  const openComment = (id: string) => {
+    setFocusedCommentId(id);
+    setSidebarTab('comments');
+    setDrawerOpen(true);
+  };
+
   const selectSlide = (id: string) => {
     setSelectedSlideId(id);
     setSelectedBlockId(null);
@@ -243,7 +249,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       case 'document':
         return (
           <DocumentView
-            editing={editingDocumentId === art.id}
             standalone={standalone}
             artifact={art}
             payload={art.payload}
@@ -251,6 +256,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             autoWhiteboards={autoWhiteboards}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
+            onOpenComment={openComment}
             onDismissComments={() => {
               if (sidebarTab === 'comments') setDrawerOpen(false);
             }}
@@ -269,11 +275,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             pinMode={pinMode}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
-            onOpenComment={(id) => {
-              setFocusedCommentId(id);
-              setSidebarTab('comments');
-              setDrawerOpen(true);
-            }}
+            onOpenComment={openComment}
             onTogglePinMode={() => setPinMode((enabled) => !enabled)}
           />
         );
@@ -390,17 +392,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           </button>
 
           {(slidesPayload || isDocument || isWhiteboard) && submitButton}
-
-          {isDocument && (
-            <button
-              type="button"
-              className={`adk-btn adk-btn-sm ${editingDocumentId === artifact?.id ? 'adk-btn-primary' : ''}`}
-              aria-pressed={editingDocumentId === artifact?.id}
-              onClick={() => setEditingDocumentId(editingDocumentId === artifact?.id ? undefined : artifact?.id)}
-            >
-              {editingDocumentId === artifact?.id ? '完成' : '编辑'}
-            </button>
-          )}
 
           {!standalone && artifact && (
             <a
@@ -531,6 +522,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
                   onCancelPending={() => setPendingAnchor(null)}
                   onCreateComment={async (anchor, body) => Boolean(await addComment(anchor, body))}
                   onReplyComment={async (commentId, body) => Boolean(await replyComment(commentId, body))}
+                  onDeleteComment={async (commentId) => Boolean(await deleteComment(commentId))}
                 />
               ) : slidesPayload ? (
                 <SlideLookPanel

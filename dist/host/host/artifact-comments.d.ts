@@ -7,7 +7,7 @@ export type ArtifactCommentState = Record<string, Pick<CommentPin, 'waitingOn' |
     anchor?: CommentAnchor;
 }>;
 export declare function readArtifactComments(kind: NativeKind, raw: string | undefined, state?: ArtifactCommentState): CommentPin[];
-export declare function writeArtifactComments(kind: NativeKind, pins: CommentPin[], previous: string | undefined): {
+export declare function writeArtifactComments(kind: NativeKind, pins: CommentPin[], previous: string | undefined, deletedCommentId?: string): {
     comments: unknown[];
     state: ArtifactCommentState;
 };

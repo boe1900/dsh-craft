@@ -14,12 +14,12 @@ import { HaklexEmbedFrame } from './HaklexEmbedFrame.js';
 interface DocumentViewProps {
   artifact: Artifact;
   payload: DocumentPayload;
-  editing: boolean;
   standalone: boolean;
   frameRef: { current: HTMLIFrameElement | null };
   autoWhiteboards?: Record<string, unknown>;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
+  onOpenComment: (commentId: string) => void;
   onDismissComments: () => void;
   onOpenReferencedArtifact?: (
     ids: string[],
@@ -30,12 +30,12 @@ interface DocumentViewProps {
 export const DocumentView: React.FC<DocumentViewProps> = ({
   artifact,
   payload,
-  editing,
   standalone,
   frameRef,
   autoWhiteboards,
   onCommitEdit,
   onRequestComment,
+  onOpenComment,
   onDismissComments,
   onOpenReferencedArtifact,
 }) => {
@@ -79,7 +79,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       artifactId: artifact.id,
       title: artifact.title,
       rev: artifact.rev,
-      editing,
+      standalone,
       fragment,
       xml: payload.xml,
       comments: artifact.comments,
@@ -90,7 +90,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       artifact.id,
       artifact.title,
       artifact.rev,
-      editing,
+      standalone,
       fragment,
       payload.xml,
       artifact.comments,
@@ -157,6 +157,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
         break;
       case 'DISMISS_COMMENTS':
         onDismissComments();
+        break;
+      case 'OPEN_COMMENT':
+        if (typeof msg.commentId === 'string') onOpenComment(msg.commentId);
         break;
       case 'DOC_FOCUS_BLOCK':
         if (standalone && typeof msg.blockId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(msg.blockId)) {

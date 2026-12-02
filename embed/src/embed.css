@@ -190,6 +190,13 @@ body,
 }
 
 .dsh-diagram-bar strong { margin-inline-end: auto; }
+.dsh-diagram-title {
+  flex: 1 1 7rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dsh-diagram-size { font-size: 11px; color: var(--dsh-muted); }
 .dsh-diagram-zoom { justify-content: center; }
 .dsh-diagram-zoom output { min-width: 44px; text-align: center; }
@@ -262,7 +269,7 @@ body,
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
-/* ── Document Scroll & 3-Column Responsive Layout ────────────────────── */
+/* ── Document Layout ──────────────────────────────────────────────────── */
 .dsh-doc-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -287,8 +294,6 @@ body,
   z-index: 35;
 }
 
-.dsh-doc-scroll[data-editing="false"] .dsh-embed-toolbar-slot { opacity: 0.42; }
-
 .dsh-haklex-editor > .rich-editor__content-wrapper {
   grid-column: 1;
   grid-row: 2;
@@ -307,16 +312,9 @@ body,
   display: none;
 }
 
-.dsh-doc-rail {
-  display: none;
-}
-
 @container dsh-doc (min-width: 1100px) {
   .dsh-haklex-editor {
-    --article-left: max(120px, calc(50% - 478px));
-    --rail-left: min(calc(100% - 344px), calc(50% + 254px));
-    --article-width: min(668px, calc(var(--rail-left) - var(--article-left) - 64px));
-    grid-template-columns: var(--article-left) var(--article-width) minmax(64px, 1fr) 320px max(24px, calc(50% - 574px));
+    grid-template-columns: minmax(0, 1fr) 668px minmax(0, 1fr);
   }
 
   .dsh-haklex-editor > .rich-editor__content-wrapper {
@@ -324,15 +322,6 @@ body,
     grid-row: 2;
     margin: 0;
     padding: 28px 0 96px;
-  }
-
-  .dsh-doc-rail {
-    display: block;
-    grid-column: 4;
-    grid-row: 2;
-    position: relative;
-    min-height: var(--threads-height, 0px);
-    pointer-events: none;
   }
 
   .dsh-doc-toc {
@@ -368,7 +357,7 @@ body,
 }
 
 .dsh-toc-bar {
-  display: inline-block;
+  display: var(--toc-bar-display, inline-block);
   height: 2px;
   border-radius: 2px;
   background: currentColor;
@@ -392,27 +381,41 @@ body,
 }
 
 .dsh-toc-label {
-  display: none;
+  display: var(--toc-label-display, none);
+  flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-@container dsh-doc (min-width: 1920px) {
-  .dsh-haklex-editor {
-    --article-left: calc(50% - 384px);
-    --article-width: 668px;
-    grid-template-columns: var(--article-left) var(--article-width) 64px 320px 1fr;
+/* Craft's modal caps the document width at 1440px. */
+@container dsh-doc (min-width: 1360px) {
+  .dsh-doc-scroll[data-standalone="false"] .dsh-doc-toc {
+    width: 220px;
+    margin-right: 32px;
+    --toc-label-display: block;
+    --toc-bar-display: none;
   }
-  .dsh-doc-toc { width: 220px; }
-  .dsh-toc-label { display: block; flex: 1; }
-  .dsh-toc-bar { display: none; }
+}
+
+@container dsh-doc (min-width: 1920px) {
+  .dsh-haklex-editor .dsh-doc-toc {
+    width: 220px;
+    margin-right: 64px;
+    --toc-label-display: block;
+    --toc-bar-display: none;
+  }
 }
 
 /* Hover Block Comment Button */
-.dsh-hover-comment-btn {
+.dsh-hover-comment-actions {
   position: fixed;
   z-index: 30;
+  display: flex;
+  gap: 2px;
+}
+
+.dsh-hover-comment-btn {
   width: 30px;
   height: 30px;
   border-radius: 8px;
@@ -472,70 +475,6 @@ body:has([data-selection-toolbar-comment]) .dsh-selection-menu {
 }
 
 /* Margin Comments */
-.dsh-doc-thread {
-  position: absolute;
-  top: var(--thread-top, 0px);
-  left: 0;
-  right: 0;
-  pointer-events: auto;
-}
-
-.dsh-doc-thread::before {
-  content: "";
-  position: absolute;
-  left: var(--thread-connector);
-  top: var(--thread-connector-top);
-  width: var(--thread-connector-length, 0px);
-  border-top: 1px dashed var(--dsh-border);
-  transform: rotate(var(--thread-connector-angle));
-  transform-origin: left center;
-  pointer-events: none;
-}
-
-.dsh-doc-thread[data-focused="true"]::before { border-color: var(--dsh-accent); }
-
-.dsh-comment-card {
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 11px;
-  border: 1px solid var(--dsh-border);
-  background: var(--dsh-surface);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  font-size: 12px;
-  font-family: inherit;
-  line-height: 1.5;
-  text-align: left;
-  color: inherit;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  cursor: pointer;
-}
-
-.dsh-comment-card:disabled { cursor: default; }
-.dsh-doc-thread[data-focused="true"] .dsh-comment-card { border-color: var(--dsh-accent); }
-
-.dsh-resolved-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--dsh-border);
-  background: var(--dsh-surface);
-  color: var(--dsh-muted);
-  font-size: 11.5px;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-resolved-pill span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .dsh-badge {
   display: inline-flex;
   align-items: center;

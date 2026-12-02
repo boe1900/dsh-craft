@@ -4,7 +4,6 @@ import type { Artifact, CommentAnchor, DocumentPayload } from '../../shared/sche
 interface DocumentViewProps {
     artifact: Artifact;
     payload: DocumentPayload;
-    editing: boolean;
     standalone: boolean;
     frameRef: {
         current: HTMLIFrameElement | null;
@@ -12,6 +11,7 @@ interface DocumentViewProps {
     autoWhiteboards?: Record<string, unknown>;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
+    onOpenComment: (commentId: string) => void;
     onDismissComments: () => void;
     onOpenReferencedArtifact?: (ids: string[], kind: Artifact['payload']['kind']) => Promise<boolean>;
 }

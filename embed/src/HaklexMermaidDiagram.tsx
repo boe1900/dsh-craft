@@ -84,6 +84,7 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
   const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const [view, setView] = useState<'preview' | 'source' | null>(null);
+  const [title, setTitle] = useState('Mermaid');
   const [draft, setDraft] = useState(content);
   const [draftBase, setDraftBase] = useState(content);
   const [error, setError] = useState('');
@@ -114,6 +115,8 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
     setView('source');
   };
   const open = () => {
+    const previous = containerRef.current?.closest('[data-block-id]')?.previousElementSibling;
+    setTitle(previous?.matches('h1, h2, h3, h4, h5, h6') ? previous.textContent?.trim() || 'Mermaid' : 'Mermaid');
     setCopyStatus('');
     setZoom('fit');
     if (diagram) setView('preview');
@@ -208,7 +211,7 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
         {view === 'preview' && diagram && artwork && (
           <>
             <header className="dsh-diagram-bar">
-              <strong>{containerRef.current?.closest('[data-block-id]')?.previousElementSibling?.textContent?.trim() || 'Mermaid'}</strong>
+              <strong className="dsh-diagram-title" title={title}>{title}</strong>
               <span className="dsh-diagram-size">{diagram.type} · {Math.round(diagram.width)} × {Math.round(diagram.height)}</span>
               {onContentChange && <button type="button" className="dsh-btn" onClick={editSource}>编辑源码</button>}
               <button type="button" className="dsh-btn" onClick={async () => {

@@ -34,7 +34,7 @@ export interface DocumentEmbedState {
   artifactId: string;
   title: string;
   rev: number;
-  editing?: boolean;
+  standalone?: boolean;
   fragment?: string;
   xml: string;
   comments: EmbedCommentPin[];

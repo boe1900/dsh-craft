@@ -10,6 +10,7 @@ interface PinOverlayProps {
   onLocateComment?: (comment: CommentPin) => void;
   onCreateComment: (anchor: CommentAnchor, body: string) => Promise<boolean>;
   onReplyComment: (commentId: string, body: string) => Promise<boolean>;
+  onDeleteComment: (commentId: string) => Promise<boolean>;
 }
 
 function describeAnchor(anchor: CommentAnchor): string {
@@ -41,12 +42,14 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
   onLocateComment,
   onCreateComment,
   onReplyComment,
+  onDeleteComment,
 }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'agent' | 'resolved'>('all');
   const [draftBody, setDraftBody] = useState('');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string>();
 
   useEffect(() => {
     setDraftBody('');
@@ -94,9 +97,21 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
     }
   };
 
+  const handleDelete = async (commentId: string) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setSaveFailed(false);
+    try {
+      if (await onDeleteComment(commentId)) setConfirmDeleteId(undefined);
+      else setSaveFailed(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {saveFailed && <div role="alert" style={{ color: 'var(--adk-err)', padding: '8px 12px' }}>批注保存失败，请重试。</div>}
+      {saveFailed && <div role="alert" style={{ color: 'var(--adk-err)', padding: '8px 12px' }}>批注操作失败，请重试。</div>}
       <div
         style={{
           padding: '9px 12px',
@@ -106,7 +121,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
           flexWrap: 'wrap',
         }}
       >
-        <div className="adk-seg" style={{ width: '100%', justifyContent: 'space-between' }}>
+        <div className="adk-seg" style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           {(
             [
               ['all', `全部 ${comments.length}`],
@@ -179,7 +194,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
               lineHeight: 1.6,
             }}
           >
-            暂无批注。开启「批注模式」点击画布或页面元素即可添加定点批注。
+            暂无批注
           </div>
         ) : (
           visible.map((c) => {
@@ -236,7 +251,6 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                 <span style={{ fontSize: 12.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', color: 'var(--adk-ink)' }}>
                   {c.body}
                 </span>
-                {locate && <span className="adk-pin-locate-label">{c.anchor.kind === 'block' ? '定位原文' : '定位'}</span>}
               </Summary>
 
               {c.replies.map((r) => (
@@ -264,7 +278,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                   value={replyDrafts[c.id] ?? ''}
                   onChange={(e) => setReplyDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
                   className="adk-input"
-                  style={{ flex: 1, height: 26, fontSize: 11.5 }}
+                  style={{ flex: 1, minWidth: 0, height: 26, fontSize: 11.5 }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -280,6 +294,19 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                 >
                   回复
                 </button>
+              </div>
+              <div className="adk-pin-actions">
+                {confirmDeleteId === c.id ? (
+                  <>
+                    <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" disabled={submitting}
+                      onClick={() => setConfirmDeleteId(undefined)}>取消</button>
+                    <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm adk-pin-delete" disabled={submitting}
+                      onClick={() => void handleDelete(c.id)}>确认删除</button>
+                  </>
+                ) : (
+                  <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm adk-pin-delete" disabled={submitting}
+                    onClick={() => setConfirmDeleteId(c.id)}>删除批注</button>
+                )}
               </div>
             </div>;
           })

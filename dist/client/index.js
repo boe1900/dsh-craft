@@ -9324,6 +9324,10 @@ function createCraftClient(rpc, sessionId) {
             const res = await invoke('replyComment', input);
             return res.artifact;
         },
+        async deleteComment (input) {
+            const res = await invoke('deleteComment', input);
+            return res.artifact;
+        },
         async submitFeedback (req) {
             return await invoke('submitFeedback', req);
         },
@@ -9443,6 +9447,17 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
         activeArtifact,
         runMutation
     ]);
+    const deleteComment = (0,external_react_namespaceObject.useCallback)((commentId)=>{
+        if (!client) return Promise.resolve(null);
+        return runMutation((cur)=>client.deleteComment({
+                artifactId: cur.id,
+                expectedRev: cur.rev,
+                commentId
+            }));
+    }, [
+        client,
+        runMutation
+    ]);
     const submitFeedback = (0,external_react_namespaceObject.useCallback)(async (opts, expectedRev)=>{
         if (!client || !activeArtifact) return null;
         const res = await client.submitFeedback({
@@ -9483,6 +9498,7 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
         commitEdit,
         addComment,
         replyComment,
+        deleteComment,
         submitFeedback,
         reportDiagnostics
     };
@@ -9631,7 +9647,7 @@ const HaklexEmbedFrame = ({ mode, artifactId, title, state, frameRef, onEmbedMes
 
 
 
-const DocumentView = ({ artifact, payload, editing, standalone, frameRef, autoWhiteboards, onCommitEdit, onRequestComment, onDismissComments, onOpenReferencedArtifact })=>{
+const DocumentView = ({ artifact, payload, standalone, frameRef, autoWhiteboards, onCommitEdit, onRequestComment, onOpenComment, onDismissComments, onOpenReferencedArtifact })=>{
     const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
             ...autoWhiteboards ?? {},
             ...payload.embeddedWhiteboards ?? {}
@@ -9665,7 +9681,7 @@ const DocumentView = ({ artifact, payload, editing, standalone, frameRef, autoWh
             artifactId: artifact.id,
             title: artifact.title,
             rev: artifact.rev,
-            editing,
+            standalone,
             fragment,
             xml: payload.xml,
             comments: artifact.comments,
@@ -9675,7 +9691,7 @@ const DocumentView = ({ artifact, payload, editing, standalone, frameRef, autoWh
         artifact.id,
         artifact.title,
         artifact.rev,
-        editing,
+        standalone,
         fragment,
         payload.xml,
         artifact.comments,
@@ -9731,6 +9747,9 @@ const DocumentView = ({ artifact, payload, editing, standalone, frameRef, autoWh
                 break;
             case 'DISMISS_COMMENTS':
                 onDismissComments();
+                break;
+            case 'OPEN_COMMENT':
+                if (typeof msg.commentId === 'string') onOpenComment(msg.commentId);
                 break;
             case 'DOC_FOCUS_BLOCK':
                 if (standalone && typeof msg.blockId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(msg.blockId)) {
@@ -10526,12 +10545,13 @@ function describeAnchor(anchor) {
             return `验收项 ${anchor.itemId}`;
     }
 }
-const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId, onLocateComment, onCreateComment, onReplyComment })=>{
+const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId, onLocateComment, onCreateComment, onReplyComment, onDeleteComment })=>{
     const [filter, setFilter] = (0,external_react_namespaceObject.useState)('all');
     const [draftBody, setDraftBody] = (0,external_react_namespaceObject.useState)('');
     const [replyDrafts, setReplyDrafts] = (0,external_react_namespaceObject.useState)({});
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
     const [saveFailed, setSaveFailed] = (0,external_react_namespaceObject.useState)(false);
+    const [confirmDeleteId, setConfirmDeleteId] = (0,external_react_namespaceObject.useState)();
     (0,external_react_namespaceObject.useEffect)(()=>{
         setDraftBody('');
         setSaveFailed(false);
@@ -10579,6 +10599,17 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
             setSubmitting(false);
         }
     };
+    const handleDelete = async (commentId)=>{
+        if (submitting) return;
+        setSubmitting(true);
+        setSaveFailed(false);
+        try {
+            if (await onDeleteComment(commentId)) setConfirmDeleteId(undefined);
+            else setSaveFailed(true);
+        } finally{
+            setSubmitting(false);
+        }
+    };
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         style: {
             display: 'flex',
@@ -10593,7 +10624,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                     color: 'var(--adk-err)',
                     padding: '8px 12px'
                 },
-                children: "批注保存失败，请重试。"
+                children: "批注操作失败，请重试。"
             }),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 style: {
@@ -10607,7 +10638,8 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                     className: "adk-seg",
                     style: {
                         width: '100%',
-                        justifyContent: 'space-between'
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap'
                     },
                     children: [
                         [
@@ -10712,7 +10744,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                         textAlign: 'center',
                         lineHeight: 1.6
                     },
-                    children: "暂无批注。开启「批注模式」点击画布或页面元素即可添加定点批注。"
+                    children: "暂无批注"
                 }) : visible.map((c)=>{
                     const locate = !c.orphan && onLocateComment;
                     const Summary = locate ? 'button' : 'div';
@@ -10797,10 +10829,6 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                                             color: 'var(--adk-ink)'
                                         },
                                         children: c.body
-                                    }),
-                                    locate && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                        className: "adk-pin-locate-label",
-                                        children: c.anchor.kind === 'block' ? '定位原文' : '定位'
                                     })
                                 ]
                             }),
@@ -10849,6 +10877,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                                         className: "adk-input",
                                         style: {
                                             flex: 1,
+                                            minWidth: 0,
                                             height: 26,
                                             fontSize: 11.5
                                         },
@@ -10867,6 +10896,33 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                                         children: "回复"
                                     })
                                 ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                className: "adk-pin-actions",
+                                children: confirmDeleteId === c.id ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                            disabled: submitting,
+                                            onClick: ()=>setConfirmDeleteId(undefined),
+                                            children: "取消"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn adk-btn-ghost adk-btn-sm adk-pin-delete",
+                                            disabled: submitting,
+                                            onClick: ()=>void handleDelete(c.id),
+                                            children: "确认删除"
+                                        })
+                                    ]
+                                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-ghost adk-btn-sm adk-pin-delete",
+                                    disabled: submitting,
+                                    onClick: ()=>setConfirmDeleteId(c.id),
+                                    children: "删除批注"
+                                })
                             })
                         ]
                     }, c.id);
@@ -20833,14 +20889,13 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
     const [history, setHistory] = (0,external_react_namespaceObject.useState)([]);
     const [autoWhiteboards, setAutoWhiteboards] = (0,external_react_namespaceObject.useState)({});
-    const [editingDocumentId, setEditingDocumentId] = (0,external_react_namespaceObject.useState)();
     (0,external_react_namespaceObject.useEffect)(()=>{
         setActiveArtifactId(initialArtifactId);
         setHistory([]);
     }, [
         initialArtifactId
     ]);
-    const { artifact, loading, error, conflictNotice, commitEdit, addComment, replyComment, submitFeedback, reportDiagnostics } = useArtifactSync(client, activeArtifactId);
+    const { artifact, loading, error, conflictNotice, commitEdit, addComment, replyComment, deleteComment, submitFeedback, reportDiagnostics } = useArtifactSync(client, activeArtifactId);
     (0,external_react_namespaceObject.useEffect)(()=>{
         if (artifact?.payload.kind !== 'document' && artifact?.payload.kind !== 'slides') return;
         let cancelled = false;
@@ -20974,6 +21029,11 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
             setSubmitting(false);
         }
     };
+    const openComment = (id)=>{
+        setFocusedCommentId(id);
+        setSidebarTab('comments');
+        setDrawerOpen(true);
+    };
     const selectSlide = (id)=>{
         setSelectedSlideId(id);
         setSelectedBlockId(null);
@@ -21025,7 +21085,6 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                 }, art.id);
             case 'document':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocumentView, {
-                    editing: editingDocumentId === art.id,
                     standalone: standalone,
                     artifact: art,
                     payload: art.payload,
@@ -21033,6 +21092,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     autoWhiteboards: autoWhiteboards,
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
+                    onOpenComment: openComment,
                     onDismissComments: ()=>{
                         if (sidebarTab === 'comments') setDrawerOpen(false);
                     },
@@ -21048,11 +21108,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     pinMode: pinMode,
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
-                    onOpenComment: (id)=>{
-                        setFocusedCommentId(id);
-                        setSidebarTab('comments');
-                        setDrawerOpen(true);
-                    },
+                    onOpenComment: openComment,
                     onTogglePinMode: ()=>setPinMode((enabled)=>!enabled)
                 }, art.id);
             default:
@@ -21215,13 +21271,6 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                 ]
                             }),
                             (slidesPayload || isDocument || isWhiteboard) && submitButton,
-                            isDocument && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: `adk-btn adk-btn-sm ${editingDocumentId === artifact?.id ? 'adk-btn-primary' : ''}`,
-                                "aria-pressed": editingDocumentId === artifact?.id,
-                                onClick: ()=>setEditingDocumentId(editingDocumentId === artifact?.id ? undefined : artifact?.id),
-                                children: editingDocumentId === artifact?.id ? '完成' : '编辑'
-                            }),
                             !standalone && artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
                                 href: `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`,
                                 target: "_blank",
@@ -21388,7 +21437,8 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                     },
                                     onCancelPending: ()=>setPendingAnchor(null),
                                     onCreateComment: async (anchor, body)=>Boolean(await addComment(anchor, body)),
-                                    onReplyComment: async (commentId, body)=>Boolean(await replyComment(commentId, body))
+                                    onReplyComment: async (commentId, body)=>Boolean(await replyComment(commentId, body)),
+                                    onDeleteComment: async (commentId)=>Boolean(await deleteComment(commentId))
                                 }, artifact.id) : slidesPayload ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideLookPanel, {
                                     block: selectedSlideBlock,
                                     onChangeStyle: (stylePatch)=>{
@@ -23544,21 +23594,19 @@ html.dark {
   top: 0;
   right: 0;
   bottom: 0;
+  width: min(310px, 88%);
   z-index: 25;
   box-shadow: -8px 0 28px rgba(0, 0, 0, 0.08);
 }
 
-@container adk-document (width < 1100px) {
+@container adk-document (min-width: 1100px) {
   .adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
-    top: auto;
-    width: 100%;
-    height: min(62%, 460px);
-    border-left: 0;
-    border-top: 1px solid var(--adk-border);
-    border-radius: 16px 16px 0 0;
-    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.12);
+    width: min(310px, calc((100% - 668px) / 2 - 16px));
   }
 }
+
+.adk-pin-actions { display: flex; justify-content: flex-end; gap: 4px; }
+.adk-btn.adk-pin-delete:hover { color: var(--adk-err); }
 
 .adk-pin-locate {
   padding: 0;
@@ -23568,15 +23616,6 @@ html.dark {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-.adk-pin-locate-label {
-  color: var(--adk-accent);
-  font-size: 11px;
-}
-
-.adk-pin-locate:hover .adk-pin-locate-label {
-  text-decoration: underline;
 }
 
 .adk-modal-footer {

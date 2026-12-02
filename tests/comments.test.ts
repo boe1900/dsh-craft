@@ -42,7 +42,7 @@ describe('Comment Unread Guard, Verify Reject lock, and feedback formatting', ()
     expect(loaded.comments[0]?.anchor).toMatchObject({ ...anchor, kind: 'block', textOffset: 0 });
     expect(loaded.comments[1]?.anchor).toMatchObject({ blockId: 'm', diagram: { kind: 'edge', from: 'A', to: 'B', index: 0 } });
     const seen = await store.getForAgent(loaded.id);
-    await store.resolveComments({ artifactId: loaded.id, snapshotRev: seen.snapshotRev,
+    const resolved = await store.resolveComments({ artifactId: loaded.id, snapshotRev: seen.snapshotRev,
       resolutions: [{ commentId: 'text', reply: 'Updated.' }] });
     const file = JSON.parse(await fs.readFile(path.join(dir, 'comments.json'), 'utf8'));
     expect(file.threads[0]).toMatchObject({ id: 'text', anchor, status: 'resolved', statusBy: 'agent', messages: [
@@ -51,6 +51,11 @@ describe('Comment Unread Guard, Verify Reject lock, and feedback formatting', ()
     expect(file.threads[0]).not.toHaveProperty('body');
     expect(file.threads[1]).toEqual(raw.threads[1]);
     expect(file.threads[2]).toEqual(raw.threads[2]);
+    await store.deleteComment({ artifactId: loaded.id, expectedRev: resolved.rev, commentId: 'text' });
+    const reopened = new ArtifactStore(tmpDir);
+    expect((await reopened.require(loaded.id)).comments.map((comment) => comment.id)).toEqual(['edge']);
+    const afterDelete = JSON.parse(await fs.readFile(path.join(dir, 'comments.json'), 'utf8'));
+    expect(afterDelete.threads).toEqual(file.threads.slice(1));
     expect(await fs.readFile(path.join(dir, 'doc.xml'), 'utf8')).toBe(xml);
   });
 

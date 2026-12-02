@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { IconArrowUpRight, IconExpand } from '../CraftIcons.js';
+import { IconArrowUpRight, IconComment, IconExpand } from '../CraftIcons.js';
 import {
   computeExcalidrawBounds,
   ExcalidrawSvgLayers,
@@ -11,7 +11,10 @@ export const ExcalidrawRenderer: React.FC<{
   frameId?: string;
   title?: string;
   onOpenFull?: () => void;
-}> = ({ scene, frameId, title, onOpenFull }) => {
+  onCommentElement?: (id: string, label: string) => void;
+  commentedElementIds?: ReadonlySet<string>;
+}> = ({ scene, frameId, title, onOpenFull, onCommentElement, commentedElementIds }) => {
+  const [commentMode, setCommentMode] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
   const visible = useMemo(
@@ -39,6 +42,16 @@ export const ExcalidrawRenderer: React.FC<{
           {frameId && <span className="adk-badge" style={{ marginLeft: 8 }}>{frameId}</span>}
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
+          {onCommentElement && (
+            <button
+              type="button"
+              className="adk-tool-btn"
+              title="批注白板元素"
+              aria-pressed={commentMode}
+              data-active={commentMode}
+              onClick={() => setCommentMode((enabled) => !enabled)}
+            ><IconComment size={14} /></button>
+          )}
           {onOpenFull && (
             <button
               type="button"
@@ -74,6 +87,8 @@ export const ExcalidrawRenderer: React.FC<{
         >
           <ExcalidrawSvgLayers
             elements={visible}
+            onCommentElement={commentMode ? onCommentElement : undefined}
+            commentedElementIds={commentedElementIds}
             markerId={`adk-ex-doc-${frameId ?? 'all'}`}
           />
         </svg>

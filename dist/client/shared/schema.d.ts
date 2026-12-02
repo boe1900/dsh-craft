@@ -70,14 +70,57 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: z.ZodLiteral<"block">;
     blockId: z.ZodString;
     quote: z.ZodOptional<z.ZodString>;
+    target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+        kind: z.ZodLiteral<"mermaid">;
+        elementId: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        kind: "mermaid";
+        elementId: string;
+    }, {
+        kind: "mermaid";
+        elementId: string;
+    }>, z.ZodObject<{
+        kind: z.ZodLiteral<"whiteboard">;
+        artifactId: z.ZodString;
+        frameId: z.ZodOptional<z.ZodString>;
+        elementId: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        kind: "whiteboard";
+        elementId: string;
+        artifactId: string;
+        frameId?: string | undefined;
+    }, {
+        kind: "whiteboard";
+        elementId: string;
+        artifactId: string;
+        frameId?: string | undefined;
+    }>]>>;
 }, "strip", z.ZodTypeAny, {
     kind: "block";
     blockId: string;
     quote?: string | undefined;
+    target?: {
+        kind: "mermaid";
+        elementId: string;
+    } | {
+        kind: "whiteboard";
+        elementId: string;
+        artifactId: string;
+        frameId?: string | undefined;
+    } | undefined;
 }, {
     kind: "block";
     blockId: string;
     quote?: string | undefined;
+    target?: {
+        kind: "mermaid";
+        elementId: string;
+    } | {
+        kind: "whiteboard";
+        elementId: string;
+        artifactId: string;
+        frameId?: string | undefined;
+    } | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"whiteboard_node">;
     pageId: z.ZodString;
@@ -197,14 +240,57 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: z.ZodLiteral<"block">;
         blockId: z.ZodString;
         quote: z.ZodOptional<z.ZodString>;
+        target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+            kind: z.ZodLiteral<"mermaid">;
+            elementId: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            kind: "mermaid";
+            elementId: string;
+        }, {
+            kind: "mermaid";
+            elementId: string;
+        }>, z.ZodObject<{
+            kind: z.ZodLiteral<"whiteboard">;
+            artifactId: z.ZodString;
+            frameId: z.ZodOptional<z.ZodString>;
+            elementId: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            kind: "whiteboard";
+            elementId: string;
+            artifactId: string;
+            frameId?: string | undefined;
+        }, {
+            kind: "whiteboard";
+            elementId: string;
+            artifactId: string;
+            frameId?: string | undefined;
+        }>]>>;
     }, "strip", z.ZodTypeAny, {
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        target?: {
+            kind: "mermaid";
+            elementId: string;
+        } | {
+            kind: "whiteboard";
+            elementId: string;
+            artifactId: string;
+            frameId?: string | undefined;
+        } | undefined;
     }, {
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        target?: {
+            kind: "mermaid";
+            elementId: string;
+        } | {
+            kind: "whiteboard";
+            elementId: string;
+            artifactId: string;
+            frameId?: string | undefined;
+        } | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"whiteboard_node">;
         pageId: z.ZodString;
@@ -288,6 +374,15 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        target?: {
+            kind: "mermaid";
+            elementId: string;
+        } | {
+            kind: "whiteboard";
+            elementId: string;
+            artifactId: string;
+            frameId?: string | undefined;
+        } | undefined;
     } | {
         kind: "whiteboard_node";
         pageId: string;
@@ -337,6 +432,15 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        target?: {
+            kind: "mermaid";
+            elementId: string;
+        } | {
+            kind: "whiteboard";
+            elementId: string;
+            artifactId: string;
+            frameId?: string | undefined;
+        } | undefined;
     } | {
         kind: "whiteboard_node";
         pageId: string;
@@ -629,7 +733,7 @@ export declare const SlideBlockSchema: z.ZodObject<{
         shadow?: string | undefined;
     }>>;
 }, "strip", z.ZodTypeAny, {
-    type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+    type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
     blockId: string;
     content: string;
     slot: "left" | "right" | "header" | "main" | "footer";
@@ -668,7 +772,7 @@ export declare const SlideBlockSchema: z.ZodObject<{
         shadow?: string | undefined;
     } | undefined;
 }, {
-    type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+    type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
     blockId: string;
     content: string;
     items?: string[] | undefined;
@@ -808,7 +912,7 @@ export declare const SlideSchema: z.ZodObject<{
             shadow?: string | undefined;
         }>>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+        type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
         blockId: string;
         content: string;
         slot: "left" | "right" | "header" | "main" | "footer";
@@ -847,7 +951,7 @@ export declare const SlideSchema: z.ZodObject<{
             shadow?: string | undefined;
         } | undefined;
     }, {
-        type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+        type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
         blockId: string;
         content: string;
         items?: string[] | undefined;
@@ -893,7 +997,7 @@ export declare const SlideSchema: z.ZodObject<{
     hidden: boolean;
     notes: string;
     blocks: {
-        type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+        type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
         blockId: string;
         content: string;
         slot: "left" | "right" | "header" | "main" | "footer";
@@ -940,7 +1044,7 @@ export declare const SlideSchema: z.ZodObject<{
     slideId: string;
     layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
     blocks: {
-        type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+        type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
         blockId: string;
         content: string;
         items?: string[] | undefined;
@@ -1115,7 +1219,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 shadow?: string | undefined;
             }>>;
         }, "strip", z.ZodTypeAny, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -1154,7 +1258,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 shadow?: string | undefined;
             } | undefined;
         }, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -1200,7 +1304,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -1247,7 +1351,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -1302,7 +1406,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -1363,7 +1467,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -2520,7 +2624,7 @@ export declare const DocBlockSchema: z.ZodObject<{
         embed?: boolean | undefined;
     }>, "many">>;
 }, "strip", z.ZodTypeAny, {
-    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+    type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
     blockId: string;
     markdown: string;
     codeLang?: string | undefined;
@@ -2579,7 +2683,7 @@ export declare const DocBlockSchema: z.ZodObject<{
         embed?: boolean | undefined;
     }[] | undefined;
 }, {
-    type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+    type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
     blockId: string;
     codeLang?: string | undefined;
     steps?: {
@@ -2776,7 +2880,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             embed?: boolean | undefined;
         }>, "many">>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -2835,7 +2939,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
             embed?: boolean | undefined;
         }[] | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {
@@ -2898,7 +3002,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     kind: "document";
     blocks: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -2963,7 +3067,7 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
     kind: "document";
     xml: string;
     blocks?: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {
@@ -3462,7 +3566,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 shadow?: string | undefined;
             }>>;
         }, "strip", z.ZodTypeAny, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -3501,7 +3605,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 shadow?: string | undefined;
             } | undefined;
         }, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -3547,7 +3651,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -3594,7 +3698,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -3649,7 +3753,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -3710,7 +3814,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -4458,7 +4562,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             embed?: boolean | undefined;
         }>, "many">>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -4517,7 +4621,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             embed?: boolean | undefined;
         }[] | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {
@@ -4580,7 +4684,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
 }, "strip", z.ZodTypeAny, {
     kind: "document";
     blocks: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -4645,7 +4749,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     kind: "document";
     xml: string;
     blocks?: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {
@@ -5164,7 +5268,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                     shadow?: string | undefined;
                 }>>;
             }, "strip", z.ZodTypeAny, {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
@@ -5203,7 +5307,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                     shadow?: string | undefined;
                 } | undefined;
             }, {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 items?: string[] | undefined;
@@ -5249,7 +5353,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             hidden: boolean;
             notes: string;
             blocks: {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
@@ -5296,7 +5400,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             slideId: string;
             layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
             blocks: {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 items?: string[] | undefined;
@@ -5351,7 +5455,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             hidden: boolean;
             notes: string;
             blocks: {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
@@ -5412,7 +5516,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             slideId: string;
             layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
             blocks: {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 items?: string[] | undefined;
@@ -6160,7 +6264,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 embed?: boolean | undefined;
             }>, "many">>;
         }, "strip", z.ZodTypeAny, {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
             codeLang?: string | undefined;
@@ -6219,7 +6323,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 embed?: boolean | undefined;
             }[] | undefined;
         }, {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             codeLang?: string | undefined;
             steps?: {
@@ -6282,7 +6386,7 @@ export declare const ArtifactSchema: z.ZodObject<{
     }, "strip", z.ZodTypeAny, {
         kind: "document";
         blocks: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
             codeLang?: string | undefined;
@@ -6347,7 +6451,7 @@ export declare const ArtifactSchema: z.ZodObject<{
         kind: "document";
         xml: string;
         blocks?: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             codeLang?: string | undefined;
             steps?: {
@@ -6711,14 +6815,57 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: z.ZodLiteral<"block">;
             blockId: z.ZodString;
             quote: z.ZodOptional<z.ZodString>;
+            target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+                kind: z.ZodLiteral<"mermaid">;
+                elementId: z.ZodString;
+            }, "strip", z.ZodTypeAny, {
+                kind: "mermaid";
+                elementId: string;
+            }, {
+                kind: "mermaid";
+                elementId: string;
+            }>, z.ZodObject<{
+                kind: z.ZodLiteral<"whiteboard">;
+                artifactId: z.ZodString;
+                frameId: z.ZodOptional<z.ZodString>;
+                elementId: z.ZodString;
+            }, "strip", z.ZodTypeAny, {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            }, {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            }>]>>;
         }, "strip", z.ZodTypeAny, {
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            target?: {
+                kind: "mermaid";
+                elementId: string;
+            } | {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            } | undefined;
         }, {
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            target?: {
+                kind: "mermaid";
+                elementId: string;
+            } | {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            } | undefined;
         }>, z.ZodObject<{
             kind: z.ZodLiteral<"whiteboard_node">;
             pageId: z.ZodString;
@@ -6802,6 +6949,15 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            target?: {
+                kind: "mermaid";
+                elementId: string;
+            } | {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            } | undefined;
         } | {
             kind: "whiteboard_node";
             pageId: string;
@@ -6851,6 +7007,15 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            target?: {
+                kind: "mermaid";
+                elementId: string;
+            } | {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            } | undefined;
         } | {
             kind: "whiteboard_node";
             pageId: string;
@@ -6917,7 +7082,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             hidden: boolean;
             notes: string;
             blocks: {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
@@ -7093,7 +7258,7 @@ export declare const ArtifactSchema: z.ZodObject<{
     } | {
         kind: "document";
         blocks: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             markdown: string;
             codeLang?: string | undefined;
@@ -7237,6 +7402,15 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            target?: {
+                kind: "mermaid";
+                elementId: string;
+            } | {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            } | undefined;
         } | {
             kind: "whiteboard_node";
             pageId: string;
@@ -7271,7 +7445,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             slideId: string;
             layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
             blocks: {
-                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 items?: string[] | undefined;
@@ -7450,7 +7624,7 @@ export declare const ArtifactSchema: z.ZodObject<{
         kind: "document";
         xml: string;
         blocks?: {
-            type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+            type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
             blockId: string;
             codeLang?: string | undefined;
             steps?: {
@@ -7621,6 +7795,15 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            target?: {
+                kind: "mermaid";
+                elementId: string;
+            } | {
+                kind: "whiteboard";
+                elementId: string;
+                artifactId: string;
+                frameId?: string | undefined;
+            } | undefined;
         } | {
             kind: "whiteboard_node";
             pageId: string;
@@ -7746,7 +7929,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow?: string | undefined;
             }>>;
         }, "strip", z.ZodTypeAny, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -7785,7 +7968,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow?: string | undefined;
             } | undefined;
         }, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -7831,7 +8014,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -7878,7 +8061,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -7933,7 +8116,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -7983,7 +8166,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -8132,7 +8315,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow?: string | undefined;
             }>>;
         }, "strip", z.ZodTypeAny, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -8171,7 +8354,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow?: string | undefined;
             } | undefined;
         }, {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -8217,7 +8400,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -8264,7 +8447,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -8319,7 +8502,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         hidden: boolean;
         notes: string;
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
@@ -8370,7 +8553,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         slideId: string;
         layout: "code" | "quote" | "image" | "cover" | "section" | "statement" | "two_column" | "fact" | "metrics_grid" | "end" | "blank";
         blocks: {
-            type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+            type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
             items?: string[] | undefined;
@@ -8529,7 +8712,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             shadow?: string | undefined;
         }>>>;
     }, "blockId">, "strip", z.ZodTypeAny, {
-        type?: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8567,7 +8750,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             shadow?: string | undefined;
         } | undefined;
     }, {
-        type?: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8610,7 +8793,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
     blockId: string;
     op: "patchBlock";
     patch: {
-        type?: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8653,7 +8836,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
     blockId: string;
     op: "patchBlock";
     patch: {
-        type?: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8847,7 +9030,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             embed?: boolean | undefined;
         }>, "many">>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -8906,7 +9089,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             embed?: boolean | undefined;
         }[] | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {
@@ -8967,7 +9150,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     }>;
 }, "strip", z.ZodTypeAny, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -9029,7 +9212,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     op: "replace";
 }, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {
@@ -9226,7 +9409,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             embed?: boolean | undefined;
         }>, "many">>;
     }, "strip", z.ZodTypeAny, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -9285,7 +9468,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
             embed?: boolean | undefined;
         }[] | undefined;
     }, {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {
@@ -9346,7 +9529,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     }>;
 }, "strip", z.ZodTypeAny, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         markdown: string;
         codeLang?: string | undefined;
@@ -9409,7 +9592,7 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
     afterBlockId: string | null;
 }, {
     block: {
-        type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+        type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
         blockId: string;
         codeLang?: string | undefined;
         steps?: {

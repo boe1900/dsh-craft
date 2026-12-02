@@ -107,7 +107,9 @@ export const MermaidRenderer: React.FC<{
   code: string;
   caption?: string;
   onSaveCode?: (nextCode: string) => void;
-}> = ({ code, caption, onSaveCode }) => {
+  onCommentElement?: (id: string, label: string) => void;
+  commentedElementIds?: ReadonlySet<string>;
+}> = ({ code, caption, onSaveCode, onCommentElement, commentedElementIds }) => {
   const [showSource, setShowSource] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState(code);
@@ -115,6 +117,22 @@ export const MermaidRenderer: React.FC<{
   const flow = useMemo(() => (!seq ? parseFlowchart(code) : null), [code, seq]);
 
   React.useEffect(() => setDraft(code), [code]);
+
+  const commentTarget = (id: string, label: string): React.SVGProps<SVGGElement> => {
+    if (!onCommentElement) return {};
+    return {
+      className: commentedElementIds?.has(id) ? 'adk-diagram-target adk-diagram-commented' : 'adk-diagram-target',
+      role: 'button',
+      tabIndex: 0,
+      'aria-label': `批注 ${label}`,
+      onClick: () => onCommentElement(id, label),
+      onKeyDown: (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onCommentElement(id, label);
+      },
+    };
+  };
 
   return (
     <div className="adk-doc-card adk-dot-canvas" style={{ padding: '12px 16px', overflow: 'hidden' }}>
@@ -202,7 +220,7 @@ export const MermaidRenderer: React.FC<{
                   const cx = xFor(p.id);
                   const bw = Math.min(126, colW - 20);
                   return (
-                    <g key={p.id}>
+                    <g key={p.id} {...commentTarget(`participant:${p.id}`, p.label)}>
                       <line
                         x1={cx}
                         x2={cx}
@@ -242,9 +260,13 @@ export const MermaidRenderer: React.FC<{
                   const y = rowStartY + idx * rowH;
                   const x1 = xFor(m.from);
                   const x2 = xFor(m.to);
+                  const target = commentTarget(
+                    `message:${m.from}:${m.to}:${m.label}:${idx}`,
+                    `${m.from} → ${m.to} · ${m.label}`,
+                  );
                   if (m.from === m.to) {
                     return (
-                      <g key={idx}>
+                      <g key={idx} {...target}>
                         <path
                           d={`M ${x1} ${y} L ${x1 + 38} ${y} L ${x1 + 38} ${y + 22} L ${x1 + 5} ${y + 22}`}
                           fill="none"
@@ -261,7 +283,7 @@ export const MermaidRenderer: React.FC<{
                   }
                   const midX = (x1 + x2) / 2;
                   return (
-                    <g key={idx}>
+                    <g key={idx} {...target}>
                       <line
                         x1={x1}
                         x2={x2 + (x2 > x1 ? -5 : 5)}
@@ -315,7 +337,7 @@ export const MermaidRenderer: React.FC<{
                   const x2 = flow.direction === 'LR' ? p2.x - 4 : p2.x + 75;
                   const y2 = flow.direction === 'LR' ? p2.y + 22 : p2.y - 4;
                   return (
-                    <g key={i}>
+                    <g key={i} {...commentTarget(`edge:${e.from}:${e.to}:${i}`, e.label || `${e.from} → ${e.to}`)}>
                       <line
                         x1={x1}
                         y1={y1}
@@ -338,7 +360,7 @@ export const MermaidRenderer: React.FC<{
                   const p = pos.get(id)!;
                   const w = flow.direction === 'LR' ? 128 : 150;
                   return (
-                    <g key={id}>
+                    <g key={id} {...commentTarget(`node:${id}`, flow.nodes.get(id) ?? id)}>
                       <rect x={p.x} y={p.y} width={w} height={42} rx={8} fill="var(--adk-surface)" stroke="var(--adk-border-strong)" />
                       <text x={p.x + w / 2} y={p.y + 25} textAnchor="middle" fontSize={12} fontWeight={500} fill="var(--adk-ink)">
                         {flow.nodes.get(id)}

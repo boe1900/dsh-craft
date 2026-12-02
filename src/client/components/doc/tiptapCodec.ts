@@ -184,21 +184,26 @@ function xmlBlockToTiptapNode(node: XmlNode, fallbackIdx: number): JSONContent {
 
   if (tag === 'ul' || tag === 'ol') {
     const liNodes = node.children.filter((c): c is XmlNode => typeof c !== 'string' && c.tag === 'li');
+    const taskList = liNodes.some((li) => li.attrs.checked !== undefined);
     return {
-      type: tag === 'ol' ? 'orderedList' : 'bulletList',
+      type: taskList ? 'taskList' : tag === 'ol' ? 'orderedList' : 'bulletList',
       attrs: {
         blockId,
         ...(tag === 'ol' && node.attrs.start ? { start: Number(node.attrs.start) } : {}),
       },
-      content: liNodes.map((li) => ({
-        type: 'listItem',
-        content: [
-          {
-            type: 'paragraph',
-            content: inlineXmlToTiptapNodes(li.children),
-          },
-        ],
-      })),
+      content: liNodes.map((li) => {
+        const blocks = li.children.filter((c): c is XmlNode =>
+          typeof c !== 'string' && ['p', 'ul', 'ol', 'blockquote', 'codeblock'].includes(c.tag));
+        const content = blocks.length
+          ? blocks.map((child, index) => xmlBlockToTiptapNode(child, index))
+          : [{ type: 'paragraph', content: inlineXmlToTiptapNodes(li.children) }];
+        if (content[0]?.type !== 'paragraph') content.unshift({ type: 'paragraph' });
+        return {
+          type: taskList ? 'taskItem' : 'listItem',
+          ...(taskList ? { attrs: { checked: li.attrs.checked === 'true' } } : {}),
+          content,
+        };
+      }),
     };
   }
 
@@ -406,9 +411,9 @@ function serializeTiptapInline(content: JSONContent[] = []): string {
   return parts.join('');
 }
 
-function serializeTiptapBlock(node: JSONContent): string {
-  const id = String(node.attrs?.blockId || newStableId('b'));
-  const idAttr = ` id="${escapeXmlAttr(id)}"`;
+function serializeTiptapBlock(node: JSONContent, nested = false): string {
+  const id = node.attrs?.blockId || (nested ? '' : newStableId('b'));
+  const idAttr = id ? ` id="${escapeXmlAttr(String(id))}"` : '';
 
   const align = node.attrs?.textAlign;
   const alignAttr = align === 'left' || align === 'center' || align === 'right' || align === 'justify'
@@ -424,23 +429,26 @@ function serializeTiptapBlock(node: JSONContent): string {
       return `  <p${idAttr}${alignAttr}>${serializeTiptapInline(node.content)}</p>`;
     case 'docAlert': {
       const typeAttr = ` type="${escapeXmlAttr(String(node.attrs?.alertType ?? 'note'))}"`;
-      const inner = (node.content ?? []).map((c) => serializeTiptapBlock(c).trim()).join('');
+      const inner = (node.content ?? []).map((c) => serializeTiptapBlock(c, true).trim()).join('');
       return `  <alert${idAttr}${typeAttr}>${inner}</alert>`;
     }
     case 'blockquote': {
-      const inner = (node.content ?? []).map((c) => serializeTiptapBlock(c).trim()).join('');
+      const inner = (node.content ?? []).map((c) => serializeTiptapBlock(c, true).trim()).join('');
       return `  <blockquote${idAttr}>${inner}</blockquote>`;
     }
     case 'bulletList':
+    case 'taskList':
     case 'orderedList': {
       const tag = node.type === 'orderedList' ? 'ol' : 'ul';
       const startAttr = tag === 'ol' && node.attrs?.start ? ` start="${node.attrs.start}"` : '';
       const items = (node.content ?? [])
         .map((li) => {
-          const inner = (li.content ?? [])
-            .map((p) => serializeTiptapInline(p.content))
-            .join(' ');
-          return `    <li>${inner}</li>`;
+          const children = li.content ?? [];
+          const inlineParagraph = children.length === 1 && children[0]?.type === 'paragraph' && !children[0].attrs?.textAlign;
+          const inner = inlineParagraph ? serializeTiptapInline(children[0]?.content)
+            : children.map((child) => serializeTiptapBlock(child, true).trim()).join('');
+          const checked = node.type === 'taskList' ? ` checked="${Boolean(li.attrs?.checked)}"` : '';
+          return `    <li${checked}>${inner}</li>`;
         })
         .join('\n');
       return `  <${tag}${idAttr}${startAttr}>\n${items}\n  </${tag}>`;
@@ -455,7 +463,7 @@ function serializeTiptapBlock(node: JSONContent): string {
     case 'docMermaid':
       return `  <mermaid${idAttr}>\n${escapeXmlText(String(node.attrs?.code ?? ''))}\n  </mermaid>`;
     case 'docChart':
-      return `  <chart${idAttr}><![CDATA[${String(node.attrs?.specJson ?? '{}')}]]></chart>`;
+      return `  <chart${idAttr}><![CDATA[${String(node.attrs?.specJson ?? '{}').replaceAll(']]>', ']]\\u003e')}]]></chart>`;
     case 'docSteps': {
       let steps: Array<{ id: string; title: string; bodyXml: string }> = [];
       try {
@@ -523,12 +531,31 @@ function serializeTiptapBlock(node: JSONContent): string {
   }
 }
 
-export function tiptapJsonToDocXml(doc: JSONContent): string {
+export function tiptapJsonToDocXml(doc: JSONContent, sourceXml = ''): string {
+  const top = parseXmlFragment(sourceXml);
+  const root = top.find((node): node is XmlNode => typeof node !== 'string' && node.tag === 'doc');
+  const original = new Map<string, { canonical: string; raw: string }>();
+  (root?.children ?? top).filter((node): node is XmlNode => typeof node !== 'string').forEach((node, index) => {
+    if (!node.attrs.id || original.has(node.attrs.id)) return;
+    original.set(node.attrs.id, {
+      canonical: serializeTiptapBlock(xmlBlockToTiptapNode(node, index)),
+      raw: node.rawOuter,
+    });
+  });
+  const attrs = Object.entries(root?.attrs ?? {})
+    .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
+    .join('');
   const body = (doc.content ?? [])
-    .map((n) => serializeTiptapBlock(n))
+    .map((node) => {
+      const formatted = serializeTiptapBlock(node);
+      const previous = original.get(String(node.attrs?.blockId ?? ''));
+      return previous?.canonical === formatted ? `  ${previous.raw}` : formatted;
+    })
     .filter(Boolean)
     .join('\n');
-  return `<doc>\n${body}\n</doc>`;
+  return `<doc${attrs}>
+${body}
+</doc>`;
 }
 
 export function tiptapJsonToLiveHeadings(doc: JSONContent): Array<{ blockId: string; level: number; text: string }> {

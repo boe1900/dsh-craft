@@ -138,6 +138,8 @@ export const ExcalidrawSvgLayers: React.FC<{
   selectedId?: string | null;
   markerId?: string;
   onElementMouseDown?: (e: React.MouseEvent, el: ExcalidrawElementLike) => void;
+  onCommentElement?: (elementId: string, label: string) => void;
+  commentedElementIds?: ReadonlySet<string>;
   onElementDoubleClick?: (e: React.MouseEvent, el: ExcalidrawElementLike) => void;
 }> = ({
   elements,
@@ -145,6 +147,8 @@ export const ExcalidrawSvgLayers: React.FC<{
   markerId = 'adk-ex-arrow',
   onElementMouseDown,
   onElementDoubleClick,
+  onCommentElement,
+  commentedElementIds,
 }) => (
   <>
     <defs>
@@ -173,9 +177,22 @@ export const ExcalidrawSvgLayers: React.FC<{
         el.strokeStyle === 'dashed' ? '6 4' : el.strokeStyle === 'dotted' ? '2 4' : undefined;
       const isSelected = selectedId === el.id;
 
+      const commented = commentedElementIds?.has(el.id);
+      const boundLabel = onCommentElement && elements.find((item) => item.containerId === el.id)?.text;
+      const label = el.text ?? boundLabel ?? el.name ?? el.id;
       const wrapHandlers = (node: React.ReactNode) => (
         <g
           key={el.id}
+          role={onCommentElement ? 'button' : undefined}
+          tabIndex={onCommentElement ? 0 : undefined}
+          aria-label={onCommentElement ? `批注 ${label}` : undefined}
+          className={commented ? 'adk-diagram-target adk-diagram-commented' : onCommentElement ? 'adk-diagram-target' : undefined}
+          onClick={onCommentElement ? () => onCommentElement(el.containerId ?? el.id, label) : undefined}
+          onKeyDown={onCommentElement ? (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            onCommentElement(el.containerId ?? el.id, label);
+          } : undefined}
           opacity={el.opacity !== undefined ? el.opacity / 100 : 1}
           style={onElementMouseDown ? { cursor: 'grab' } : undefined}
           onMouseDown={onElementMouseDown ? (e) => onElementMouseDown(e, el) : undefined}

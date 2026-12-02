@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Artifact, CommentAnchor } from '../../shared/schema.js';
 import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
@@ -6,6 +6,7 @@ import { useArtifactSync } from '../hooks/useArtifactSync.js';
 import { renderBodyPortal } from '../utils/portal.js';
 import { ArtboardView } from './ArtboardView.js';
 import {
+  IconArrowUpRight,
   IconCheck,
   IconChevronLeft,
   IconClose,
@@ -27,6 +28,7 @@ export interface WorkspaceSurfaceProps {
   client: CraftClientApi;
   artifactId: string;
   compact?: boolean;
+  standalone?: boolean;
   onClose?: () => void;
   onExpandModal?: () => void;
 }
@@ -35,6 +37,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   client,
   artifactId: initialArtifactId,
   compact = false,
+  standalone = false,
   onClose,
   onExpandModal,
 }) => {
@@ -92,6 +95,26 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     setActiveArtifactId(nextId);
   };
 
+  const referenceRequest = useRef(0);
+  useEffect(() => () => { referenceRequest.current += 1; }, [activeArtifactId, client]);
+
+  const openDocumentReference = async (ids: string[], kind: Artifact['payload']['kind']) => {
+    const request = ++referenceRequest.current;
+    for (const id of ids) {
+      try {
+        const target = await client.getArtifact(id);
+        if (request !== referenceRequest.current) return true;
+        if (target.payload.kind === kind) {
+          navigateToArtifact(target.id);
+          return true;
+        }
+      } catch {
+        if (request !== referenceRequest.current) return true;
+      }
+    }
+    return false;
+  };
+
   const [pinMode, setPinMode] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'comments' | 'tweaks'>('comments');
@@ -100,6 +123,15 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!standalone || !artifact || typeof window === 'undefined') return;
+    document.title = `${artifact.title || artifact.id} · DSH Craft`;
+    const nextPath = `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.replaceState(null, '', nextPath);
+    }
+  }, [standalone, artifact?.id, artifact?.title, artifact?.payload.kind]);
 
   // Default collapsed drawer across all canvases (Document, Slides, Artboard, Whiteboard, Verify)
   // so every artifact opens in Artideck's clean full-width layout; auto-open Parameters on HTML when tweaks exist.
@@ -201,7 +233,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             autoWhiteboards={autoWhiteboards}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
-            onOpenReferencedArtifact={navigateToArtifact}
+            onOpenReferencedArtifact={openDocumentReference}
           />
         );
       case 'whiteboard':
@@ -244,7 +276,14 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
 
   return (
-    <div className={compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full'}>
+    <div
+      className={compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full'}
+      style={
+        standalone
+          ? { height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column' }
+          : undefined
+      }
+    >
       <div className={compact ? 'adk-modal-header adk-modal-header-compact' : 'adk-modal-header'}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           {history.length > 0 && (
@@ -305,6 +344,17 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             </span>
           </button>
 
+          {!standalone && artifact && (
+            <a
+              href={`/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
+              title="在新标签页打开独立页面"
+            >
+              <IconArrowUpRight size={13} />
+            </a>
+          )}
           {onExpandModal && (
             <button
               type="button"

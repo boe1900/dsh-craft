@@ -4,4 +4,6 @@ export declare const ExcalidrawRenderer: React.FC<{
     frameId?: string;
     title?: string;
     onOpenFull?: () => void;
+    onCommentElement?: (id: string, label: string) => void;
+    commentedElementIds?: ReadonlySet<string>;
 }>;

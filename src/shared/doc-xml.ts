@@ -81,7 +81,7 @@ export function decodeXmlEntities(input: string): string {
 }
 
 export function escapeXmlAttr(value: string): string {
-  return value
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
@@ -89,7 +89,7 @@ export function escapeXmlAttr(value: string): string {
 }
 
 export function escapeXmlText(value: string): string {
-  return value
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');

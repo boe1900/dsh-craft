@@ -307,6 +307,24 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
     expect(cleanedSvg).toContain('<rect');
   });
 
+  it('preserves the XML of untouched blocks when they move in the visual editor', () => {
+    const xml = '<doc lang="zh"><mermaid id="m1" data-origin="agent">flowchart LR\nA --> B</mermaid><p id="p1">正文</p></doc>';
+    const doc = docXmlToTiptapJson(xml);
+    const moved = { ...doc, content: [...(doc.content ?? [])].reverse() };
+    const saved = tiptapJsonToDocXml(moved, xml);
+    expect(saved).toContain('<doc lang="zh">');
+    expect(saved).toContain('data-origin="agent"');
+    expect(parseDocXml(saved).blocks.map((block) => block.blockId)).toEqual(['p1', 'm1']);
+  });
+
+  it('preserves chart JSON that contains a CDATA terminator', () => {
+    const spec = { title: '字面量 ]]>', series: [], data: [] };
+    const xml = tiptapJsonToDocXml({
+      type: 'doc', content: [{ type: 'docChart', attrs: { blockId: 'chart', specJson: JSON.stringify(spec) } }],
+    });
+    expect(parseDocXml(xml).blocks[0]?.chartSpec).toEqual(spec);
+  });
+
   it('round-trips PULSEWATCH_SAMPLE_XML through Tiptap JSON codec without losing rich nodes', () => {
     const json = docXmlToTiptapJson(PULSEWATCH_SAMPLE_XML);
     expect(json.type).toBe('doc');

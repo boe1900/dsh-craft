@@ -1,7 +1,16 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
-import { CRAFT_RPC_CHANNEL, type CraftRpcResult } from '../shared/protocol.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  CRAFT_ARTIFACT_WEB_PATHS,
+  CRAFT_EMBED_API_ROUTE,
+  CRAFT_EMBED_WEB_PATH,
+  CRAFT_RPC_CHANNEL,
+  type CraftRpcResult,
+} from '../shared/protocol.js';
 import type { Artifact } from '../shared/schema.js';
 import { deliverFeedbackWake } from './feedback.js';
 import { registerCraftPrompt } from './prompt.js';
@@ -130,6 +139,30 @@ export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'
   };
 }
 
+let cachedEmbedHtml: string | null = null;
+
+async function loadEmbedBundleHtml(): Promise<string> {
+  if (cachedEmbedHtml) return cachedEmbedHtml;
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, '../embed/index.html'),
+    path.resolve(here, '../../dist/embed/index.html'),
+    path.resolve(process.cwd(), 'dist/embed/index.html'),
+  ];
+  for (const filePath of candidates) {
+    try {
+      const html = await fs.readFile(filePath, 'utf8');
+      if (html) {
+        cachedEmbedHtml = html;
+        return html;
+      }
+    } catch {
+      // Try next candidate path.
+    }
+  }
+  return '<!doctype html><html><body><p style="font-family:sans-serif;padding:20px;color:#71717a">dsh-craft embed bundle (dist/embed/index.html) not found. Please run npm run build.</p></body></html>';
+}
+
 function makeRpcHandler(ctx: Context, service: CraftHostService) {
   return async (
     endpoint: string,
@@ -141,6 +174,10 @@ function makeRpcHandler(ctx: Context, service: CraftHostService) {
       : undefined;
 
     try {
+      if (endpoint === 'embedHtml') {
+        const html = await loadEmbedBundleHtml();
+        return { status: 'ok', data: { html } };
+      }
       if (endpoint === 'list' && (payload.all === true || !sessionId)) {
         const artifacts = await service.listAllArtifacts();
         return { status: 'ok', data: { artifacts } };
@@ -277,6 +314,48 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
       },
     }),
   );
+
+  const serveEmbedRoute = async (
+    req: import('node:http').IncomingMessage,
+    res: import('node:http').ServerResponse,
+  ): Promise<void> => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD');
+      res.writeHead(405);
+      res.end();
+      return;
+    }
+    const connection = getOptionalService<{
+      requestRejection?(r: unknown): number | undefined;
+    }>(webCtx, 'connection');
+    const rejection = connection?.requestRejection?.(req);
+    if (rejection !== undefined) {
+      res.writeHead(rejection);
+      res.end(rejection === 401 ? 'unauthorized' : 'forbidden');
+      return;
+    }
+    const html = await loadEmbedBundleHtml();
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-cache',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(html);
+  };
+
+  // Serve isolated React 19 + @haklex embed app at /<kind>/<id> for all artifact types and /dsh-craft-embed.
+  for (const routePrefix of [CRAFT_EMBED_WEB_PATH, ...CRAFT_ARTIFACT_WEB_PATHS]) {
+    webCtx.effect(() =>
+      webServer.register({
+        kind: 'prefix',
+        path: routePrefix,
+        handler: serveEmbedRoute,
+      }),
+    );
+  }
 }
 
 export function apply(
@@ -290,6 +369,42 @@ export function apply(
   );
 
   const rpcHandler = makeRpcHandler(ctx, service);
+
+  // Register exact authenticated Fetch route `/api/dsh-craft/embed` when connection.fetch is available.
+  try {
+    const conn = getOptionalService<{
+      fetch?: {
+        register?(route: {
+          path: string;
+          methods: readonly ('GET' | 'HEAD' | 'POST')[];
+          requestBody: 'buffered' | 'streaming';
+          fetch: (request: Request) => Promise<Response>;
+        }): () => Promise<void> | void;
+      };
+    }>(ctx, 'connection');
+    const disposeFetch = conn?.fetch?.register?.({
+      path: CRAFT_EMBED_API_ROUTE,
+      methods: ['GET', 'HEAD'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        const html = await loadEmbedBundleHtml();
+        return new Response(request.method === 'HEAD' ? null : html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache',
+          },
+        });
+      },
+    });
+    if (typeof disposeFetch === 'function') {
+      ctx.effect(() => () => {
+        void disposeFetch();
+      });
+    }
+  } catch {
+    // Optional connection.fetch bridge.
+  }
 
   ctx.inject(['webServer'], (webCtx) => {
     registerHttpFallback(webCtx, rpcHandler);

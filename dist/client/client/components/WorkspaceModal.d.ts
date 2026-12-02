@@ -4,6 +4,7 @@ export interface WorkspaceSurfaceProps {
     client: CraftClientApi;
     artifactId: string;
     compact?: boolean;
+    standalone?: boolean;
     onClose?: () => void;
     onExpandModal?: () => void;
 }

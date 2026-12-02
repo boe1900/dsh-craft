@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CRAFT_RPC_CHANNEL,
   type CraftRpcResult,
@@ -115,45 +115,50 @@ export function useArtifactSync(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);
-  const lastRevRef = useRef<number>(0);
+  const requestScope = useMemo(() => ({ client, artifactId }), [client, artifactId]);
+  const scopeRef = useRef(requestScope);
+  scopeRef.current = requestScope;
+  const activeArtifact = artifact?.id === artifactId ? artifact : null;
 
   const refresh = useCallback(async () => {
     if (!client || !artifactId) return;
     try {
       const latest = await client.getArtifact(artifactId);
-      if (latest.rev !== lastRevRef.current) {
-        lastRevRef.current = latest.rev;
-        setArtifact(latest);
-      }
+      if (scopeRef.current !== requestScope) return;
+      setArtifact((previous) => previous?.id === latest.id && previous.rev >= latest.rev ? previous : latest);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (scopeRef.current === requestScope) setError(err instanceof Error ? err.message : String(err));
     }
-  }, [client, artifactId]);
+  }, [client, artifactId, requestScope]);
 
   useEffect(() => {
     if (!client || !artifactId) return;
     setLoading(true);
-    void refresh().finally(() => setLoading(false));
+    setError(null);
+    setConflictNotice(null);
+    void refresh().finally(() => {
+      if (scopeRef.current === requestScope) setLoading(false);
+    });
     const timer = setInterval(() => {
       void refresh();
     }, pollIntervalMs);
     return () => clearInterval(timer);
-  }, [client, artifactId, pollIntervalMs, refresh]);
+  }, [client, artifactId, pollIntervalMs, refresh, requestScope]);
 
   const runMutation = useCallback(
     async <T,>(fn: (current: Artifact) => Promise<Artifact>): Promise<Artifact | null> => {
-      if (!artifact) return null;
+      if (!activeArtifact) return null;
       try {
-        const next = await fn(artifact);
-        lastRevRef.current = next.rev;
+        const next = await fn(activeArtifact);
+        if (scopeRef.current !== requestScope) return next;
         setArtifact(next);
         setConflictNotice(null);
         setError(null);
         return next;
       } catch (err) {
+        if (scopeRef.current !== requestScope) return null;
         if (err instanceof ClientConflictError) {
-          lastRevRef.current = err.latestArtifact.rev;
           setArtifact(err.latestArtifact);
           setConflictNotice('检测到 Agent 新写入，已自动同步最新版本。');
           return err.latestArtifact;
@@ -162,12 +167,12 @@ export function useArtifactSync(
         return null;
       }
     },
-    [artifact],
+    [activeArtifact, requestScope],
   );
 
   const commitEdit = useCallback(
     async (mutation: UserEditOperation['mutation']) => {
-      if (!client || !artifact) return null;
+      if (!client || !activeArtifact) return null;
       return runMutation((cur) =>
         client.applyEdit({
           artifactId: cur.id,
@@ -176,12 +181,12 @@ export function useArtifactSync(
         }),
       );
     },
-    [client, artifact, runMutation],
+    [client, activeArtifact, runMutation],
   );
 
   const addComment = useCallback(
     async (anchor: CommentAnchor, body: string) => {
-      if (!client || !artifact) return null;
+      if (!client || !activeArtifact) return null;
       return runMutation((cur) =>
         client.addComment({
           artifactId: cur.id,
@@ -191,12 +196,12 @@ export function useArtifactSync(
         }),
       );
     },
-    [client, artifact, runMutation],
+    [client, activeArtifact, runMutation],
   );
 
   const replyComment = useCallback(
     async (commentId: string, body: string) => {
-      if (!client || !artifact) return null;
+      if (!client || !activeArtifact) return null;
       return runMutation((cur) =>
         client.replyComment({
           artifactId: cur.id,
@@ -206,44 +211,42 @@ export function useArtifactSync(
         }),
       );
     },
-    [client, artifact, runMutation],
+    [client, activeArtifact, runMutation],
   );
 
   const submitFeedback = useCallback(
     async (opts?: Omit<SubmitFeedbackRequest, 'sessionId' | 'artifactId' | 'expectedRev'>) => {
-      if (!client || !artifact) return null;
+      if (!client || !activeArtifact) return null;
       const res = await client.submitFeedback({
-        artifactId: artifact.id,
-        expectedRev: artifact.rev,
+        artifactId: activeArtifact.id,
+        expectedRev: activeArtifact.rev,
         ...opts,
       });
-      lastRevRef.current = res.artifact.rev;
-      setArtifact(res.artifact);
+      if (scopeRef.current === requestScope) setArtifact(res.artifact);
       return res;
     },
-    [client, artifact],
+    [client, activeArtifact, requestScope],
   );
 
   const reportDiagnostics = useCallback(
     async (issues: DiagnosticItem[]) => {
-      if (!client || !artifact) return;
+      if (!client || !activeArtifact) return;
       try {
         const next = await client.reportDiagnostics({
-          artifactId: artifact.id,
-          rev: artifact.rev,
+          artifactId: activeArtifact.id,
+          rev: activeArtifact.rev,
           issues,
         });
-        lastRevRef.current = next.rev;
-        setArtifact(next);
+        if (scopeRef.current === requestScope) setArtifact(next);
       } catch {
         // Non-blocking background diagnostic upload.
       }
     },
-    [client, artifact],
+    [client, activeArtifact, requestScope],
   );
 
   return {
-    artifact,
+    artifact: activeArtifact,
     loading,
     error,
     conflictNotice,

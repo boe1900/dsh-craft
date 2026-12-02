@@ -28,9 +28,13 @@ export interface ArtideckChartSpec {
 
 const CHART_PALETTE = ['#94a3b8', '#c9643b', '#0f766e', '#3b82f6', '#8b5cf6'];
 
-export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ spec }) => {
+function chartValue(value: unknown): number {
+  const numeric = typeof value === 'string' || typeof value === 'number' ? Number(value) : 0;
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+export const ChartRenderer: React.FC<{ spec: ArtideckChartSpec }> = ({ spec: s }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const s = (spec ?? {}) as ArtideckChartSpec;
   const rows = Array.isArray(s.data) ? s.data : [];
   const xKey = s.x ?? 'x';
   const series = Array.isArray(s.series) ? s.series : [];
@@ -46,12 +50,13 @@ export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ sp
     );
   }
 
+  const chartType = s.type ?? 'bar';
+  const stacked = chartType === 'bar' && Boolean(s.stacked);
   let maxVal = 0;
   for (const r of rows) {
-    for (const ser of series) {
-      const v = Number(r[ser.key] ?? 0);
-      if (Number.isFinite(v)) maxVal = Math.max(maxVal, v);
-    }
+    const values = series.map((series) => chartValue(r[series.key]));
+    const max = stacked ? values.reduce((sum, value) => sum + Math.max(0, value), 0) : Math.max(...values);
+    maxVal = Math.max(maxVal, max);
   }
   for (const rf of refs) {
     if (typeof rf.y === 'number') maxVal = Math.max(maxVal, rf.y);
@@ -70,8 +75,39 @@ export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ sp
     return CHART_PALETTE[idx % CHART_PALETTE.length]!;
   };
 
-  const chartType = s.type ?? 'bar';
   const yToPx = (val: number) => pad.top + plotH - (val / niceMax) * plotH;
+
+  if (chartType === 'pie') {
+    const measurement = series[0]!;
+    const slices = rows.map((row, index) => ({
+      label: String(row[xKey] ?? ''),
+      value: Math.max(0, chartValue(row[measurement.key])),
+      color: CHART_PALETTE[index % CHART_PALETTE.length]!,
+    }));
+    const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+    let offset = 0;
+    const stops = slices.map((slice) => {
+      const start = offset;
+      offset += total ? (slice.value / total) * 100 : 0;
+      return `${slice.color} ${start}% ${offset}%`;
+    });
+
+    return (
+      <figure className="adk-doc-card adk-doc-pie">
+        <figcaption>
+          {s.title && <strong>{s.title}</strong>}
+          {s.subtitle && <div>{s.subtitle}</div>}
+        </figcaption>
+        <div role="img" aria-label={s.title || '饼图'} className="adk-doc-pie-plot"
+          style={{ background: total ? `conic-gradient(${stops.join(', ')})` : 'var(--adk-surface-subtle)' }} />
+        <ul>
+          {slices.map((slice, index) => (
+            <li key={index}><i style={{ background: slice.color }} />{slice.label} · {slice.value.toFixed(decimals)} {unit}</li>
+          ))}
+        </ul>
+      </figure>
+    );
+  }
 
   return (
     <div className="adk-doc-card" style={{ padding: '14px 16px' }}>
@@ -146,8 +182,8 @@ export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ sp
           ? series.map((ser, sIdx) => {
               const pts = rows.map((r, rIdx) => {
                 const x = pad.left + ((rIdx + 0.5) / rows.length) * plotW;
-                const y = yToPx(Number(r[ser.key] ?? 0));
-                return { x, y, val: Number(r[ser.key] ?? 0) };
+                const y = yToPx(chartValue(r[ser.key]));
+                return { x, y, val: chartValue(r[ser.key]) };
               });
               const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
               const color = seriesColor(ser, sIdx);
@@ -180,9 +216,10 @@ export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ sp
           : rows.map((r, rIdx) => {
               const catW = plotW / rows.length;
               const groupW = Math.min(catW * 0.68, series.length * 36);
-              const barW = Math.max(10, (groupW - (series.length - 1) * 6) / series.length);
+              const barW = stacked ? groupW : Math.max(2, (groupW - (series.length - 1) * 6) / series.length);
               const groupStart = pad.left + rIdx * catW + (catW - groupW) / 2;
               const label = String(r[xKey] ?? '');
+              let stackBase = 0;
               return (
                 <g
                   key={rIdx}
@@ -200,10 +237,12 @@ export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ sp
                     />
                   )}
                   {series.map((ser, sIdx) => {
-                    const val = Number(r[ser.key] ?? 0);
-                    const barH = Math.max(2, (val / niceMax) * plotH);
-                    const bx = groupStart + sIdx * (barW + 6);
-                    const by = pad.top + plotH - barH;
+                    const val = chartValue(r[ser.key]);
+                    const positive = Math.max(0, val);
+                    const barH = (positive / niceMax) * plotH;
+                    const bx = stacked ? groupStart : groupStart + sIdx * (barW + 6);
+                    const by = yToPx(stackBase + positive);
+                    if (stacked) stackBase += positive;
                     const fill = seriesColor(ser, sIdx);
                     return (
                       <g key={ser.key}>
@@ -218,7 +257,7 @@ export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ sp
                         />
                         <text
                           x={bx + barW / 2}
-                          y={by - 5}
+                          y={stacked ? by + barH / 2 + 3 : by - 5}
                           textAnchor="middle"
                           fontSize={10}
                           fontWeight={s.highlight === ser.key ? 600 : 500}
@@ -294,7 +333,7 @@ export const ChartRenderer: React.FC<{ spec?: Record<string, unknown> }> = ({ sp
               <span style={{ color: seriesColor(ser, sIdx), fontWeight: 600 }}>●</span>{' '}
               {ser.label ?? ser.key}:{' '}
               <strong>
-                {Number(rows[hoverIdx]![ser.key] ?? 0).toFixed(decimals)}
+                {chartValue(rows[hoverIdx]?.[ser.key]).toFixed(decimals)}
                 {unit}
               </strong>
             </span>

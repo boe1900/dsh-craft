@@ -1,12 +1,29 @@
 import schemastery from "@deepseek-ai/schemastery";
+import promises from "node:fs/promises";
+import node_path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { randomUUID } from "node:crypto";
-import node_path from "node:path";
 import node_fs from "node:fs";
-import promises from "node:fs/promises";
 import { z } from "zod";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 const CRAFT_RPC_CHANNEL = '/dsh-craft';
+const CRAFT_EMBED_API_ROUTE = '/dsh-craft/embed';
+const CRAFT_EMBED_WEB_PATH = '/dsh-craft-embed';
+const CRAFT_DOCUMENT_WEB_PATH = '/document';
+const CRAFT_WHITEBOARD_WEB_PATH = '/whiteboard';
+const CRAFT_SLIDES_WEB_PATH = '/slides';
+const CRAFT_ARTBOARD_WEB_PATH = '/artboard';
+const CRAFT_HTML_WEB_PATH = '/html';
+const CRAFT_VERIFY_WEB_PATH = '/verify';
+const CRAFT_ARTIFACT_WEB_PATHS = [
+    CRAFT_DOCUMENT_WEB_PATH,
+    CRAFT_WHITEBOARD_WEB_PATH,
+    CRAFT_SLIDES_WEB_PATH,
+    CRAFT_ARTBOARD_WEB_PATH,
+    CRAFT_HTML_WEB_PATH,
+    CRAFT_VERIFY_WEB_PATH
+];
 function formatAnchor(anchor) {
     switch(anchor.kind){
         case 'slide_block':
@@ -14,7 +31,11 @@ function formatAnchor(anchor) {
         case 'element':
             return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
         case 'block':
-            return `doc block ${anchor.blockId}`;
+            {
+                const target = anchor.target;
+                if (target?.kind === 'whiteboard') return `doc block ${anchor.blockId}, whiteboard ${target.artifactId}, element ${target.elementId}`;
+                return `doc block ${anchor.blockId}${target ? `, Mermaid element ${target.elementId}` : ''}`;
+            }
         case 'whiteboard_node':
             return anchor.elementId ? `whiteboard page ${anchor.pageId}, element ${anchor.elementId}` : `whiteboard page ${anchor.pageId} (${anchor.x ?? 0}, ${anchor.y ?? 0})`;
         case 'verify_item':
@@ -177,10 +198,10 @@ function decodeXmlEntities(input) {
     return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
 }
 function escapeXmlAttr(value) {
-    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 function escapeXmlText(value) {
-    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 function parseAttributes(raw) {
     const attrs = {};
@@ -1131,7 +1152,19 @@ const CommentAnchorSchema = z.discriminatedUnion('kind', [
     z.object({
         kind: z.literal('block'),
         blockId: z.string(),
-        quote: z.string().max(240).optional()
+        quote: z.string().max(240).optional(),
+        target: z.discriminatedUnion('kind', [
+            z.object({
+                kind: z.literal('mermaid'),
+                elementId: z.string()
+            }),
+            z.object({
+                kind: z.literal('whiteboard'),
+                artifactId: z.string(),
+                frameId: z.string().optional(),
+                elementId: z.string()
+            })
+        ]).optional()
     }),
     z.object({
         kind: z.literal('whiteboard_node'),
@@ -3450,6 +3483,13 @@ class ArtifactStore {
             const changedIds = [];
             for (const [id, content] of nextMap)if (prevMap.get(id) !== content) changedIds.push(id);
             for (const id of prevMap.keys())if (!nextMap.has(id)) changedIds.push(`-${id}`);
+            const previousOrder = [
+                ...prevMap.keys()
+            ];
+            const nextOrder = [
+                ...nextMap.keys()
+            ];
+            if (previousOrder.length === nextOrder.length && previousOrder.every((id)=>nextMap.has(id)) && previousOrder.some((id, index)=>id !== nextOrder[index])) recordChange('doc_block', current.id, 'order', previousOrder, nextOrder);
             recordChange('doc_block', current.id, 'xml_summary', {
                 blocks: current.payload.blocks.length
             }, {
@@ -4402,11 +4442,38 @@ function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
         }
     };
 }
+let cachedEmbedHtml = null;
+async function loadEmbedBundleHtml() {
+    if (cachedEmbedHtml) return cachedEmbedHtml;
+    const here = node_path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+        node_path.resolve(here, '../embed/index.html'),
+        node_path.resolve(here, '../../dist/embed/index.html'),
+        node_path.resolve(process.cwd(), 'dist/embed/index.html')
+    ];
+    for (const filePath of candidates)try {
+        const html = await promises.readFile(filePath, 'utf8');
+        if (html) {
+            cachedEmbedHtml = html;
+            return html;
+        }
+    } catch  {}
+    return '<!doctype html><html><body><p style="font-family:sans-serif;padding:20px;color:#71717a">dsh-craft embed bundle (dist/embed/index.html) not found. Please run npm run build.</p></body></html>';
+}
 function makeRpcHandler(ctx, service) {
     return async (endpoint, rawPayload)=>{
         const payload = rawPayload ?? {};
         const sessionId = 'string' == typeof payload.sessionId && payload.sessionId.trim() ? payload.sessionId : void 0;
         try {
+            if ('embedHtml' === endpoint) {
+                const html = await loadEmbedBundleHtml();
+                return {
+                    status: 'ok',
+                    data: {
+                        html
+                    }
+                };
+            }
             if ('list' === endpoint && (true === payload.all || !sessionId)) {
                 const artifacts = await service.listAllArtifacts();
                 return {
@@ -4575,11 +4642,65 @@ function registerHttpFallback(webCtx, rpcHandler) {
                 }));
             }
         }));
+    const serveEmbedRoute = async (req, res)=>{
+        if ('GET' !== req.method && 'HEAD' !== req.method) {
+            res.setHeader('Allow', 'GET, HEAD');
+            res.writeHead(405);
+            res.end();
+            return;
+        }
+        const connection = host_getOptionalService(webCtx, 'connection');
+        const rejection = connection?.requestRejection?.(req);
+        if (void 0 !== rejection) {
+            res.writeHead(rejection);
+            res.end(401 === rejection ? 'unauthorized' : 'forbidden');
+            return;
+        }
+        const html = await loadEmbedBundleHtml();
+        res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache'
+        });
+        if ('HEAD' === req.method) return void res.end();
+        res.end(html);
+    };
+    for (const routePrefix of [
+        CRAFT_EMBED_WEB_PATH,
+        ...CRAFT_ARTIFACT_WEB_PATHS
+    ])webCtx.effect(()=>webServer.register({
+            kind: 'prefix',
+            path: routePrefix,
+            handler: serveEmbedRoute
+        }));
 }
 function apply(ctx, config = {}) {
     const service = createCraftService(ctx, config.artifactsDir ?? '.dsh-artifacts');
     ctx.provide(CRAFT_SERVICE, service);
     const rpcHandler = makeRpcHandler(ctx, service);
+    try {
+        const conn = host_getOptionalService(ctx, 'connection');
+        const disposeFetch = conn?.fetch?.register?.({
+            path: CRAFT_EMBED_API_ROUTE,
+            methods: [
+                'GET',
+                'HEAD'
+            ],
+            requestBody: 'buffered',
+            fetch: async (request)=>{
+                const html = await loadEmbedBundleHtml();
+                return new Response('HEAD' === request.method ? null : html, {
+                    status: 200,
+                    headers: {
+                        'Content-Type': 'text/html; charset=utf-8',
+                        'Cache-Control': 'no-cache'
+                    }
+                });
+            }
+        });
+        if ('function' == typeof disposeFetch) ctx.effect(()=>()=>{
+                disposeFetch();
+            });
+    } catch  {}
     ctx.inject([
         'webServer'
     ], (webCtx)=>{

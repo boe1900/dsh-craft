@@ -1,5 +1,14 @@
 import type { Artifact, CommentAnchor, DiagnosticItem, InspectorTweak } from './schema.js';
 export declare const CRAFT_RPC_CHANNEL = "/dsh-craft";
+export declare const CRAFT_EMBED_API_ROUTE = "/dsh-craft/embed";
+export declare const CRAFT_EMBED_WEB_PATH = "/dsh-craft-embed";
+export declare const CRAFT_DOCUMENT_WEB_PATH = "/document";
+export declare const CRAFT_WHITEBOARD_WEB_PATH = "/whiteboard";
+export declare const CRAFT_SLIDES_WEB_PATH = "/slides";
+export declare const CRAFT_ARTBOARD_WEB_PATH = "/artboard";
+export declare const CRAFT_HTML_WEB_PATH = "/html";
+export declare const CRAFT_VERIFY_WEB_PATH = "/verify";
+export declare const CRAFT_ARTIFACT_WEB_PATHS: readonly ["/document", "/whiteboard", "/slides", "/artboard", "/html", "/verify"];
 export declare const CRAFT_TOOLS: readonly ["artifact_create", "artifact_get", "artifact_patch_slides", "artifact_update_html", "artifact_patch_doc", "artifact_patch_whiteboard", "artifact_patch_verify", "artifact_resolve_comments"];
 export type CraftToolName = (typeof CRAFT_TOOLS)[number];
 export type CraftRpcResult<T> = {

@@ -49,6 +49,15 @@ export const CommentAnchorSchema = z.discriminatedUnion('kind', [
     kind: z.literal('block'),
     blockId: z.string(),
     quote: z.string().max(240).optional(),
+    target: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('mermaid'), elementId: z.string() }),
+      z.object({
+        kind: z.literal('whiteboard'),
+        artifactId: z.string(),
+        frameId: z.string().optional(),
+        elementId: z.string(),
+      }),
+    ]).optional(),
   }),
   z.object({
     kind: z.literal('whiteboard_node'),

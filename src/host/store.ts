@@ -918,6 +918,12 @@ export class ArtifactStore {
       for (const id of prevMap.keys()) {
         if (!nextMap.has(id)) changedIds.push(`-${id}`);
       }
+      const previousOrder = [...prevMap.keys()];
+      const nextOrder = [...nextMap.keys()];
+      if (previousOrder.length === nextOrder.length && previousOrder.every((id) => nextMap.has(id)) &&
+        previousOrder.some((id, index) => id !== nextOrder[index])) {
+        recordChange('doc_block', current.id, 'order', previousOrder, nextOrder);
+      }
       recordChange(
         'doc_block',
         current.id,

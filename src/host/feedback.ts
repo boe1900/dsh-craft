@@ -20,8 +20,13 @@ function formatAnchor(anchor: CommentAnchor): string {
         : `slide ${anchor.slideId}`;
     case 'element':
       return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
-    case 'block':
-      return `doc block ${anchor.blockId}`;
+    case 'block': {
+      const target = anchor.target;
+      if (target?.kind === 'whiteboard') {
+        return `doc block ${anchor.blockId}, whiteboard ${target.artifactId}, element ${target.elementId}`;
+      }
+      return `doc block ${anchor.blockId}${target ? `, Mermaid element ${target.elementId}` : ''}`;
+    }
     case 'whiteboard_node':
       return anchor.elementId
         ? `whiteboard page ${anchor.pageId}, element ${anchor.elementId}`

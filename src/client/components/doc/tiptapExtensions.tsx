@@ -1,24 +1,44 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
+import TaskItem from '@tiptap/extension-task-item';
+import TaskList from '@tiptap/extension-task-list';
 import StarterKit from '@tiptap/starter-kit';
 import {
   sanitizeSafeHref,
   sanitizeSafeImageSrc,
 } from '../../../shared/doc-xml.js';
-import type { DocAsk, DocRef } from '../../../shared/schema.js';
+import type { CommentAnchor, CommentPin, DocAsk, DocRef } from '../../../shared/schema.js';
 import {
   IconCheck,
   KindGlyph,
   kindDisplayName,
 } from '../CraftIcons.js';
-import { ChartRenderer } from './ChartRenderer.js';
+import { DocumentChart } from './DocumentChart.js';
 import { ExcalidrawRenderer } from './ExcalidrawRenderer.js';
 import { MathExpr } from './MathExpr.js';
 import { MermaidRenderer } from './MermaidRenderer.js';
 import { RichInlineXml, type RichInlineContext } from './RichInlineXml.js';
+
+export const DocAnnotationsContext = React.createContext<{
+  comments: CommentPin[];
+  onRequestComment: (anchor: CommentAnchor) => void;
+  whiteboards: Record<string, unknown>;
+} | null>(null);
+
+function diagramAnnotations(
+  context: React.ContextType<typeof DocAnnotationsContext>,
+  blockId: string | undefined,
+  kind: 'mermaid' | 'whiteboard',
+) {
+  return new Set(context?.comments.flatMap((comment) => {
+    const anchor = comment.anchor;
+    return comment.status === 'open' && anchor.kind === 'block' && anchor.blockId === blockId &&
+      anchor.target?.kind === kind ? [anchor.target.elementId] : [];
+  }));
+}
 
 export interface DocEditorBridge {
   getWhiteboards: () => Record<string, unknown>;
@@ -85,6 +105,7 @@ const BLOCK_ATTR_TYPES = [
   'heading',
   'paragraph',
   'bulletList',
+  'taskList',
   'orderedList',
   'blockquote',
   'codeBlock',
@@ -257,6 +278,8 @@ const DocRefView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
   bridgeRef,
   selected,
 }) => {
+  const annotations = useContext(DocAnnotationsContext);
+  let blockId: string | undefined;
   const attrs = node.attrs;
   const targetKind = String(attrs.targetKind || 'document') as DocRef['targetKind'];
   const artifactId = String(attrs.artifactId ?? '');
@@ -289,6 +312,8 @@ const DocRefView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
       if (typeof pos === 'number') {
         const $pos = editor.state.doc.resolve(pos);
         const parent = $pos.parent;
+        const id = $pos.depth ? $pos.node(1).attrs.blockId : undefined;
+        blockId = typeof id === 'string' ? id : undefined;
         const grandparent = $pos.depth >= 2 ? $pos.node($pos.depth - 1) : null;
         if (parent.type.name === 'paragraph' && grandparent?.type.name !== 'docAlert') {
           let nonEmptyCount = 0;
@@ -305,7 +330,7 @@ const DocRefView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
   }
 
   const scene = embed && targetKind === 'whiteboard'
-    ? (bridgeRef.current.getWhiteboards()?.[artifactId] as Record<string, unknown> | undefined)
+    ? ((annotations?.whiteboards ?? bridgeRef.current.getWhiteboards())[artifactId] as Record<string, unknown> | undefined)
     : undefined;
 
   if (embed && targetKind === 'whiteboard' && scene && isStandaloneInParent) {
@@ -320,6 +345,13 @@ const DocRefView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
           frameId={frame || undefined}
           title={label || `Whiteboard · ${artifactId}`}
           onOpenFull={() => bridgeRef.current.onOpenRef(refObj)}
+          commentedElementIds={diagramAnnotations(annotations, blockId, 'whiteboard')}
+          onCommentElement={annotations && blockId ? (elementId, quote) => {
+            annotations.onRequestComment({
+              kind: 'block', blockId, quote: quote.slice(0, 240),
+              target: { kind: 'whiteboard', artifactId, frameId: frame || undefined, elementId },
+            });
+          } : undefined}
         />
       </NodeViewWrapper>
     );
@@ -529,6 +561,7 @@ const DocAlertView: React.FC<NodeViewProps> = ({ node, updateAttributes, selecte
 };
 
 const DocMermaidView: React.FC<NodeViewProps> = ({ node, updateAttributes, selected }) => {
+  const annotations = useContext(DocAnnotationsContext);
   const code = String(node.attrs.code ?? '');
   const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
 
@@ -541,6 +574,13 @@ const DocMermaidView: React.FC<NodeViewProps> = ({ node, updateAttributes, selec
     >
       <MermaidRenderer
         code={code}
+        commentedElementIds={diagramAnnotations(annotations, blockId, 'mermaid')}
+        onCommentElement={annotations && blockId ? (elementId, quote) => {
+          annotations.onRequestComment({
+            kind: 'block', blockId, quote: quote.slice(0, 240),
+            target: { kind: 'mermaid', elementId },
+          });
+        } : undefined}
         onSaveCode={(next) => updateAttributes({ code: next })}
       />
     </NodeViewWrapper>
@@ -550,69 +590,14 @@ const DocMermaidView: React.FC<NodeViewProps> = ({ node, updateAttributes, selec
 const DocChartView: React.FC<NodeViewProps> = ({ node, updateAttributes, selected }) => {
   const specJson = String(node.attrs.specJson ?? '{}');
   const blockId = node.attrs.blockId ? String(node.attrs.blockId) : undefined;
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(specJson);
-
-  useEffect(() => setDraft(specJson), [specJson]);
-
-  const parsedSpec = useMemo(() => {
-    try {
-      return JSON.parse(specJson) as Record<string, unknown>;
-    } catch {
-      return undefined;
-    }
-  }, [specJson]);
-
   return (
     <NodeViewWrapper
       as="div"
-      className={`adk-doc-rich-hover ${selected ? 'is-selected' : ''}`}
+      className={selected ? 'is-selected' : undefined}
       data-block-id={blockId}
       contentEditable={false}
     >
-      {editing ? (
-        <div className="adk-doc-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <textarea
-            className="adk-input"
-            style={{ width: '100%', minHeight: 160, fontFamily: 'var(--adk-font-mono)', fontSize: 12, padding: 8 }}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-            <button
-              type="button"
-              className="adk-btn adk-btn-sm"
-              onClick={() => {
-                setDraft(specJson);
-                setEditing(false);
-              }}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className="adk-btn adk-btn-primary adk-btn-sm"
-              onClick={() => {
-                updateAttributes({ specJson: draft });
-                setEditing(false);
-              }}
-            >
-              应用配置
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <button
-            type="button"
-            className="adk-doc-rich-action adk-doc-rich-hover-btn"
-            onClick={() => setEditing(true)}
-          >
-            编辑配置
-          </button>
-          <ChartRenderer spec={parsedSpec} />
-        </>
-      )}
+      <DocumentChart source={specJson} onSave={(next) => updateAttributes({ specJson: next })} />
     </NodeViewWrapper>
   );
 };
@@ -1182,6 +1167,8 @@ export function createArtideckExtensions(bridgeRef: React.MutableRefObject<DocEd
       codeBlock: { HTMLAttributes: { class: 'adk-doc-codeblock' } },
       blockquote: { HTMLAttributes: { class: 'adk-doc-blockquote' } },
     }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
     ArtideckBlockAttrExtension,
     UnderlineMark,
     HighlightMark,

@@ -71,6 +71,25 @@ describe('Comment Unread Guard, Verify Reject lock, and feedback formatting', ()
     expect(resolved.comments[0]?.waitingOn).toBe('human');
   });
 
+  it('persists diagram anchors by block ID through a document reorder', async () => {
+    const { artifact } = await store.create({
+      id: 'diagram-doc', sessionId: 'sess_1', title: 'Diagram',
+      payload: { kind: 'document', xml: '<doc><h2 id="h1">Title</h2><mermaid id="m1">sequenceDiagram</mermaid></doc>', blocks: [] },
+    });
+    const anchor = { kind: 'block', blockId: 'm1', quote: '边缘探针',
+      target: { kind: 'mermaid', elementId: 'participant:Edge' } } as const;
+    const commented = await store.addComment({
+      artifactId: artifact.id, expectedRev: artifact.rev, anchor, body: '核对参与者',
+    });
+    const reordered = await store.applyUserEdit({
+      artifactId: artifact.id, sessionId: 'sess_1', expectedRev: commented.rev,
+      mutation: { kind: 'doc_xml_replace', xml: '<doc><mermaid id="m1">sequenceDiagram</mermaid><h2 id="h1">Title</h2></doc>' },
+    });
+    expect(reordered.comments[0]?.anchor).toEqual(anchor);
+    expect(reordered.pendingHumanChanges.find((item) => item.field === 'order')?.currentValue).toEqual(['m1', 'h1']);
+    expect(buildFeedbackNoticeText(reordered)).toContain('Mermaid element participant:Edge');
+  });
+
   it('keeps Verify claim rejected until human passes it and blocks comment resolve', async () => {
     const { artifact } = await store.create({
       id: 'ver-reject',

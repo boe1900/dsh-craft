@@ -1246,11 +1246,6 @@ html.dark {
   margin: 3px 0;
 }
 
-.adk-doc-menu-outline {
-  width: min(280px, 76vw);
-}
-
-.adk-doc-source-label,
 .adk-doc-status {
   color: var(--adk-ink-2);
   font-size: 12px;
@@ -1272,7 +1267,7 @@ html.dark {
 }
 
 .adk-doc-reader-wrap {
-  max-width: 1210px;
+  max-width: 1368px;
   min-height: 100%;
   margin: 0 auto;
   padding: 76px 24px 80px;
@@ -1284,6 +1279,89 @@ html.dark {
 
 .adk-doc-paper {
   min-width: 0;
+}
+
+.adk-doc-pie { margin: 0; padding: 14px; }
+.adk-doc-pie-plot { width: min(240px, 100%); aspect-ratio: 1; border-radius: 50%; margin: 12px auto; }
+.adk-doc-pie ul { display: flex; flex-wrap: wrap; gap: 8px 16px; list-style: none; padding: 0; font-size: 12px; }
+.adk-doc-pie li i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+.adk-doc-chart-workbench {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--adk-border);
+  border-radius: 10px;
+}
+
+.adk-doc-chart-toolbar, .adk-doc-chart-form-actions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.adk-doc-chart-edit {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  background: var(--adk-surface-2);
+  border-radius: 8px;
+}
+
+.adk-doc-chart-edit > .adk-seg { justify-self: start; }
+
+.adk-doc-chart-series {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.adk-doc-chart-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 8px;
+}
+
+.adk-doc-chart-form label { display: grid; gap: 4px; font-size: 12px; }
+.adk-doc-chart-form .adk-input { width: 100%; }
+.adk-doc-chart-form-actions { grid-column: 1 / -1; justify-content: flex-end; }
+.adk-doc-chart-workbench pre { max-height: 320px; }
+
+.adk-doc-block-controls {
+  position: absolute;
+  right: 100%;
+  z-index: 12;
+}
+
+.adk-doc-block-handle {
+  min-width: 23px;
+  height: 24px;
+  padding: 0;
+  font-size: 15px;
+  cursor: grab;
+}
+
+.adk-doc-block-menu {
+  left: 0;
+  right: auto;
+}
+
+.adk-diagram-target { cursor: crosshair; }
+.adk-diagram-target:hover,
+.adk-diagram-target:focus-visible,
+.adk-diagram-commented { filter: drop-shadow(0 0 2px var(--adk-accent)); }
+
+.adk-doc-drop-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 13;
+  height: 2px;
+  background: var(--adk-accent);
+  pointer-events: none;
 }
 
 .adk-doc-toc,
@@ -1348,10 +1426,10 @@ html.dark {
   opacity: 1;
 }
 
-@container adk-doc (min-width: 720px) {
+@container adk-doc (min-width: 1116px) {
   .adk-doc-reader-wrap {
-    grid-template-columns: 28px minmax(0, 656px) 28px;
-    column-gap: 28px;
+    grid-template-columns: 40px minmax(0, 656px) 40px;
+    column-gap: 30px;
   }
 
   .adk-doc-toc {
@@ -1370,9 +1448,11 @@ html.dark {
 
 @container adk-doc (min-width: 980px) {
   .adk-doc-reader-wrap[data-has-comments='true'] {
-    grid-template-columns: 48px minmax(0, 656px) minmax(190px, 320px);
-    column-gap: clamp(24px, 4cqi, 52px);
+    grid-template-columns: 40px minmax(0, 656px) minmax(190px, min(28cqi, 320px));
+    column-gap: clamp(24px, 4cqi, 56px);
   }
+
+  .adk-doc-reader-wrap[data-has-comments='true'] .adk-doc-paper { grid-column: 2; }
 
   .adk-doc-reader-wrap[data-has-comments='true'] .adk-doc-margin-rail {
     display: block;
@@ -1385,6 +1465,45 @@ html.dark {
     gap: 6px;
     position: absolute;
     inset-inline: 0;
+  }
+}
+
+@container adk-doc (min-width: 1484px) {
+  .adk-doc-reader-wrap,
+  .adk-doc-reader-wrap[data-has-comments='true'] {
+    grid-template-columns: 220px minmax(0, 656px) minmax(190px, 320px);
+    column-gap: 48px;
+  }
+
+  .adk-doc-toc-item {
+    width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding: 5px 8px;
+    color: var(--adk-muted);
+    border-radius: 6px;
+  }
+
+  .adk-doc-toc-item[data-level='3'] { padding-left: 20px; }
+  .adk-doc-toc-item[data-level='4'] { padding-left: 32px; }
+  .adk-doc-toc-item::before { display: none; }
+
+  .adk-doc-toc-item span {
+    position: static;
+    width: auto;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+  }
+
+  .adk-doc-toc-item[aria-current],
+  .adk-doc-toc-item:hover,
+  .adk-doc-toc-item:focus-visible {
+    background: var(--adk-surface-subtle);
+    color: var(--adk-ink);
   }
 }
 
@@ -1950,7 +2069,7 @@ html.dark {
 
 @container adk-doc (max-width: 719px) {
   .adk-doc-reader-wrap {
-    padding: 44px clamp(16px, 5cqi, 36px) 80px;
+    padding: 44px clamp(25px, 5cqi, 36px) 80px;
   }
 
   .adk-doc-prosemirror .ProseMirror > h1:first-child {

@@ -1,7 +1,12 @@
 import React from 'react';
 import { Extension, Mark, Node } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
-import type { DocAsk, DocRef } from '../../../shared/schema.js';
+import type { CommentAnchor, CommentPin, DocAsk, DocRef } from '../../../shared/schema.js';
+export declare const DocAnnotationsContext: React.Context<{
+    comments: CommentPin[];
+    onRequestComment: (anchor: CommentAnchor) => void;
+    whiteboards: Record<string, unknown>;
+} | null>;
 export interface DocEditorBridge {
     getWhiteboards: () => Record<string, unknown>;
     getAsks?: () => DocAsk[];

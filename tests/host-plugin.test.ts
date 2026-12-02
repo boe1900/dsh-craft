@@ -302,4 +302,106 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     ).toBe(true);
     expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(8);
   });
+
+  it('serves the built React 19 + @haklex embed bundle on both connection.fetch and webServer routes', async () => {
+    const fetchRoutes: Array<{
+      path: string;
+      methods: readonly string[];
+      fetch: (request: Request) => Promise<Response>;
+    }> = [];
+    const webRoutes: Array<{
+      path: string;
+      handler: (req: unknown, res: unknown) => Promise<void>;
+    }> = [];
+
+    const ctx = new Context();
+    const anyCtx = ctx as unknown as {
+      provide(key: string, value: unknown): void;
+      plugin(p: unknown, cfg?: unknown): Promise<unknown>;
+    };
+
+    let rejectStatus: number | undefined;
+    anyCtx.provide('webServer', {
+      register(route: { path: string; handler: (req: unknown, res: unknown) => Promise<void> }) {
+        webRoutes.push(route);
+        return () => {};
+      },
+    });
+    anyCtx.provide('connection', {
+      requestRejection: () => rejectStatus,
+      fetch: {
+        register(route: {
+          path: string;
+          methods: readonly string[];
+          fetch: (request: Request) => Promise<Response>;
+        }) {
+          fetchRoutes.push(route);
+          return () => {};
+        },
+      },
+    });
+
+    await anyCtx.plugin(hostPlugin, { artifactsDir: '.dsh-artifacts' });
+
+    const embedFetch = fetchRoutes.find((r) => r.path === '/dsh-craft/embed');
+    expect(embedFetch).toBeDefined();
+    const fetchRes = await embedFetch!.fetch(new Request('http://localhost/api/dsh-craft/embed'));
+    expect(fetchRes.status).toBe(200);
+    expect(fetchRes.headers.get('content-type')).toContain('text/html');
+    const html = await fetchRes.text();
+    expect(html).toContain('<div id="root"></div>');
+
+    for (const prefix of [
+      '/dsh-craft-embed',
+      '/document',
+      '/whiteboard',
+      '/slides',
+      '/artboard',
+      '/html',
+      '/verify',
+    ]) {
+      expect(webRoutes.some((r) => r.path === prefix)).toBe(true);
+    }
+
+    const embedWeb = webRoutes.find((r) => r.path === '/document');
+    expect(embedWeb).toBeDefined();
+
+    // Verify unauthorized request rejection via connection.requestRejection.
+    rejectStatus = 401;
+    let statusCode = 0;
+    let resBody = '';
+    await embedWeb!.handler(
+      { method: 'GET', url: '/dsh-craft-embed' },
+      {
+        setHeader: () => {},
+        writeHead: (code: number) => {
+          statusCode = code;
+        },
+        end: (chunk?: string) => {
+          resBody = chunk ?? '';
+        },
+      },
+    );
+    expect(statusCode).toBe(401);
+    expect(resBody).toBe('unauthorized');
+
+    // Verify authorized request serves the built embed bundle.
+    rejectStatus = undefined;
+    statusCode = 0;
+    resBody = '';
+    await embedWeb!.handler(
+      { method: 'GET', url: '/dsh-craft-embed' },
+      {
+        setHeader: () => {},
+        writeHead: (code: number) => {
+          statusCode = code;
+        },
+        end: (chunk?: string) => {
+          resBody = chunk ?? '';
+        },
+      },
+    );
+    expect(statusCode).toBe(200);
+    expect(resBody).toContain('<div id="root"></div>');
+  });
 });

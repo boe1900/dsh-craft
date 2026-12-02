@@ -19,7 +19,7 @@ function describeAnchor(anchor: CommentAnchor): string {
     case 'element':
       return `${anchor.variantId} · ${anchor.selector}`;
     case 'block':
-      return `块 #${anchor.blockId}`;
+      return `块 #${anchor.blockId}${anchor.target && anchor.quote ? ` · ${anchor.quote}` : ''}`;
     case 'whiteboard_node':
       return anchor.elementId
         ? `白板 ${anchor.pageId} · ${anchor.elementId}`

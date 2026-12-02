@@ -26,6 +26,6 @@ export interface ArtideckChartSpec {
     data?: Array<Record<string, unknown>>;
 }
 export declare const ChartRenderer: React.FC<{
-    spec?: Record<string, unknown>;
+    spec: ArtideckChartSpec;
 }>;
 export {};

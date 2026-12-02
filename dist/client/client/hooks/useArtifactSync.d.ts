@@ -86,7 +86,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 hidden: boolean;
                 notes: string;
                 blocks: {
-                    type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                    type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
@@ -262,7 +262,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 codeLang?: string | undefined;
@@ -406,6 +406,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                target?: {
+                    kind: "mermaid";
+                    elementId: string;
+                } | {
+                    kind: "whiteboard";
+                    elementId: string;
+                    artifactId: string;
+                    frameId?: string | undefined;
+                } | undefined;
             } | {
                 kind: "whiteboard_node";
                 pageId: string;
@@ -476,7 +485,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 hidden: boolean;
                 notes: string;
                 blocks: {
-                    type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                    type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
@@ -652,7 +661,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 codeLang?: string | undefined;
@@ -796,6 +805,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                target?: {
+                    kind: "mermaid";
+                    elementId: string;
+                } | {
+                    kind: "whiteboard";
+                    elementId: string;
+                    artifactId: string;
+                    frameId?: string | undefined;
+                } | undefined;
             } | {
                 kind: "whiteboard_node";
                 pageId: string;
@@ -862,7 +880,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 hidden: boolean;
                 notes: string;
                 blocks: {
-                    type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                    type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
@@ -1038,7 +1056,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 codeLang?: string | undefined;
@@ -1182,6 +1200,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                target?: {
+                    kind: "mermaid";
+                    elementId: string;
+                } | {
+                    kind: "whiteboard";
+                    elementId: string;
+                    artifactId: string;
+                    frameId?: string | undefined;
+                } | undefined;
             } | {
                 kind: "whiteboard_node";
                 pageId: string;
@@ -1248,7 +1275,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 hidden: boolean;
                 notes: string;
                 blocks: {
-                    type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
+                    type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
@@ -1424,7 +1451,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
         } | {
             kind: "document";
             blocks: {
-                type: "code" | "quote" | "callout" | "mermaid" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
+                type: "code" | "quote" | "mermaid" | "callout" | "math" | "image" | "steps" | "heading" | "paragraph" | "list" | "checklist" | "chart" | "details" | "table" | "hr" | "footnote_section";
                 blockId: string;
                 markdown: string;
                 codeLang?: string | undefined;
@@ -1568,6 +1595,15 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                target?: {
+                    kind: "mermaid";
+                    elementId: string;
+                } | {
+                    kind: "whiteboard";
+                    elementId: string;
+                    artifactId: string;
+                    frameId?: string | undefined;
+                } | undefined;
             } | {
                 kind: "whiteboard_node";
                 pageId: string;

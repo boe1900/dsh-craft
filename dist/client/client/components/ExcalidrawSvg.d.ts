@@ -49,5 +49,7 @@ export declare const ExcalidrawSvgLayers: React.FC<{
     selectedId?: string | null;
     markerId?: string;
     onElementMouseDown?: (e: React.MouseEvent, el: ExcalidrawElementLike) => void;
+    onCommentElement?: (elementId: string, label: string) => void;
+    commentedElementIds?: ReadonlySet<string>;
     onElementDoubleClick?: (e: React.MouseEvent, el: ExcalidrawElementLike) => void;
 }>;

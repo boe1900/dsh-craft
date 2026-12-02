@@ -6,6 +6,22 @@ import type {
 } from './schema.js';
 
 export const CRAFT_RPC_CHANNEL = '/dsh-craft';
+export const CRAFT_EMBED_API_ROUTE = '/dsh-craft/embed';
+export const CRAFT_EMBED_WEB_PATH = '/dsh-craft-embed';
+export const CRAFT_DOCUMENT_WEB_PATH = '/document';
+export const CRAFT_WHITEBOARD_WEB_PATH = '/whiteboard';
+export const CRAFT_SLIDES_WEB_PATH = '/slides';
+export const CRAFT_ARTBOARD_WEB_PATH = '/artboard';
+export const CRAFT_HTML_WEB_PATH = '/html';
+export const CRAFT_VERIFY_WEB_PATH = '/verify';
+export const CRAFT_ARTIFACT_WEB_PATHS = [
+  CRAFT_DOCUMENT_WEB_PATH,
+  CRAFT_WHITEBOARD_WEB_PATH,
+  CRAFT_SLIDES_WEB_PATH,
+  CRAFT_ARTBOARD_WEB_PATH,
+  CRAFT_HTML_WEB_PATH,
+  CRAFT_VERIFY_WEB_PATH,
+] as const;
 
 export const CRAFT_TOOLS = [
   'artifact_create',

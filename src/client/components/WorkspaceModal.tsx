@@ -11,7 +11,6 @@ import {
   IconClose,
   IconComment,
   IconExpand,
-  IconPin,
   IconSliders,
   KindGlyph,
 } from './CraftIcons.js';
@@ -45,6 +44,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [activeArtifactId, setActiveArtifactId] = useState(initialArtifactId);
   const [history, setHistory] = useState<string[]>([]);
   const [autoWhiteboards, setAutoWhiteboards] = useState<Record<string, unknown>>({});
+  const [editingDocumentId, setEditingDocumentId] = useState<string>();
 
   useEffect(() => {
     setActiveArtifactId(initialArtifactId);
@@ -122,7 +122,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
   const [focusedCommentId, setFocusedCommentId] = useState<string>();
   const documentFrameRef = useRef<HTMLIFrameElement>(null);
-  const [selectedSlideId, setSelectedSlideId] = useState<string | null>(null);
+  const htmlFrameRef = useRef<HTMLIFrameElement>(null);
+  const [whiteboardLocation, setWhiteboardLocation] = useState<{ pageId: string; commentId: string }>();
+  const [selectedSlideId, setSelectedSlideId] = useState<string | null>(() => standalone ? new URLSearchParams(window.location.search).get('page') : null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
@@ -132,7 +134,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     document.title = `${artifact.title || artifact.id} · DSH Craft`;
     const nextPath = `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`;
     if (window.location.pathname !== nextPath) {
-      window.history.replaceState(null, '', nextPath);
+      const url = new URL(window.location.href);
+      url.pathname = nextPath;
+      window.history.replaceState(null, '', url);
     }
   }, [standalone, artifact?.id, artifact?.title, artifact?.payload.kind]);
 
@@ -141,6 +145,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     setPinMode(false);
     setPendingAnchor(null);
     setFocusedCommentId(undefined);
+    setWhiteboardLocation(undefined);
     if (artifact?.payload.kind === 'html') {
       const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
       const openComments = artifact.comments.filter((c) => c.status === 'open').length;
@@ -154,19 +159,19 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   }, [artifact?.id, artifact?.payload.kind, compact]);
 
   const handleRequestComment = (anchor: CommentAnchor) => {
-    if (anchor.kind === 'whiteboard_node') setPinMode(false);
+    if (anchor.kind === 'whiteboard_node' || anchor.kind === 'slide_block') setPinMode(false);
     setPendingAnchor(anchor);
     setFocusedCommentId(undefined);
     setSidebarTab('comments');
     setDrawerOpen(true);
   };
 
-  const handleSubmitFeedback = async () => {
+  const handleSubmitFeedback = async (expectedRev?: number) => {
     if (!artifact || submitting) return;
     setSubmitting(true);
     setSubmitMessage(null);
     try {
-      const res = await submitFeedback({ action: 'submit' });
+      const res = await submitFeedback({ action: 'submit' }, expectedRev);
       if (res?.wake.delivered) {
         setSubmitMessage(`已提交反馈并唤醒 Agent (${res.wake.mode})`);
       } else {
@@ -179,6 +184,21 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     }
   };
 
+  const selectSlide = (id: string) => {
+    setSelectedSlideId(id);
+    setSelectedBlockId(null);
+    if (standalone) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('page', id);
+      window.history.replaceState(null, '', url);
+    }
+  };
+
+  const toggleCommentList = () => {
+    setDrawerOpen(sidebarTab !== 'comments' || !drawerOpen);
+    setSidebarTab('comments');
+  };
+
   const renderMainContent = (art: Artifact) => {
     switch (art.payload.kind) {
       case 'slides':
@@ -186,9 +206,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           <SlidesView
             artifact={art}
             payload={art.payload}
-            pinMode={pinMode}
             standalone={standalone}
-            onTogglePinMode={() => setPinMode((enabled) => !enabled)}
+            onOpenComments={toggleCommentList}
+            onEnterPlayback={() => setDrawerOpen(false)}
             onToggleAdjustments={() => {
               setDrawerOpen(sidebarTab !== 'tweaks' || !drawerOpen);
               setSidebarTab('tweaks');
@@ -196,10 +216,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             autoWhiteboards={autoWhiteboards}
             selectedSlideId={selectedSlideId ?? art.payload.slides[0]?.slideId ?? null}
             selectedBlockId={selectedBlockId}
-            onSelectSlide={(id) => {
-              setSelectedSlideId(id);
-              setSelectedBlockId(null);
-            }}
+            onSelectSlide={selectSlide}
             onSelectBlock={(id) => setSelectedBlockId(id)}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
@@ -210,17 +227,24 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       case 'html':
         return (
           <HtmlBenchView
+            key={art.id}
             artifact={art}
             payload={art.payload}
             pinMode={pinMode}
             onCommitEdit={commitEdit}
-            onRequestComment={handleRequestComment}
+            frameRef={htmlFrameRef}
+            onTogglePick={() => setPinMode((enabled) => !enabled)}
+            onToggleComments={toggleCommentList}
+            onAddFeedback={addComment}
+            onSubmitFeedback={handleSubmitFeedback}
             onReportDiagnostics={reportDiagnostics}
           />
         );
       case 'document':
         return (
           <DocumentView
+            editing={editingDocumentId === art.id}
+            standalone={standalone}
             artifact={art}
             payload={art.payload}
             frameRef={documentFrameRef}
@@ -236,7 +260,11 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       case 'whiteboard':
         return (
           <WhiteboardView
+            key={art.id}
             artifact={art}
+            location={whiteboardLocation}
+            onChangePage={() => setWhiteboardLocation(undefined)}
+            onToggleComments={toggleCommentList}
             payload={art.payload}
             pinMode={pinMode}
             onCommitEdit={commitEdit}
@@ -267,6 +295,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     (artifact?.diagnostics.runtimeIssues.length ?? 0);
   const openCommentsCount = artifact?.comments.filter((c) => c.status === 'open').length ?? 0;
   const isDocument = artifact?.payload.kind === 'document';
+  const isHtml = artifact?.payload.kind === 'html';
+  const isWhiteboard = artifact?.payload.kind === 'whiteboard';
   const supportsTweaks =
     artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
   const submitButton = (
@@ -303,6 +333,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     <div
       className={compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full'}
       data-document={isDocument ? '' : undefined}
+      data-artifact-kind={artifact?.payload.kind}
       style={
         standalone
           ? { height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column' }
@@ -345,17 +376,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-          {artifact?.payload.kind === 'html' && (
-            <button
-              type="button"
-              className={`adk-btn adk-btn-sm ${pinMode ? 'adk-btn-accent' : ''}`}
-              onClick={() => setPinMode((v) => !v)}
-              title="点击画布元素添加批注"
-            >
-              <IconPin size={12} />
-              {pinMode ? '批注中' : '批注'}
-            </button>
-          )}
 
           <button
             type="button"
@@ -369,7 +389,18 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             </span>
           </button>
 
-          {slidesPayload && submitButton}
+          {(slidesPayload || isDocument || isWhiteboard) && submitButton}
+
+          {isDocument && (
+            <button
+              type="button"
+              className={`adk-btn adk-btn-sm ${editingDocumentId === artifact?.id ? 'adk-btn-primary' : ''}`}
+              aria-pressed={editingDocumentId === artifact?.id}
+              onClick={() => setEditingDocumentId(editingDocumentId === artifact?.id ? undefined : artifact?.id)}
+            >
+              {editingDocumentId === artifact?.id ? '完成' : '编辑'}
+            </button>
+          )}
 
           {!standalone && artifact && (
             <a
@@ -456,7 +487,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
                   </button>
                 )}
               </div>
-              {(compact || isDocument) && (
+              {(compact || isDocument || isHtml || isWhiteboard) && (
                 <button
                   type="button"
                   className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
@@ -475,12 +506,28 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
                   comments={artifact.comments}
                   pendingAnchor={pendingAnchor}
                   focusedCommentId={focusedCommentId}
-                  onLocateComment={isDocument ? ({ id, anchor }) => {
-                    documentFrameRef.current?.contentWindow?.postMessage(
-                      { source: 'dsh-craft-parent', type: 'LOCATE_DOC_COMMENT', comment: { id, anchor } },
-                      window.location.origin,
-                    );
-                  } : undefined}
+                  onLocateComment={({ id, anchor }) => {
+                    if (anchor.kind === 'block' && isDocument) {
+                      if ((documentFrameRef.current?.clientWidth ?? 0) < 1100) setDrawerOpen(false);
+                      documentFrameRef.current?.contentWindow?.postMessage(
+                        { source: 'dsh-craft-parent', type: 'LOCATE_DOC_COMMENT', comment: { id, anchor } },
+                        window.location.origin,
+                      );
+                    } else if (anchor.kind === 'slide_block') {
+                      selectSlide(anchor.slideId);
+                      setSelectedBlockId(anchor.blockIds[0] ?? null);
+                      if (compact) setDrawerOpen(false);
+                    } else if (anchor.kind === 'whiteboard_node') {
+                      setWhiteboardLocation({ pageId: anchor.pageId, commentId: id });
+                      if (compact) setDrawerOpen(false);
+                    } else if (isHtml && (anchor.kind === 'element' || anchor.kind === 'html_page')) {
+                      if (compact) setDrawerOpen(false);
+                      htmlFrameRef.current?.contentWindow?.postMessage({
+                        target: 'dsh-craft-iframe', type: 'LOCATE_HTML_COMMENT',
+                        selector: anchor.kind === 'element' ? anchor.selector : undefined,
+                      }, '*');
+                    }
+                  }}
                   onCancelPending={() => setPendingAnchor(null)}
                   onCreateComment={async (anchor, body) => Boolean(await addComment(anchor, body))}
                   onReplyComment={async (commentId, body) => Boolean(await replyComment(commentId, body))}
@@ -519,22 +566,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         )}
       </div>
 
-      {slidesPayload && submitMessage && <div role="status" className="adk-slides-feedback-status">{submitMessage}</div>}
-      {!slidesPayload && <div className="adk-modal-footer">
-        <div
-          style={{
-            fontSize: 12,
-            color: 'var(--adk-muted)',
-            minWidth: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {submitMessage ?? '所有编辑与批注已即时保存；就绪后可提交给 Agent 处理。'}
-        </div>
-        {submitButton}
-      </div>}
+      {submitMessage && <div role="status" className="adk-slides-feedback-status">{submitMessage}</div>}
+
     </div>
   );
 };

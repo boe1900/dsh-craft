@@ -7,6 +7,8 @@
  * - Uncaught runtime error / unhandled rejection reporting
  * - Content size & overflow measurement
  */
+import { RYUGI_HTML_RUNTIME } from './ryugi-html-runtime.js';
+
 export function buildIframeBridgeSource(options: {
   variantId?: string;
   props?: Record<string, unknown>;
@@ -30,7 +32,7 @@ export function buildIframeBridgeSource(options: {
   var VARIANT_ID = ${safeJson(options.variantId ?? 'main')};
   window.__CRAFT_PROPS__ = ${safeJson(options.props ?? {})};
   window.ryugiProps = window.__CRAFT_PROPS__;
-  window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
+  window.ryugiTweaks = window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
 
   var inspectMode = false;
   var hoverBox = null;
@@ -38,7 +40,7 @@ export function buildIframeBridgeSource(options: {
 
   function applyTweaks(tweaks) {
     if (!tweaks || typeof tweaks !== 'object') return;
-    window.__CRAFT_TWEAKS__ = tweaks;
+    window.ryugiTweaks = window.__CRAFT_TWEAKS__ = tweaks;
     var root = document.documentElement;
     for (var key in tweaks) {
       if (!Object.prototype.hasOwnProperty.call(tweaks, key)) continue;
@@ -48,6 +50,7 @@ export function buildIframeBridgeSource(options: {
     }
     try {
       document.dispatchEvent(new CustomEvent('craft-tweaks', { detail: tweaks }));
+      document.dispatchEvent(new CustomEvent('ryugi-tweaks', { detail: tweaks }));
     } catch (_) {}
   }
 
@@ -59,6 +62,12 @@ export function buildIframeBridgeSource(options: {
       var el = document.getElementById(id);
       if (!el) continue;
       var val = state[id];
+      var custom = el.getAttribute('data-ryugi-control');
+      if (custom) {
+        el[custom] = val;
+        el.dispatchEvent(new CustomEvent('ryugi-change', { bubbles: true, detail: { [custom]: val } }));
+        continue;
+      }
       if (el.type === 'checkbox' || el.type === 'radio') {
         el.checked = Boolean(val);
       } else {
@@ -72,10 +81,13 @@ export function buildIframeBridgeSource(options: {
 
   function collectControlState() {
     var out = {};
-    var els = document.querySelectorAll('input[id], select[id], textarea[id]');
+    var els = document.querySelectorAll('input[id], select[id], textarea[id], [data-ryugi-control][id]');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (el.type === 'checkbox' || el.type === 'radio') {
+      var custom = el.getAttribute('data-ryugi-control');
+      if (custom) {
+        out[el.id] = el[custom];
+      } else if (el.type === 'checkbox' || el.type === 'radio') {
         out[el.id] = Boolean(el.checked);
       } else if (el.type === 'range' || el.type === 'number') {
         var n = Number(el.value);
@@ -92,7 +104,7 @@ export function buildIframeBridgeSource(options: {
     if (artId) return '[data-art-id="' + artId.replace(/"/g, '\\"') + '"]';
     var testId = el.getAttribute && el.getAttribute('data-testid');
     if (testId) return '[data-testid="' + testId.replace(/"/g, '\\"') + '"]';
-    if (el.id) return '#' + el.id;
+    if (el.id) return '#' + CSS.escape(el.id);
     var parts = [];
     var cur = el;
     while (cur && cur.nodeType === 1 && cur.tagName !== 'HTML' && parts.length < 5) {
@@ -147,14 +159,16 @@ export function buildIframeBridgeSource(options: {
   document.addEventListener('input', function () {
     if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
   }, true);
+  for (var eventType of ['ryugi-change', 'craft-control-snapshot']) {
+    document.addEventListener(eventType, function () {
+      if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
+    });
+  }
   document.addEventListener('change', function () {
     if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
   }, true);
 
-  document.addEventListener('mousemove', function (e) {
-    if (!inspectMode) return;
-    var target = document.elementFromPoint(e.clientX, e.clientY);
-    if (!target || target === hoverBox || target === document.documentElement) return;
+  function highlight(target) {
     var rect = target.getBoundingClientRect();
     var box = ensureHoverBox();
     box.style.display = 'block';
@@ -162,6 +176,12 @@ export function buildIframeBridgeSource(options: {
     box.style.top = rect.top + 'px';
     box.style.width = rect.width + 'px';
     box.style.height = rect.height + 'px';
+  }
+
+  document.addEventListener('mousemove', function (e) {
+    if (!inspectMode) return;
+    var target = document.elementFromPoint(e.clientX, e.clientY);
+    if (target && target !== hoverBox && target !== document.documentElement) highlight(target);
   }, true);
 
   document.addEventListener('click', function (e) {
@@ -173,7 +193,12 @@ export function buildIframeBridgeSource(options: {
     var vw = Math.max(window.innerWidth, 1);
     var vh = Math.max(window.innerHeight, 1);
     var text = (target.innerText || target.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    var rect = target.getBoundingClientRect();
     post('ELEMENT_PICKED', {
+      viewport: { w: vw, h: vh },
+      rect: { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
+      route: location.pathname === 'srcdoc' ? '/' : location.pathname || '/',
+      tag: target.tagName.toLowerCase(),
       selector: computeSelector(target),
       reactComponent: findReactComponent(target),
       quote: text || undefined,
@@ -190,10 +215,19 @@ export function buildIframeBridgeSource(options: {
 
   window.addEventListener('message', function (e) {
     var msg = e.data;
-    if (!msg || msg.target !== 'dsh-craft-iframe') return;
+    if (e.source !== window.parent || !msg || msg.target !== 'dsh-craft-iframe') return;
     if (msg.type === 'SET_INSPECT_MODE') {
       inspectMode = Boolean(msg.enabled);
       if (!inspectMode && hoverBox) hoverBox.style.display = 'none';
+    } else if (msg.type === 'LOCATE_HTML_COMMENT') {
+      var found;
+      try { found = msg.selector ? document.querySelector(msg.selector) : document.body; } catch (_) { return; }
+      if (!found) return;
+      found.scrollIntoView({ block: 'center', behavior: 'instant' });
+      requestAnimationFrame(function () {
+        highlight(found);
+        setTimeout(function () { if (!inspectMode && hoverBox) hoverBox.style.display = 'none'; }, 1800);
+      });
     } else if (msg.type === 'RESTORE_STATE') {
       restoreControlState(msg.controlState);
     } else if (msg.type === 'APPLY_TWEAKS') {
@@ -240,7 +274,8 @@ export function injectIframeBridge(
   html: string,
   options: Parameters<typeof buildIframeBridgeSource>[0],
 ): string {
-  const snippet = buildIframeBridgeSource(options);
+  const runtime = /<ryugi-[a-z]|<meta\b[^>]*\bryugi-ui\b/i.test(html) ? RYUGI_HTML_RUNTIME : '';
+  const snippet = runtime + buildIframeBridgeSource(options);
   const section = /<(?:head|body)\b[^>]*>/i;
   if (section.test(html)) {
     return html.replace(section, (opening) => `${opening}\n${snippet}`);

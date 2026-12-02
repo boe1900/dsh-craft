@@ -1,19 +1,35 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   convertSkeletons,
   createWhiteboardStore,
   exportToSvg,
+  fitToContent,
   getElementBounds,
   hitTestElement,
   sceneToScreen,
+  setTool,
   screenToScene,
   useStore,
+  zoomAt,
+  type ToolType,
   type ExcalidrawElement,
   type SkeletonElement,
   WhiteboardEditor,
 } from '@haklex/rich-ext-whiteboard/editor';
 import { WhiteboardConfigProvider } from '@haklex/rich-ext-whiteboard';
-import { Download, MessageSquare, Plus } from 'lucide-react';
+import { ArrowUpRight, Circle, Frame, Hand, MessageSquare, MessageSquarePlus, MousePointer2, PenLine, Square, StickyNote, Type } from 'lucide-react';
+
+const tools = [
+  ['selection', MousePointer2, '选择 (V)'],
+  ['hand', Hand, '平移 (H)'],
+  ['rectangle', Square, '矩形 (R)'],
+  ['ellipse', Circle, '椭圆 (O)'],
+  ['arrow', ArrowUpRight, '箭头 (A)'],
+  ['text', Type, '文字 (T)'],
+  ['card', StickyNote, '便签 (S)'],
+  ['freedraw', PenLine, '画笔 (P)'],
+  ['frame', Frame, 'Frame (F)'],
+] as const;
 import {
   type EmbedWhiteboardPage,
   postToParent,
@@ -87,6 +103,75 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
   );
   const viewport = useStore(store, (s) => s.viewport);
   const elements = useStore(store, (s) => s.elements);
+  const tool = useStore(store, (s) => s.tool);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const flushRef = useRef<() => void>(() => undefined);
+  const togglePin = () => postToParent({ source: 'dsh-craft-embed', type: 'WHITEBOARD_TOGGLE_PIN' });
+
+  const chooseTool = (id: ToolType) => {
+    if (state.pinMode) togglePin();
+    setTool(store, id);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey ||
+        (target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select')))) return;
+      if (event.code === 'KeyC' || (event.key === 'Escape' && state.pinMode)) {
+        event.preventDefault();
+        togglePin();
+      } else {
+        const choice = tools.find(([, , label]) => label.endsWith(`(${event.key.toUpperCase()})`));
+        if (!choice) return;
+        event.preventDefault();
+        chooseTool(choice[0]);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [store, state.pinMode]);
+
+  useEffect(() => {
+    flushRef.current();
+    const host = stageRef.current;
+    const location = state.location;
+    if (!host || !location || location.pageId !== activePage.id) return;
+    const anchor = state.comments.find((comment) => comment.id === location.commentId)?.anchor;
+    if (anchor?.kind !== 'whiteboard_node') return;
+    const raf = requestAnimationFrame(() => {
+      const element = store.getState().elements.find((item) => item.id === anchor.elementId && !item.isDeleted);
+      const bounds = element && getElementBounds(element);
+      const x = bounds ? (bounds[0] + bounds[2]) / 2 : anchor.x;
+      const y = bounds ? (bounds[1] + bounds[3]) / 2 : anchor.y;
+      if (typeof x !== 'number' || typeof y !== 'number') return;
+      const { zoom } = store.getState().viewport;
+      store.setState({ viewport: { zoom, scrollX: host.clientWidth / (zoom * 2) - x, scrollY: host.clientHeight / (zoom * 2) - y } });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activePage.id, state.location, store]);
+
+  const zoomBy = (factor: number) => {
+    const { viewport, canvasSize } = store.getState();
+    store.setState({ viewport: zoomAt(viewport, [canvasSize.width / 2, canvasSize.height / 2], viewport.zoom * factor) });
+  };
+
+  const fit = () => {
+    const { elements, canvasSize } = store.getState();
+    const bounds = elements.filter((item) => !item.isDeleted).map(getElementBounds);
+    if (!bounds.length) return;
+    store.setState({ viewport: fitToContent([
+      Math.min(...bounds.map((b) => b[0])), Math.min(...bounds.map((b) => b[1])),
+      Math.max(...bounds.map((b) => b[2])), Math.max(...bounds.map((b) => b[3])),
+    ], canvasSize, 90) });
+  };
+
+  useEffect(() => {
+    if (state.location?.pageId === activePage.id) return;
+    const raf = requestAnimationFrame(fit);
+    return () => cancelAnimationFrame(raf);
+  }, [store]);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRemoteSceneRef = useRef({ store, json: JSON.stringify(activePage.scene) });
@@ -110,6 +195,17 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
 
   useEffect(() => {
     let saved = store.getState();
+    const flush = () => {
+      if (!saveTimerRef.current) return;
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      const scene = { type: 'excalidraw', version: 2, ...store.getScene() };
+      const nextJson = JSON.stringify(scene);
+      if (nextJson === lastRemoteSceneRef.current.json) return;
+      lastRemoteSceneRef.current = { store, json: nextJson };
+      postToParent({ source: 'dsh-craft-embed', type: 'WHITEBOARD_SCENE_UPDATE', pageId: activePage.id, scene });
+    };
+    flushRef.current = flush;
     const unsubscribe = store.subscribe(() => {
       if (store.isTransient()) return;
       const current = store.getState();
@@ -117,23 +213,11 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
       saved = current;
       if (applyingRemoteRef.current) return;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        const scene = store.getScene() as Record<string, unknown>;
-        const nextJson = JSON.stringify(scene);
-        if (nextJson === lastRemoteSceneRef.current.json) return;
-        lastRemoteSceneRef.current = { store, json: nextJson };
-        postToParent({
-          source: 'dsh-craft-embed',
-          type: 'WHITEBOARD_SCENE_UPDATE',
-          pageId: activePage.id,
-          scene,
-        });
-      }, 360);
+      saveTimerRef.current = setTimeout(flush, 360);
     });
     return () => {
       unsubscribe();
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      flush();
     };
   }, [store, activePage.id]);
 
@@ -171,86 +255,66 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
   return (
     <WhiteboardConfigProvider fontCssHref="">
       <div className="dsh-embed-shell dsh-wb-shell" data-theme={state.theme}>
-        <div className="dsh-embed-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <div className="dsh-seg">
-              {pages.map((pg) => (
-                <button
-                  key={pg.id}
-                  type="button"
-                  className="dsh-seg-btn"
-                  data-active={pg.id === activePage.id}
-                  onClick={() =>
-                    postToParent({
-                      source: 'dsh-craft-embed',
-                      type: 'WHITEBOARD_SELECT_PAGE',
-                      pageId: pg.id,
-                    })
-                  }
-                >
-                  {pg.name}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="dsh-btn"
-              onClick={() =>
+        <div ref={stageRef} className="dsh-wb-stage">
+          <div className="dsh-wb-tools" role="toolbar" aria-label="白板工具">
+            <span className="dsh-wb-name"><span>白板 / </span>{state.artifactId}</span>
+            <select aria-label="切换页面" value={activePage.id} onChange={(event) => {
+              flushRef.current();
+              if (event.target.value === '+') {
                 postToParent({
-                  source: 'dsh-craft-embed',
-                  type: 'WHITEBOARD_ADD_PAGE',
-                  pageId: `page-${pages.length + 1}`,
-                  name: `画布 ${pages.length + 1}`,
-                })
+                  source: 'dsh-craft-embed', type: 'WHITEBOARD_ADD_PAGE',
+                  pageId: `p-${crypto.randomUUID().slice(0, 8)}`, name: `画布 ${pages.length + 1}`,
+                });
+              } else {
+                postToParent({ source: 'dsh-craft-embed', type: 'WHITEBOARD_SELECT_PAGE', pageId: event.target.value });
               }
-            >
-              <Plus size={12} />
-              新页
+            }}>
+              {pages.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              <option value="+">＋ 新建页面</option>
+            </select>
+            <span className="dsh-wb-separator" />
+            {tools.map(([id, Icon, label]) => (
+              <button type="button" key={id} title={label} aria-label={label}
+                aria-pressed={!state.pinMode && id === tool} onClick={() => chooseTool(id)}><Icon size={17} /></button>
+            ))}
+            <span className="dsh-wb-separator" />
+            <button type="button" title="评论 (C)" aria-label="评论 (C)" aria-pressed={state.pinMode} onClick={togglePin}>
+              <MessageSquarePlus size={17} />
             </button>
           </div>
-
-          <div className="dsh-embed-actions">
-            <button type="button" className="dsh-btn" onClick={handleExportExcalidraw}>
-              <Download size={12} />
-              .excalidraw
+          <div className="dsh-wb-utilities">
+            <button type="button" aria-label="缩放" aria-expanded={zoomOpen}
+              onClick={() => setZoomOpen(!zoomOpen)}>{Math.round(viewport.zoom * 100)}%</button>
+            <span className="dsh-wb-separator" />
+            <button type="button" aria-label="查看评论" onClick={() =>
+              postToParent({ source: 'dsh-craft-embed', type: 'WHITEBOARD_TOGGLE_COMMENTS' })}>
+              <MessageSquare size={14} /> {state.comments.filter((comment) => comment.status === 'open').length}
             </button>
-            <button type="button" className="dsh-btn" onClick={() => void handleExportSvg()}>
-              <Download size={12} />
-              SVG
-            </button>
-            <button
-              type="button"
-              className={`dsh-btn ${state.pinMode ? 'dsh-btn-primary' : ''}`}
-              title="点击画布元素或空白处添加批注"
-              onClick={() =>
-                postToParent({ source: 'dsh-craft-embed', type: 'WHITEBOARD_TOGGLE_PIN' })
-              }
-            >
-              <MessageSquare size={12} />
-              {state.pinMode ? '退出批注' : '批注'}
-            </button>
+            {zoomOpen && <div className="dsh-wb-zoom-menu">
+              <button type="button" onClick={() => zoomBy(1.25)}>放大</button>
+              <button type="button" onClick={() => zoomBy(0.8)}>缩小</button>
+              <button type="button" onClick={() => { fit(); setZoomOpen(false); }}>适应画布</button>
+              <button type="button" onClick={handleExportExcalidraw}>导出 Excalidraw</button>
+              <button type="button" onClick={() => void handleExportSvg()}>导出 SVG</button>
+            </div>}
           </div>
-        </div>
-
-        <div className="dsh-wb-stage">
           <WhiteboardEditor
             key={activePage.id}
             store={store}
             theme={state.theme}
-            toolbar="inline"
-            initialFit
+            toolbar="none"
             chrome={{
               contextMenu: true,
               mobileDock: true,
               stylePanel: true,
-              toolbar: true,
-              zoom: true,
+              toolbar: false,
+              zoom: false,
             }}
           />
 
           {!state.pinMode && state.comments.map((comment) => {
             const anchor = comment.anchor;
-            if (comment.status !== 'open' || anchor.kind !== 'whiteboard_node' || anchor.pageId !== activePage.id) return null;
+            if ((comment.status !== 'open' && comment.id !== state.location?.commentId) || anchor.kind !== 'whiteboard_node' || anchor.pageId !== activePage.id) return null;
             const element = elements.find((item) => item.id === anchor.elementId && !item.isDeleted);
             const bounds = element && getElementBounds(element);
             const x = bounds?.[2] ?? anchor.x;
@@ -262,6 +326,7 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
                 key={comment.id}
                 type="button"
                 className="dsh-wb-comment-pin"
+                data-located={comment.id === state.location?.commentId}
                 style={{ left, top }}
                 aria-label={`批注：${comment.body}`}
                 onClick={() => postToParent({ source: 'dsh-craft-embed', type: 'OPEN_COMMENT', commentId: comment.id })}
@@ -288,6 +353,7 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
                     kind: 'whiteboard_node',
                     pageId: activePage.id,
                     elementId: element?.id,
+                    revs: element ? { [element.id]: element.version } : {},
                     x: point[0],
                     y: point[1],
                   },

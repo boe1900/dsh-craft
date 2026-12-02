@@ -121,6 +121,7 @@ export const SlideStaticStage: React.FC<SlideStageProps> = ({
         key={block.blockId}
         className={`adk-slide-block ${editable?.className ?? ''}`}
         data-block-kind={block.type}
+        data-metric-hero={block.type === 'metric' && (style.size ?? 0) >= 50 ? true : undefined}
         style={{
           position: positioned ? 'absolute' : 'relative',
           left: positioned ? style.x : undefined,

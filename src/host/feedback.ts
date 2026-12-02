@@ -18,7 +18,10 @@ function formatAnchor(anchor: CommentAnchor): string {
       return anchor.blockIds.length > 0
         ? `slide ${anchor.slideId}, blocks [${anchor.blockIds.join(', ')}]`
         : `slide ${anchor.slideId}`;
+    case 'html_page':
+      return `HTML page ${anchor.route}`;
     case 'element':
+      if (anchor.html) return `HTML page ${anchor.html.route}, selector ${anchor.selector}${anchor.quote ? `, text ${JSON.stringify(anchor.quote)}` : ''}`;
       return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
     case 'block': {
       const target = anchor.target;

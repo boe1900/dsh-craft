@@ -59,6 +59,8 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
   const [presentationEnded, setPresentationEnded] = useState(false);
   const [scale, setScale] = useState(1);
 
+  const [nextScale, setNextScale] = useState(0.2);
+  const nextHostRef = useRef<HTMLDivElement>(null);
   const stageHostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<Window | null>(null);
@@ -79,7 +81,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
     const host = stageHostRef.current;
     if (!host) return;
     const measure = () => {
-      const inset = isPresenter ? 32 : 0;
+      const inset = isPresenter ? 48 : 0;
       setScale(Math.max(0.01, Math.min((host.clientWidth - inset) / SLIDE_WIDTH, (host.clientHeight - inset) / stageHeight)));
     };
     const observer = new ResizeObserver(measure);
@@ -87,6 +89,14 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
     measure();
     return () => observer.disconnect();
   }, [stageHeight, isPresenter]);
+
+  useEffect(() => {
+    const host = nextHostRef.current;
+    if (!host || !nextSlide) return;
+    const observer = new ResizeObserver(() => setNextScale(Math.max(0.01, host.clientWidth / SLIDE_WIDTH)));
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [nextSlide]);
 
   useEffect(() => {
     if (!isPresenter) return;
@@ -293,7 +303,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
   const presenter = (
     <div className={inline ? 'adk-presenter' : 'adk-presenter adk-presenter-overlay'} aria-label="演讲者模式">
       <div className="adk-slides-toolbar">
-        <strong className="adk-modal-title">{title}</strong>
+        <strong className="adk-slide-toolbar-title">{title}</strong>
         <div className="adk-presenter-tools">
           <span role="status" className="adk-presenter-connection" data-connected={audienceConnected}>
             {popupBlocked ? '放映窗口被浏览器拦截' : audienceConnected ? '放映窗口已连接' : '放映窗口未连接'}
@@ -311,6 +321,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
         </div>
         <div className="adk-presenter-tools adk-presenter-actions">
           {previousButton}
+          <span className="adk-presenter-page">{currentSlide ? slideIndex + 1 : 0} / {visibleSlides.length}</span>
           {nextButton}
           <button type="button" className="adk-btn adk-btn-ghost" aria-pressed={tool === 'laser'}
             onClick={() => {
@@ -332,9 +343,9 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
           <section>
             <h3>下一页</h3>
             {nextSlide ? (
-              <div className="adk-presenter-next">
+              <div className="adk-presenter-next" ref={nextHostRef} style={{ aspectRatio: `${SLIDE_WIDTH} / ${stageHeight}` }}>
                 <SlideStaticStage slide={nextSlide} payload={payload} stepIndex={1}
-                  autoWhiteboards={autoWhiteboards} scale={0.2} />
+                  autoWhiteboards={autoWhiteboards} scale={nextScale} pageNumber={payload.slides.indexOf(nextSlide) + 1} />
               </div>
             ) : <p>已到最后一页</p>}
           </section>

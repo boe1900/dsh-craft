@@ -19,7 +19,9 @@ function describeAnchor(anchor: CommentAnchor): string {
         ? `幻灯片 ${anchor.slideId} · 块 [${anchor.blockIds.join(', ')}]`
         : `幻灯片 ${anchor.slideId}`;
     case 'element':
-      return `${anchor.variantId} · ${anchor.selector}`;
+      return anchor.html ? anchor.quote || anchor.selector : `${anchor.variantId} · ${anchor.selector}`;
+    case 'html_page':
+      return '整页';
     case 'block':
       return anchor.quote ? `“${anchor.quote}”` : `块 #${anchor.blockId}`;
     case 'whiteboard_node':
@@ -181,7 +183,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
           </div>
         ) : (
           visible.map((c) => {
-            const locate = c.anchor.kind === 'block' && !c.orphan && onLocateComment;
+            const locate = !c.orphan && onLocateComment;
             const Summary = locate ? 'button' : 'div';
             return <div
               key={c.id}
@@ -234,7 +236,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
                 <span style={{ fontSize: 12.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', color: 'var(--adk-ink)' }}>
                   {c.body}
                 </span>
-                {locate && <span className="adk-pin-locate-label">定位原文</span>}
+                {locate && <span className="adk-pin-locate-label">{c.anchor.kind === 'block' ? '定位原文' : '定位'}</span>}
               </Summary>
 
               {c.replies.map((r) => (

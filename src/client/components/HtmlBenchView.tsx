@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { injectIframeBridge } from '../../shared/iframe-bridge.js';
+import { CommentAnchorSchema } from '../../shared/schema.js';
+import { IconArrowUp, IconComment, IconClose, IconPin } from './CraftIcons.js';
 import type { UserEditOperation } from '../../shared/protocol.js';
 import type {
   Artifact,
@@ -13,7 +15,11 @@ interface HtmlBenchViewProps {
   payload: HtmlBenchPayload;
   pinMode: boolean;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
-  onRequestComment: (anchor: CommentAnchor) => void;
+  frameRef: React.RefObject<HTMLIFrameElement>;
+  onTogglePick: () => void;
+  onToggleComments: () => void;
+  onAddFeedback: (anchor: CommentAnchor, body: string) => Promise<Artifact | null>;
+  onSubmitFeedback: (expectedRev?: number) => Promise<void>;
   onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
 }
 
@@ -22,10 +28,48 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
   payload,
   pinMode,
   onCommitEdit,
-  onRequestComment,
+  frameRef: iframeRef,
+  onTogglePick,
+  onToggleComments,
+  onAddFeedback,
+  onSubmitFeedback,
   onReportDiagnostics,
 }) => {
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [picked, setPicked] = useState<Extract<CommentAnchor, { kind: 'element' }>>();
+  const [draft, setDraft] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  const togglePickRef = useRef(onTogglePick);
+  togglePickRef.current = onTogglePick;
+
+  const save = async (submit: boolean) => {
+    const frame = iframeRef.current;
+    if (!frame || saving || (!draft.trim() && !submit)) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      let saved: Artifact | null = null;
+      if (draft.trim()) {
+        const anchor = picked ?? {
+          kind: 'html_page' as const, route: '/', viewport: { w: frame.clientWidth, h: frame.clientHeight },
+        };
+        saved = await onAddFeedback(anchor, draft.trim());
+        if (!saved) {
+          setFailed(true);
+          return;
+        }
+        setDraft('');
+        setPicked(undefined);
+      }
+      if (submit) await onSubmitFeedback(saved?.rev);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
   const commitRef = useRef(onCommitEdit);
   commitRef.current = onCommitEdit;
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -75,15 +119,22 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
           saveTimerRef.current = null;
           void commitRef.current({ kind: 'html_control_state', controlState: nextState });
         }, 350);
-      } else if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
-        onRequestComment({
+      } else if (msg.type === 'ELEMENT_PICKED' && msg.payload && pinMode) {
+        const parsed = CommentAnchorSchema.safeParse({
           kind: 'element',
           variantId: 'html-bench',
           selector: String(msg.payload.selector ?? 'body'),
           quote: typeof msg.payload.quote === 'string' ? msg.payload.quote : undefined,
           xRatio: Number(msg.payload.xRatio ?? 0.5),
           yRatio: Number(msg.payload.yRatio ?? 0.5),
+          html: { route: msg.payload.route, viewport: msg.payload.viewport, rect: msg.payload.rect, tag: msg.payload.tag },
         });
+        if (parsed.success && parsed.data.kind === 'element') {
+          setPicked(parsed.data);
+          togglePickRef.current();
+          setCollapsed(false);
+          requestAnimationFrame(() => draftRef.current?.focus());
+        }
       } else if (msg.type === 'RUNTIME_ERROR' && msg.payload?.message) {
         void onReportDiagnostics([
           {
@@ -99,11 +150,19 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
       }
     };
 
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyE') {
+        e.preventDefault();
+        togglePickRef.current();
+      }
+    };
     window.addEventListener('message', onMessage);
+    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('message', onMessage);
+      window.removeEventListener('keydown', onKey);
     };
-  }, [onRequestComment, onReportDiagnostics]);
+  }, [iframeRef, onReportDiagnostics, pinMode]);
 
   useEffect(() => () => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -155,6 +214,38 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
             );
           }}
         />
+        <form className="adk-html-feedback" data-collapsed={collapsed} onSubmit={(event) => {
+          event.preventDefault();
+          void save(false);
+        }}>
+          {!collapsed && <>
+            {picked && <div className="adk-html-comment-target">
+              <span>{picked.quote || picked.selector}</span>
+              <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => setPicked(undefined)}>
+                改为评论整页
+              </button>
+            </div>}
+            <textarea ref={draftRef} rows={1} aria-label="页面反馈"
+              placeholder={picked ? '这里要怎么改？' : '让 Agent 改这个页面'}
+              value={draft} onChange={(event) => setDraft(event.target.value)} />
+            {failed && <div role="alert">批注保存失败，请重试。</div>}
+          </>}
+          <div className="adk-html-feedback-actions">
+            <button type="button" className="adk-tool-btn" aria-label="在页面上选取"
+              title="在页面上选取（⌘⇧E）" aria-pressed={pinMode} data-active={pinMode} onClick={onTogglePick}><IconPin size={15} /></button>
+            <button type="button" className="adk-tool-btn" title="评论" aria-label="评论" onClick={onToggleComments}>
+              <IconComment size={15} />
+            </button>
+            <button type="button" className="adk-tool-btn" aria-label={collapsed ? '展开评论条' : '收起评论条'}
+              onClick={() => setCollapsed(!collapsed)}>{collapsed ? <IconArrowUp size={15} /> : <IconClose size={13} />}</button>
+            {!collapsed && <div className="adk-html-feedback-send">
+              <button type="submit" className="adk-btn adk-btn-ghost adk-btn-sm" disabled={saving || !draft.trim()}>加入待发</button>
+              <button type="button" className="adk-btn adk-btn-primary adk-btn-icon adk-btn-sm"
+                aria-label="立即发送" disabled={saving || (!draft.trim() && !artifact.comments.some((comment) => comment.unreadByAgent))}
+                onClick={() => void save(true)}><IconArrowUp size={14} /></button>
+            </div>}
+          </div>
+        </form>
       </div>
     </div>
   );

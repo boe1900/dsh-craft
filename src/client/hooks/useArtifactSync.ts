@@ -171,12 +171,12 @@ export function useArtifactSync(
   );
 
   const commitEdit = useCallback(
-    async (mutation: UserEditOperation['mutation']) => {
+    async (mutation: UserEditOperation['mutation'], expectedRev?: number) => {
       if (!client || !activeArtifact) return null;
       return runMutation((cur) =>
         client.applyEdit({
           artifactId: cur.id,
-          expectedRev: cur.rev,
+          expectedRev: expectedRev ?? cur.rev,
           mutation,
         }),
       );
@@ -215,11 +215,11 @@ export function useArtifactSync(
   );
 
   const submitFeedback = useCallback(
-    async (opts?: Omit<SubmitFeedbackRequest, 'sessionId' | 'artifactId' | 'expectedRev'>) => {
+    async (opts?: Omit<SubmitFeedbackRequest, 'sessionId' | 'artifactId' | 'expectedRev'>, expectedRev?: number) => {
       if (!client || !activeArtifact) return null;
       const res = await client.submitFeedback({
         artifactId: activeArtifact.id,
-        expectedRev: activeArtifact.rev,
+        expectedRev: expectedRev ?? activeArtifact.rev,
         ...opts,
       });
       if (scopeRef.current === requestScope) setArtifact(res.artifact);

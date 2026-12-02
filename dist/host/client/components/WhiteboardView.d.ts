@@ -5,7 +5,13 @@ interface WhiteboardViewProps {
     artifact: Artifact;
     payload: WhiteboardPayload;
     pinMode: boolean;
-    onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
+    location?: {
+        pageId: string;
+        commentId: string;
+    };
+    onToggleComments: () => void;
+    onChangePage: () => void;
+    onCommitEdit: (mutation: UserEditOperation['mutation'], expectedRev?: number) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
     onOpenComment: (commentId: string) => void;
     onTogglePinMode?: () => void;

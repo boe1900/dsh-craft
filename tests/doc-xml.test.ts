@@ -6,6 +6,7 @@ import { ArtifactStore } from '../src/host/store.js';
 import {
   extractMarkdownFromBlocks,
   parseDocXml,
+  preserveUneditedDocXml,
   sanitizeSafeHref,
   sanitizeSafeImageSrc,
   sanitizeSvgMarkup,
@@ -63,6 +64,16 @@ const PULSEWATCH_SAMPLE_XML = `<doc>
 </doc>`;
 
 describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', () => {
+  it('preserves native source formatting around blocks edited in Haklex', () => {
+    const source = '<doc lang="zh">\n<!-- native metadata -->\n<p id="_a">Original</p>\n<p id="_b"><ref html="bench">Bench</ref></p>\n</doc>\n';
+    const normalized = '<doc><p id="_a">Original</p><p id="_b"><ref kind="html" artifact="bench" label="Bench" /></p></doc>';
+    const after = normalized.replace('Original', 'Edited');
+    expect(preserveUneditedDocXml(source, normalized, normalized)).toBe(source);
+    expect(preserveUneditedDocXml(source, normalized, after)).toBe(source.replace('Original', 'Edited'));
+    const added = after.replace('</doc>', '<p id="_c">Added</p></doc>');
+    expect(preserveUneditedDocXml(source, normalized, added)).toContain('<ref html="bench">Bench</ref>');
+  });
+
   const dirs: string[] = [];
 
   afterEach(async () => {
@@ -395,7 +406,7 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
       },
     });
     if (nanoDoc.payload.kind !== 'document') throw new Error('unexpected');
-    expect(nanoDoc.payload.blocks[0]?.blockId).toBe('leadingUnderscore');
-    expect(nanoDoc.payload.blocks[1]?.blockId).toBe('leadingDash');
+    expect(nanoDoc.payload.blocks[0]?.blockId).toBe('_leadingUnderscore');
+    expect(nanoDoc.payload.blocks[1]?.blockId).toBe('-leadingDash');
   });
 });

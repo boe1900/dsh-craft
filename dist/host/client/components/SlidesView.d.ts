@@ -4,8 +4,7 @@ import type { Artifact, CommentAnchor, DiagnosticItem, SlidesPayload } from '../
 interface SlidesViewProps {
     artifact: Artifact;
     payload: SlidesPayload;
-    pinMode: boolean;
-    onTogglePinMode: () => void;
+    onEnterPlayback: () => void;
     onToggleAdjustments: () => void;
     autoWhiteboards?: Record<string, unknown>;
     standalone?: boolean;
@@ -15,6 +14,7 @@ interface SlidesViewProps {
     onSelectBlock: (blockId: string | null) => void;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
+    onOpenComments: () => void;
     onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
     onOpenReferencedArtifact?: (artifactId: string) => void;
 }

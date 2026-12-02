@@ -3,8 +3,30 @@ import { useColorScheme } from '@haklex/rich-editor';
 import type { MermaidRendererProps } from '@haklex/rich-editor/renderers';
 import { renderMermaid } from '@haklex/rich-renderer-mermaid/utils';
 import DOMPurify from 'dompurify';
+import { parse } from 'pele';
 import { Maximize2, Minus, Plus, X } from 'lucide-react';
+import type { DocumentDiagramAnchor } from '../../src/shared/schema.js';
 import { postToParent } from './bridge';
+
+function nativeEdges(source: string): Map<string, DocumentDiagramAnchor> {
+  const model = parse(source);
+  const edges = model.type === 'flowchart'
+    ? model.edges.map(({ id, start, end }) => [id, start, end] as const)
+    : model.type === 'sequence'
+      ? model.messages.filter(({ from, to }) => from && to).map(({ id, from, to }) => ['i' + id, from!, to!] as const)
+      : model.type === 'state'
+        ? model.relations.map(({ id1, id2 }, index) => ['edge' + index, id1, id2] as const)
+        : [];
+  const pairs = new Map<string, number>();
+  const anchors = new Map<string, DocumentDiagramAnchor>();
+  for (const [id, from, to] of edges) {
+    const key = JSON.stringify([from, to]);
+    const index = pairs.get(key) ?? 0;
+    pairs.set(key, index + 1);
+    if (id) anchors.set(id, { kind: 'edge', from, to, index });
+  }
+  return anchors;
+}
 
 function prepareDiagram(source: string, scheme: 'light' | 'dark') {
   const { svg, width, height, type } = renderMermaid(source.trim(), scheme);
@@ -17,6 +39,7 @@ function prepareDiagram(source: string, scheme: 'light' | 'dark') {
   if (!diagram) throw new Error('无法显示 Mermaid 图');
   const labels = new Map([...diagram.querySelectorAll('.pele-edge-label[data-id]')]
     .map((label) => [label.getAttribute('data-id'), label.textContent?.trim()]));
+  const edges = nativeEdges(source.trim());
   for (const target of diagram.querySelectorAll('.pele-node[data-id], .pele-edge[data-id], .pele-edge-label[data-id]')) {
     const id = target.getAttribute('data-id');
     if (!id) continue;
@@ -28,6 +51,8 @@ function prepareDiagram(source: string, scheme: 'light' | 'dark') {
       ? 'edge:' + id + ':' + label
       : kind + ':' + id);
     target.setAttribute('data-mermaid-label', label);
+    const anchor = isNode ? { kind: 'node', id } : edges.get(id);
+    if (anchor) target.setAttribute('data-mermaid-anchor', JSON.stringify(anchor));
     if (!target.matches('.pele-actor-footer, .pele-edge-label')) {
       target.setAttribute('role', 'button');
       target.setAttribute('tabindex', '0');
@@ -42,7 +67,7 @@ function prepareDiagram(source: string, scheme: 'light' | 'dark') {
       }
     }
   }
-  return { html: diagram.outerHTML, width, height };
+  return { html: diagram.outerHTML, width, height, type };
 }
 
 export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRendererProps) {
@@ -120,10 +145,12 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
     const blockId = wrapper?.dataset.blockId;
     if (!blockId || !elementId) return;
     const quote = element?.getAttribute('data-mermaid-label')?.slice(0, 240);
+    const native = element?.getAttribute('data-mermaid-anchor');
     dialogRef.current?.close();
     postToParent({
       source: 'dsh-craft-embed', type: 'REQUEST_COMMENT',
-      anchor: { kind: 'block', blockId, quote, target: { kind: 'mermaid', elementId } },
+      anchor: { kind: 'block', blockId, quote, target: { kind: 'mermaid', elementId },
+        ...(native ? { diagram: JSON.parse(native) as DocumentDiagramAnchor } : {}) },
     });
   };
 
@@ -181,7 +208,8 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
         {view === 'preview' && diagram && artwork && (
           <>
             <header className="dsh-diagram-bar">
-              <strong>Mermaid</strong>
+              <strong>{containerRef.current?.closest('[data-block-id]')?.previousElementSibling?.textContent?.trim() || 'Mermaid'}</strong>
+              <span className="dsh-diagram-size">{diagram.type} · {Math.round(diagram.width)} × {Math.round(diagram.height)}</span>
               {onContentChange && <button type="button" className="dsh-btn" onClick={editSource}>编辑源码</button>}
               <button type="button" className="dsh-btn" onClick={async () => {
                 try {

@@ -150,6 +150,12 @@ export const IconSearch: React.FC<IconProps> = ({ size = 14, className }) => (
   </svg>
 );
 
+export const IconArrowUp: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseSvg(size, className)}>
+    <path d="M8 12V4m-4 4 4-4 4 4" />
+  </svg>
+);
+
 export const IconArrowUpRight: React.FC<IconProps> = ({ size = 14, className }) => (
   <svg {...baseSvg(size, className)}>
     <path d="M4.8 11.2 11.2 4.8M6.2 4.8h5v5" />

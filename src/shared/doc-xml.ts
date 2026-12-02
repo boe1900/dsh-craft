@@ -13,6 +13,7 @@ export interface XmlNode {
   children: Array<XmlNode | string>;
   rawInner: string;
   rawOuter: string;
+  offset: number;
 }
 
 const VOID_TAGS = new Set(['hr', 'br', 'img', 'ref', 'footnote']);
@@ -200,6 +201,7 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
               children: popped.children,
               rawInner: xml.slice(popped.innerStartIdx, lt),
               rawOuter: xml.slice(popped.startIdx, closeEnd),
+              offset: popped.startIdx,
             });
           }
         }
@@ -252,6 +254,7 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
         children: [],
         rawInner: '',
         rawOuter: xml.slice(lt, gt + 1),
+        offset: lt,
       });
       i = gt + 1;
       continue;
@@ -272,6 +275,7 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
           children: [decodeXmlEntities(rawInner)],
           rawInner,
           rawOuter: xml.slice(lt, endPos),
+          offset: lt,
         });
         i = endPos;
         continue;
@@ -296,6 +300,7 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
       children: popped.children,
       rawInner: xml.slice(popped.innerStartIdx),
       rawOuter: xml.slice(popped.startIdx),
+      offset: popped.startIdx,
     });
   }
 
@@ -400,7 +405,6 @@ function collectAsksAndRefs(
 function makeStableBlockId(rawId: string | undefined, idx: number, prefix: string): string {
   const cleaned = (rawId ?? '')
     .replace(/[^a-zA-Z0-9_-]/g, '')
-    .replace(/^[^a-zA-Z0-9]+/, '')
     .slice(0, 64);
   if (cleaned.length > 0) return cleaned;
   const safePrefix = prefix.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9_-]/g, '') || 'blk';
@@ -839,6 +843,31 @@ export function serializeDocToXml(blocks: DocBlock[]): string {
   }
   lines.push('</doc>');
   return lines.join('\n');
+}
+
+export function preserveUneditedDocXml(source: string, before: string, after: string): string {
+  if (before === after) return source;
+  const original = parseDocXml(source).blocks;
+  const previous = new Map(parseDocXml(before).blocks.map((block) => [block.blockId, block.rawOuterXml]));
+  const edited = parseDocXml(after).blocks;
+  const sourceById = new Map(original.map((block) => [block.blockId, block.rawOuterXml]));
+  const hasSameOrder = original.length === edited.length && original.every((block, i) => edited[i]?.blockId === block.blockId);
+  const base = hasSameOrder ? source : after;
+  const baseBlocks = hasSameOrder ? original : edited;
+  let position = 0;
+  let result = '';
+  for (const [index, block] of baseBlocks.entries()) {
+    const raw = block.rawOuterXml;
+    if (!raw) continue;
+    const start = base.indexOf(raw, position);
+    if (start < 0) continue;
+    const next = edited[index]!;
+    const unchanged = previous.has(next.blockId) && previous.get(next.blockId) === next.rawOuterXml;
+    const replacement = unchanged ? sourceById.get(next.blockId) : next.rawOuterXml;
+    result += base.slice(position, start) + (replacement ?? raw);
+    position = start + raw.length;
+  }
+  return result + base.slice(position);
 }
 
 export function updateAskInXml(

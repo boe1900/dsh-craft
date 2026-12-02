@@ -90,6 +90,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
+                    step?: number | "with" | undefined;
                     items?: string[] | undefined;
                     codeLang?: string | undefined;
                     codeHighlightLines?: string | undefined;
@@ -101,15 +102,14 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                         frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
-                    step?: number | "with" | undefined;
                     steps?: boolean | undefined;
                     morphKey?: string | undefined;
                     style?: {
                         fill?: string | undefined;
-                        x?: number | undefined;
-                        y?: number | undefined;
                         w?: number | "fill" | undefined;
                         h?: number | undefined;
+                        x?: number | undefined;
+                        y?: number | undefined;
                         fit?: "clip" | "shrink" | undefined;
                         size?: number | undefined;
                         weight?: number | undefined;
@@ -148,10 +148,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
                 mode: "verify" | "organize" | "choose";
                 variantIds: string[];
+                from?: string | undefined;
                 recommendedVariantId?: string | undefined;
                 selectedVariantId?: string | undefined;
                 verdict?: "pending" | "pass" | "reject" | undefined;
-                from?: string | undefined;
                 capturedAt?: string | undefined;
             }[];
             prompt: string;
@@ -225,20 +225,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 section?: string | undefined;
             } | {
                 type: "range";
-                step: number;
-                default: number;
                 min: number;
                 max: number;
+                step: number;
+                default: number;
                 label?: string | undefined;
                 section?: string | undefined;
             } | {
                 type: "number";
                 default: number;
-                label?: string | undefined;
-                step?: number | undefined;
-                section?: string | undefined;
                 min?: number | undefined;
                 max?: number | undefined;
+                step?: number | undefined;
+                label?: string | undefined;
+                section?: string | undefined;
             } | {
                 type: "boolean";
                 default: boolean;
@@ -311,11 +311,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 refs?: {
                     artifactId: string;
                     targetKind: string;
+                    to?: string | undefined;
                     block?: string | undefined;
                     label?: string | undefined;
                     frame?: string | undefined;
                     subId?: string | undefined;
-                    to?: string | undefined;
                     group?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
@@ -364,11 +364,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -387,15 +387,29 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "slide_block";
                 slideId: string;
                 blockIds: string[];
+                quote?: string | undefined;
                 xRatio?: number | undefined;
                 yRatio?: number | undefined;
-                quote?: string | undefined;
             } | {
                 kind: "element";
                 xRatio: number;
                 yRatio: number;
                 variantId: string;
                 selector: string;
+                html?: {
+                    route: string;
+                    viewport: {
+                        w: number;
+                        h: number;
+                    };
+                    rect?: {
+                        w: number;
+                        h: number;
+                        x: number;
+                        y: number;
+                    } | undefined;
+                    tag?: string | undefined;
+                } | undefined;
                 quote?: string | undefined;
                 reactComponent?: string | undefined;
                 sourceLocation?: {
@@ -403,10 +417,31 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     line?: number | undefined;
                 } | undefined;
             } | {
-                kind: "block";
+                kind: "html_page";
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+            } | {
                 blockId: string;
+                kind: "block";
                 quote?: string | undefined;
                 textOffset?: number | undefined;
+                textRanges?: {
+                    blockId: string;
+                    quote: string;
+                    start: number;
+                }[] | undefined;
+                diagram?: {
+                    kind: "node";
+                    id: string;
+                } | {
+                    kind: "edge";
+                    from: string;
+                    to: string;
+                    index: number;
+                } | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;
@@ -420,9 +455,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "whiteboard_node";
                 pageId: string;
                 quote?: string | undefined;
-                elementId?: string | undefined;
                 x?: number | undefined;
                 y?: number | undefined;
+                elementId?: string | undefined;
+                elements?: string[] | undefined;
+                revs?: Record<string, number> | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;
@@ -443,7 +480,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
     error: string | null;
     conflictNotice: string | null;
     refresh: () => Promise<void>;
-    commitEdit: (mutation: UserEditOperation["mutation"]) => Promise<{
+    commitEdit: (mutation: UserEditOperation["mutation"], expectedRev?: number) => Promise<{
         id: string;
         updatedAt: string;
         title: string;
@@ -490,6 +527,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
+                    step?: number | "with" | undefined;
                     items?: string[] | undefined;
                     codeLang?: string | undefined;
                     codeHighlightLines?: string | undefined;
@@ -501,15 +539,14 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                         frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
-                    step?: number | "with" | undefined;
                     steps?: boolean | undefined;
                     morphKey?: string | undefined;
                     style?: {
                         fill?: string | undefined;
-                        x?: number | undefined;
-                        y?: number | undefined;
                         w?: number | "fill" | undefined;
                         h?: number | undefined;
+                        x?: number | undefined;
+                        y?: number | undefined;
                         fit?: "clip" | "shrink" | undefined;
                         size?: number | undefined;
                         weight?: number | undefined;
@@ -548,10 +585,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
                 mode: "verify" | "organize" | "choose";
                 variantIds: string[];
+                from?: string | undefined;
                 recommendedVariantId?: string | undefined;
                 selectedVariantId?: string | undefined;
                 verdict?: "pending" | "pass" | "reject" | undefined;
-                from?: string | undefined;
                 capturedAt?: string | undefined;
             }[];
             prompt: string;
@@ -625,20 +662,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 section?: string | undefined;
             } | {
                 type: "range";
-                step: number;
-                default: number;
                 min: number;
                 max: number;
+                step: number;
+                default: number;
                 label?: string | undefined;
                 section?: string | undefined;
             } | {
                 type: "number";
                 default: number;
-                label?: string | undefined;
-                step?: number | undefined;
-                section?: string | undefined;
                 min?: number | undefined;
                 max?: number | undefined;
+                step?: number | undefined;
+                label?: string | undefined;
+                section?: string | undefined;
             } | {
                 type: "boolean";
                 default: boolean;
@@ -711,11 +748,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 refs?: {
                     artifactId: string;
                     targetKind: string;
+                    to?: string | undefined;
                     block?: string | undefined;
                     label?: string | undefined;
                     frame?: string | undefined;
                     subId?: string | undefined;
-                    to?: string | undefined;
                     group?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
@@ -764,11 +801,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -787,15 +824,29 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "slide_block";
                 slideId: string;
                 blockIds: string[];
+                quote?: string | undefined;
                 xRatio?: number | undefined;
                 yRatio?: number | undefined;
-                quote?: string | undefined;
             } | {
                 kind: "element";
                 xRatio: number;
                 yRatio: number;
                 variantId: string;
                 selector: string;
+                html?: {
+                    route: string;
+                    viewport: {
+                        w: number;
+                        h: number;
+                    };
+                    rect?: {
+                        w: number;
+                        h: number;
+                        x: number;
+                        y: number;
+                    } | undefined;
+                    tag?: string | undefined;
+                } | undefined;
                 quote?: string | undefined;
                 reactComponent?: string | undefined;
                 sourceLocation?: {
@@ -803,10 +854,31 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     line?: number | undefined;
                 } | undefined;
             } | {
-                kind: "block";
+                kind: "html_page";
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+            } | {
                 blockId: string;
+                kind: "block";
                 quote?: string | undefined;
                 textOffset?: number | undefined;
+                textRanges?: {
+                    blockId: string;
+                    quote: string;
+                    start: number;
+                }[] | undefined;
+                diagram?: {
+                    kind: "node";
+                    id: string;
+                } | {
+                    kind: "edge";
+                    from: string;
+                    to: string;
+                    index: number;
+                } | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;
@@ -820,9 +892,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "whiteboard_node";
                 pageId: string;
                 quote?: string | undefined;
-                elementId?: string | undefined;
                 x?: number | undefined;
                 y?: number | undefined;
+                elementId?: string | undefined;
+                elements?: string[] | undefined;
+                revs?: Record<string, number> | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;
@@ -886,6 +960,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
+                    step?: number | "with" | undefined;
                     items?: string[] | undefined;
                     codeLang?: string | undefined;
                     codeHighlightLines?: string | undefined;
@@ -897,15 +972,14 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                         frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
-                    step?: number | "with" | undefined;
                     steps?: boolean | undefined;
                     morphKey?: string | undefined;
                     style?: {
                         fill?: string | undefined;
-                        x?: number | undefined;
-                        y?: number | undefined;
                         w?: number | "fill" | undefined;
                         h?: number | undefined;
+                        x?: number | undefined;
+                        y?: number | undefined;
                         fit?: "clip" | "shrink" | undefined;
                         size?: number | undefined;
                         weight?: number | undefined;
@@ -944,10 +1018,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
                 mode: "verify" | "organize" | "choose";
                 variantIds: string[];
+                from?: string | undefined;
                 recommendedVariantId?: string | undefined;
                 selectedVariantId?: string | undefined;
                 verdict?: "pending" | "pass" | "reject" | undefined;
-                from?: string | undefined;
                 capturedAt?: string | undefined;
             }[];
             prompt: string;
@@ -1021,20 +1095,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 section?: string | undefined;
             } | {
                 type: "range";
-                step: number;
-                default: number;
                 min: number;
                 max: number;
+                step: number;
+                default: number;
                 label?: string | undefined;
                 section?: string | undefined;
             } | {
                 type: "number";
                 default: number;
-                label?: string | undefined;
-                step?: number | undefined;
-                section?: string | undefined;
                 min?: number | undefined;
                 max?: number | undefined;
+                step?: number | undefined;
+                label?: string | undefined;
+                section?: string | undefined;
             } | {
                 type: "boolean";
                 default: boolean;
@@ -1107,11 +1181,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 refs?: {
                     artifactId: string;
                     targetKind: string;
+                    to?: string | undefined;
                     block?: string | undefined;
                     label?: string | undefined;
                     frame?: string | undefined;
                     subId?: string | undefined;
-                    to?: string | undefined;
                     group?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
@@ -1160,11 +1234,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -1183,15 +1257,29 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "slide_block";
                 slideId: string;
                 blockIds: string[];
+                quote?: string | undefined;
                 xRatio?: number | undefined;
                 yRatio?: number | undefined;
-                quote?: string | undefined;
             } | {
                 kind: "element";
                 xRatio: number;
                 yRatio: number;
                 variantId: string;
                 selector: string;
+                html?: {
+                    route: string;
+                    viewport: {
+                        w: number;
+                        h: number;
+                    };
+                    rect?: {
+                        w: number;
+                        h: number;
+                        x: number;
+                        y: number;
+                    } | undefined;
+                    tag?: string | undefined;
+                } | undefined;
                 quote?: string | undefined;
                 reactComponent?: string | undefined;
                 sourceLocation?: {
@@ -1199,10 +1287,31 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     line?: number | undefined;
                 } | undefined;
             } | {
-                kind: "block";
+                kind: "html_page";
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+            } | {
                 blockId: string;
+                kind: "block";
                 quote?: string | undefined;
                 textOffset?: number | undefined;
+                textRanges?: {
+                    blockId: string;
+                    quote: string;
+                    start: number;
+                }[] | undefined;
+                diagram?: {
+                    kind: "node";
+                    id: string;
+                } | {
+                    kind: "edge";
+                    from: string;
+                    to: string;
+                    index: number;
+                } | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;
@@ -1216,9 +1325,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "whiteboard_node";
                 pageId: string;
                 quote?: string | undefined;
-                elementId?: string | undefined;
                 x?: number | undefined;
                 y?: number | undefined;
+                elementId?: string | undefined;
+                elements?: string[] | undefined;
+                revs?: Record<string, number> | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;
@@ -1282,6 +1393,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     blockId: string;
                     content: string;
                     slot: "left" | "right" | "header" | "main" | "footer";
+                    step?: number | "with" | undefined;
                     items?: string[] | undefined;
                     codeLang?: string | undefined;
                     codeHighlightLines?: string | undefined;
@@ -1293,15 +1405,14 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                         frame?: string | undefined;
                         subId?: string | undefined;
                     } | undefined;
-                    step?: number | "with" | undefined;
                     steps?: boolean | undefined;
                     morphKey?: string | undefined;
                     style?: {
                         fill?: string | undefined;
-                        x?: number | undefined;
-                        y?: number | undefined;
                         w?: number | "fill" | undefined;
                         h?: number | undefined;
+                        x?: number | undefined;
+                        y?: number | undefined;
                         fit?: "clip" | "shrink" | undefined;
                         size?: number | undefined;
                         weight?: number | undefined;
@@ -1340,10 +1451,10 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 title: string;
                 mode: "verify" | "organize" | "choose";
                 variantIds: string[];
+                from?: string | undefined;
                 recommendedVariantId?: string | undefined;
                 selectedVariantId?: string | undefined;
                 verdict?: "pending" | "pass" | "reject" | undefined;
-                from?: string | undefined;
                 capturedAt?: string | undefined;
             }[];
             prompt: string;
@@ -1417,20 +1528,20 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 section?: string | undefined;
             } | {
                 type: "range";
-                step: number;
-                default: number;
                 min: number;
                 max: number;
+                step: number;
+                default: number;
                 label?: string | undefined;
                 section?: string | undefined;
             } | {
                 type: "number";
                 default: number;
-                label?: string | undefined;
-                step?: number | undefined;
-                section?: string | undefined;
                 min?: number | undefined;
                 max?: number | undefined;
+                step?: number | undefined;
+                label?: string | undefined;
+                section?: string | undefined;
             } | {
                 type: "boolean";
                 default: boolean;
@@ -1503,11 +1614,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 refs?: {
                     artifactId: string;
                     targetKind: string;
+                    to?: string | undefined;
                     block?: string | undefined;
                     label?: string | undefined;
                     frame?: string | undefined;
                     subId?: string | undefined;
-                    to?: string | undefined;
                     group?: string | undefined;
                     shot?: string | undefined;
                     embed?: boolean | undefined;
@@ -1556,11 +1667,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -1579,15 +1690,29 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "slide_block";
                 slideId: string;
                 blockIds: string[];
+                quote?: string | undefined;
                 xRatio?: number | undefined;
                 yRatio?: number | undefined;
-                quote?: string | undefined;
             } | {
                 kind: "element";
                 xRatio: number;
                 yRatio: number;
                 variantId: string;
                 selector: string;
+                html?: {
+                    route: string;
+                    viewport: {
+                        w: number;
+                        h: number;
+                    };
+                    rect?: {
+                        w: number;
+                        h: number;
+                        x: number;
+                        y: number;
+                    } | undefined;
+                    tag?: string | undefined;
+                } | undefined;
                 quote?: string | undefined;
                 reactComponent?: string | undefined;
                 sourceLocation?: {
@@ -1595,10 +1720,31 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     line?: number | undefined;
                 } | undefined;
             } | {
-                kind: "block";
+                kind: "html_page";
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+            } | {
                 blockId: string;
+                kind: "block";
                 quote?: string | undefined;
                 textOffset?: number | undefined;
+                textRanges?: {
+                    blockId: string;
+                    quote: string;
+                    start: number;
+                }[] | undefined;
+                diagram?: {
+                    kind: "node";
+                    id: string;
+                } | {
+                    kind: "edge";
+                    from: string;
+                    to: string;
+                    index: number;
+                } | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;
@@ -1612,9 +1758,11 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "whiteboard_node";
                 pageId: string;
                 quote?: string | undefined;
-                elementId?: string | undefined;
                 x?: number | undefined;
                 y?: number | undefined;
+                elementId?: string | undefined;
+                elements?: string[] | undefined;
+                revs?: Record<string, number> | undefined;
             } | {
                 kind: "verify_item";
                 itemId: string;
@@ -1631,7 +1779,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
             }[];
         }[];
     } | null>;
-    submitFeedback: (opts?: Omit<SubmitFeedbackRequest, "sessionId" | "artifactId" | "expectedRev">) => Promise<{
+    submitFeedback: (opts?: Omit<SubmitFeedbackRequest, "sessionId" | "artifactId" | "expectedRev">, expectedRev?: number) => Promise<{
         artifact: Artifact;
         wake: {
             delivered: boolean;

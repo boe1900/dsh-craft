@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import type { UserEditOperation } from '../../shared/protocol.js';
 import type {
   Artifact,
@@ -11,7 +11,10 @@ interface WhiteboardViewProps {
   artifact: Artifact;
   payload: WhiteboardPayload;
   pinMode: boolean;
-  onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
+  location?: { pageId: string; commentId: string };
+  onToggleComments: () => void;
+  onChangePage: () => void;
+  onCommitEdit: (mutation: UserEditOperation['mutation'], expectedRev?: number) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
   onOpenComment: (commentId: string) => void;
   onTogglePinMode?: () => void;
@@ -22,10 +25,22 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   payload,
   pinMode,
   onCommitEdit,
+  location,
+  onToggleComments,
+  onChangePage,
   onRequestComment,
   onOpenComment,
   onTogglePinMode,
 }) => {
+  const latest = useRef({ onCommitEdit, rev: artifact.rev });
+  latest.current = { onCommitEdit, rev: Math.max(latest.current.rev, artifact.rev) };
+  const queued = useRef(Promise.resolve());
+  const save = (mutation: UserEditOperation['mutation']) => {
+    queued.current = queued.current.then(async () => {
+      const next = await latest.current.onCommitEdit(mutation, latest.current.rev);
+      if (next) latest.current.rev = Math.max(next.rev, latest.current.rev);
+    });
+  };
   const colorScheme: 'light' | 'dark' =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-color-scheme: dark)')?.matches
@@ -39,7 +54,8 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
       title: artifact.title,
       rev: artifact.rev,
       pages: payload.pages,
-      activePageId: payload.activePageId,
+      activePageId: location?.pageId ?? payload.activePageId,
+      location,
       scene: payload.scene,
       comments: artifact.comments,
       pinMode,
@@ -51,6 +67,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
       artifact.rev,
       payload.pages,
       payload.activePageId,
+      location,
       payload.scene,
       artifact.comments,
       pinMode,
@@ -62,7 +79,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
     switch (msg.type) {
       case 'WHITEBOARD_SCENE_UPDATE':
         if (typeof msg.pageId === 'string' && msg.scene && typeof msg.scene === 'object') {
-          void onCommitEdit({
+          save({
             kind: 'whiteboard_scene_update',
             pageId: msg.pageId,
             scene: msg.scene as Record<string, unknown>,
@@ -71,17 +88,22 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
         break;
       case 'WHITEBOARD_SELECT_PAGE':
         if (typeof msg.pageId === 'string') {
-          void onCommitEdit({ kind: 'whiteboard_select_page', pageId: msg.pageId });
+          onChangePage();
+          save({ kind: 'whiteboard_select_page', pageId: msg.pageId });
         }
         break;
       case 'WHITEBOARD_ADD_PAGE':
         if (typeof msg.pageId === 'string' && typeof msg.name === 'string') {
-          void onCommitEdit({
+          onChangePage();
+          save({
             kind: 'whiteboard_add_page',
             pageId: msg.pageId,
             name: msg.name,
           });
         }
+        break;
+      case 'WHITEBOARD_TOGGLE_COMMENTS':
+        onToggleComments();
         break;
       case 'WHITEBOARD_TOGGLE_PIN':
         onTogglePinMode?.();

@@ -6,7 +6,11 @@ interface HtmlBenchViewProps {
     payload: HtmlBenchPayload;
     pinMode: boolean;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
-    onRequestComment: (anchor: CommentAnchor) => void;
+    frameRef: React.RefObject<HTMLIFrameElement>;
+    onTogglePick: () => void;
+    onToggleComments: () => void;
+    onAddFeedback: (anchor: CommentAnchor, body: string) => Promise<Artifact | null>;
+    onSubmitFeedback: (expectedRev?: number) => Promise<void>;
     onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
 }
 export declare const HtmlBenchView: React.FC<HtmlBenchViewProps>;

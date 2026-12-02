@@ -1412,6 +1412,12 @@ const IconSearch = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_name
             })
         ]
     });
+const IconArrowUp = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
+        ...baseSvg(size, className),
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+            d: "M8 12V4m-4 4 4-4 4 4"
+        })
+    });
 const IconArrowUpRight = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
         ...baseSvg(size, className),
         children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
@@ -1556,7 +1562,7 @@ function doc_xml_decodeXmlEntities(input) {
 function escapeXmlAttr(value) {
     return String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
-function escapeXmlText(value) {
+function doc_xml_escapeXmlText(value) {
     return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 function parseAttributes(raw) {
@@ -1647,7 +1653,8 @@ function isPlausibleOpenTag(inner) {
                             attrs: popped.attrs,
                             children: popped.children,
                             rawInner: xml.slice(popped.innerStartIdx, lt),
-                            rawOuter: xml.slice(popped.startIdx, closeEnd)
+                            rawOuter: xml.slice(popped.startIdx, closeEnd),
+                            offset: popped.startIdx
                         });
                     }
                 }
@@ -1691,7 +1698,8 @@ function isPlausibleOpenTag(inner) {
                 attrs,
                 children: [],
                 rawInner: '',
-                rawOuter: xml.slice(lt, gt + 1)
+                rawOuter: xml.slice(lt, gt + 1),
+                offset: lt
             });
             i = gt + 1;
             continue;
@@ -1712,7 +1720,8 @@ function isPlausibleOpenTag(inner) {
                         doc_xml_decodeXmlEntities(rawInner)
                     ],
                     rawInner,
-                    rawOuter: xml.slice(lt, endPos)
+                    rawOuter: xml.slice(lt, endPos),
+                    offset: lt
                 });
                 i = endPos;
                 continue;
@@ -1734,7 +1743,8 @@ function isPlausibleOpenTag(inner) {
             attrs: popped.attrs,
             children: popped.children,
             rawInner: xml.slice(popped.innerStartIdx),
-            rawOuter: xml.slice(popped.startIdx)
+            rawOuter: xml.slice(popped.startIdx),
+            offset: popped.startIdx
         });
     }
     return root;
@@ -1814,7 +1824,7 @@ function collectAsksAndRefs(nodes, asks, refs) {
     }
 }
 function makeStableBlockId(rawId, idx, prefix) {
-    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 64);
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
     if (cleaned.length > 0) return cleaned;
     const safePrefix = prefix.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9_-]/g, '') || 'blk';
     return `${safePrefix}_${idx + 1}`.slice(0, 64);
@@ -2158,28 +2168,28 @@ function parseDocXml(xml) {
         const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
         if (b.type === 'heading') {
             const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            const inner = b.rawXml ?? doc_xml_escapeXmlText(b.markdown);
             lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
         } else if (b.type === 'paragraph') {
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
+            const inner = b.rawXml ?? doc_xml_escapeXmlText(b.markdown);
             lines.push(`  <p${idAttr}>${inner}</p>`);
         } else if (b.type === 'callout') {
             const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
-            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            const inner = b.rawXml ?? `<p>${doc_xml_escapeXmlText(b.markdown)}</p>`;
             lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
         } else if (b.type === 'mermaid') {
-            lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
+            lines.push(`  <mermaid${idAttr}>\n${doc_xml_escapeXmlText(b.markdown)}\n  </mermaid>`);
         } else if (b.type === 'chart' && b.chartSpec) {
             lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
         } else if (b.type === 'code') {
             const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
-            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
+            lines.push(`  <codeblock${idAttr}${langAttr}>${doc_xml_escapeXmlText(b.markdown)}</codeblock>`);
         } else if (b.type === 'math') {
-            lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
+            lines.push(`  <math${idAttr} display="block">${doc_xml_escapeXmlText(b.markdown)}</math>`);
         } else if (b.type === 'details') {
             const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
             const openAttr = b.detailsOpen !== undefined ? ` open="${b.detailsOpen}"` : '';
-            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
+            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${doc_xml_escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${doc_xml_escapeXmlText(b.markdown)}</p>`;
             lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
         } else if (b.type === 'steps' && b.steps) {
             lines.push(`  <steps${idAttr}>`);
@@ -2208,7 +2218,7 @@ function parseDocXml(xml) {
             }
             lines.push(`  </${tag}>`);
         } else if (b.type === 'quote') {
-            lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
+            lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? doc_xml_escapeXmlText(b.markdown)}</p></blockquote>`);
         } else if (b.type === 'hr') {
             lines.push(`  <hr${idAttr} />`);
         } else if (b.type === 'image') {
@@ -2224,11 +2234,41 @@ function parseDocXml(xml) {
             }
             lines.push('  </footnote-section>');
         } else {
-            lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
+            lines.push(`  <p${idAttr}>${doc_xml_escapeXmlText(b.markdown)}</p>`);
         }
     }
     lines.push('</doc>');
     return lines.join('\n');
+}
+function preserveUneditedDocXml(source, before, after) {
+    if (before === after) return source;
+    const original = parseDocXml(source).blocks;
+    const previous = new Map(parseDocXml(before).blocks.map((block)=>[
+            block.blockId,
+            block.rawOuterXml
+        ]));
+    const edited = parseDocXml(after).blocks;
+    const sourceById = new Map(original.map((block)=>[
+            block.blockId,
+            block.rawOuterXml
+        ]));
+    const hasSameOrder = original.length === edited.length && original.every((block, i)=>edited[i]?.blockId === block.blockId);
+    const base = hasSameOrder ? source : after;
+    const baseBlocks = hasSameOrder ? original : edited;
+    let position = 0;
+    let result = '';
+    for (const [index, block] of baseBlocks.entries()){
+        const raw = block.rawOuterXml;
+        if (!raw) continue;
+        const start = base.indexOf(raw, position);
+        if (start < 0) continue;
+        const next = edited[index];
+        const unchanged = previous.has(next.blockId) && previous.get(next.blockId) === next.rawOuterXml;
+        const replacement = unchanged ? sourceById.get(next.blockId) : next.rawOuterXml;
+        result += base.slice(position, start) + (replacement ?? raw);
+        position = start + raw.length;
+    }
+    return result + base.slice(position);
 }
 function updateAskInXml(xml, askId, { chosenValue, submitted }) {
     const tokens = /<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<ask(?=\s|\/?>)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
@@ -3460,6 +3500,7 @@ const SlideStaticStage = ({ slide, payload, stepIndex, autoWhiteboards, canvasRe
             key: block.blockId,
             className: `adk-slide-block ${editable?.className ?? ''}`,
             "data-block-kind": block.type,
+            "data-metric-hero": block.type === 'metric' && (style.size ?? 0) >= 50 ? true : undefined,
             style: {
                 position: positioned ? 'absolute' : 'relative',
                 left: positioned ? style.x : undefined,
@@ -3659,6 +3700,8 @@ const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, inli
     const [popupBlocked, setPopupBlocked] = (0,external_react_namespaceObject.useState)(false);
     const [presentationEnded, setPresentationEnded] = (0,external_react_namespaceObject.useState)(false);
     const [scale, setScale] = (0,external_react_namespaceObject.useState)(1);
+    const [nextScale, setNextScale] = (0,external_react_namespaceObject.useState)(0.2);
+    const nextHostRef = (0,external_react_namespaceObject.useRef)(null);
     const stageHostRef = (0,external_react_namespaceObject.useRef)(null);
     const canvasRef = (0,external_react_namespaceObject.useRef)(null);
     const popupRef = (0,external_react_namespaceObject.useRef)(null);
@@ -3682,7 +3725,7 @@ const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, inli
         const host = stageHostRef.current;
         if (!host) return;
         const measure = ()=>{
-            const inset = isPresenter ? 32 : 0;
+            const inset = isPresenter ? 48 : 0;
             setScale(Math.max(0.01, Math.min((host.clientWidth - inset) / (/* inlined export .SLIDE_WIDTH */1280), (host.clientHeight - inset) / stageHeight)));
         };
         const observer = new ResizeObserver(measure);
@@ -3692,6 +3735,15 @@ const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, inli
     }, [
         stageHeight,
         isPresenter
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        const host = nextHostRef.current;
+        if (!host || !nextSlide) return;
+        const observer = new ResizeObserver(()=>setNextScale(Math.max(0.01, host.clientWidth / (/* inlined export .SLIDE_WIDTH */1280))));
+        observer.observe(host);
+        return ()=>observer.disconnect();
+    }, [
+        nextSlide
     ]);
     (0,external_react_namespaceObject.useEffect)(()=>{
         if (!isPresenter) return;
@@ -4020,7 +4072,7 @@ const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, inli
                 className: "adk-slides-toolbar",
                 children: [
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                        className: "adk-modal-title",
+                        className: "adk-slide-toolbar-title",
                         children: title
                     }),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -4051,6 +4103,14 @@ const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, inli
                         className: "adk-presenter-tools adk-presenter-actions",
                         children: [
                             previousButton,
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                className: "adk-presenter-page",
+                                children: [
+                                    currentSlide ? slideIndex + 1 : 0,
+                                    " / ",
+                                    visibleSlides.length
+                                ]
+                            }),
                             nextButton,
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
@@ -4099,12 +4159,17 @@ const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, inli
                                     }),
                                     nextSlide ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                         className: "adk-presenter-next",
+                                        ref: nextHostRef,
+                                        style: {
+                                            aspectRatio: `${(/* inlined export .SLIDE_WIDTH */1280)} / ${stageHeight}`
+                                        },
                                         children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
                                             slide: nextSlide,
                                             payload: payload,
                                             stepIndex: 1,
                                             autoWhiteboards: autoWhiteboards,
-                                            scale: 0.2
+                                            scale: nextScale,
+                                            pageNumber: payload.slides.indexOf(nextSlide) + 1
                                         })
                                     }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
                                         children: "已到最后一页"
@@ -8355,9 +8420,30 @@ const ArtifactTypeSchema = enumType([
     'whiteboard',
     'verify'
 ]);
+const DocumentTextRangeSchema = objectType({
+    blockId: stringType(),
+    quote: stringType(),
+    start: numberType().int().nonnegative()
+});
+const DocumentDiagramAnchorSchema = discriminatedUnionType('kind', [
+    objectType({
+        kind: literalType('node'),
+        id: stringType()
+    }),
+    objectType({
+        kind: literalType('edge'),
+        from: stringType(),
+        to: stringType(),
+        index: numberType().int().nonnegative()
+    })
+]);
 // ============================================================================
 // Comment Anchors & Delivery Receipt State Machine
 // ============================================================================
+const HtmlViewportSchema = objectType({
+    w: numberType().positive(),
+    h: numberType().positive()
+});
 const CommentAnchorSchema = discriminatedUnionType('kind', [
     objectType({
         kind: literalType('slide_block'),
@@ -8378,13 +8464,31 @@ const CommentAnchorSchema = discriminatedUnionType('kind', [
         }).optional(),
         xRatio: numberType().min(0).max(1),
         yRatio: numberType().min(0).max(1),
-        quote: stringType().max(240).optional()
+        quote: stringType().max(240).optional(),
+        html: objectType({
+            route: stringType(),
+            viewport: HtmlViewportSchema,
+            rect: objectType({
+                x: numberType(),
+                y: numberType(),
+                w: numberType(),
+                h: numberType()
+            }).optional(),
+            tag: stringType().optional()
+        }).optional()
+    }),
+    objectType({
+        kind: literalType('html_page'),
+        route: stringType(),
+        viewport: HtmlViewportSchema
     }),
     objectType({
         kind: literalType('block'),
         blockId: stringType(),
         quote: stringType().max(240).optional(),
         textOffset: numberType().int().nonnegative().optional(),
+        textRanges: arrayType(DocumentTextRangeSchema).optional(),
+        diagram: DocumentDiagramAnchorSchema.optional(),
         target: discriminatedUnionType('kind', [
             objectType({
                 kind: literalType('mermaid'),
@@ -8402,6 +8506,8 @@ const CommentAnchorSchema = discriminatedUnionType('kind', [
         kind: literalType('whiteboard_node'),
         pageId: stringType(),
         elementId: stringType().optional(),
+        elements: arrayType(stringType()).optional(),
+        revs: recordType(stringType(), numberType()).optional(),
         x: numberType().optional(),
         y: numberType().optional(),
         quote: stringType().max(240).optional()
@@ -8495,7 +8601,7 @@ const ThemeColorRefSchema = unionType([
     ]),
     stringType().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, 'Expected #RRGGBB or #RRGGBBAA')
 ]);
-const SlideBlockStyleSchema = objectType({
+const schema_SlideBlockStyleSchema = objectType({
     x: numberType().min(0).max(1280).optional(),
     y: numberType().min(0).max(720).optional(),
     w: unionType([
@@ -8574,7 +8680,7 @@ const SlideBlockSchema = objectType({
         'right',
         'footer'
     ]).default('main'),
-    style: SlideBlockStyleSchema.optional()
+    style: schema_SlideBlockStyleSchema.optional()
 });
 const SlideLayoutSchema = enumType([
     'cover',
@@ -8589,7 +8695,7 @@ const SlideLayoutSchema = enumType([
     'end',
     'blank'
 ]);
-const SlideTransitionSchema = enumType([
+const schema_SlideTransitionSchema = enumType([
     'view',
     'fade',
     'slide-left',
@@ -8604,7 +8710,7 @@ const SlideSchema = objectType({
     free: booleanType().default(false),
     hidden: booleanType().default(false),
     zoom: numberType().min(0.3).max(1).optional(),
-    transition: SlideTransitionSchema.optional(),
+    transition: schema_SlideTransitionSchema.optional(),
     notes: stringType().default(''),
     blocks: arrayType(SlideBlockSchema)
 });
@@ -8629,7 +8735,7 @@ const SlidesPayloadSchema = objectType({
         'dark'
     ]).default('auto'),
     accentColor: stringType().default('#3186ff'),
-    defaultTransition: SlideTransitionSchema.default('view'),
+    defaultTransition: schema_SlideTransitionSchema.default('view'),
     groups: arrayType(SlideGroupSchema).default([]),
     slides: arrayType(SlideSchema).default([])
 });
@@ -8845,7 +8951,7 @@ const DocFootnoteDefSchema = objectType({
     contentXml: stringType()
 });
 const DocBlockSchema = objectType({
-    blockId: StableIdSchema,
+    blockId: stringType().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Invalid document block identifier'),
     type: enumType([
         'heading',
         'paragraph',
@@ -9077,7 +9183,7 @@ const TweakManifestSchema = objectType({
     version: literalType(1).default(1),
     controls: recordType(stringType().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/), TweakControlDefSchema)
 });
-const TWEAK_SCRIPT_REGEX = /<script\b[^>]*\bdata-craft-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
+const TWEAK_SCRIPT_REGEX = /<script\b[^>]*\bdata-(?:craft|ryugi)-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
 /**
  * Extract and validate declarative parameter controls embedded in HTML via
  * `<script type="application/json" data-craft-tweaks>...</script>`.
@@ -9299,11 +9405,11 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
         activeArtifact,
         requestScope
     ]);
-    const commitEdit = (0,external_react_namespaceObject.useCallback)(async (mutation)=>{
+    const commitEdit = (0,external_react_namespaceObject.useCallback)(async (mutation, expectedRev)=>{
         if (!client || !activeArtifact) return null;
         return runMutation((cur)=>client.applyEdit({
                 artifactId: cur.id,
-                expectedRev: cur.rev,
+                expectedRev: expectedRev ?? cur.rev,
                 mutation
             }));
     }, [
@@ -9337,11 +9443,11 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
         activeArtifact,
         runMutation
     ]);
-    const submitFeedback = (0,external_react_namespaceObject.useCallback)(async (opts)=>{
+    const submitFeedback = (0,external_react_namespaceObject.useCallback)(async (opts, expectedRev)=>{
         if (!client || !activeArtifact) return null;
         const res = await client.submitFeedback({
             artifactId: activeArtifact.id,
-            expectedRev: activeArtifact.rev,
+            expectedRev: expectedRev ?? activeArtifact.rev,
             ...opts
         });
         if (scopeRef.current === requestScope) setArtifact(res.artifact);
@@ -9525,7 +9631,7 @@ const HaklexEmbedFrame = ({ mode, artifactId, title, state, frameRef, onEmbedMes
 
 
 
-const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEdit, onRequestComment, onDismissComments, onOpenReferencedArtifact })=>{
+const DocumentView = ({ artifact, payload, editing, standalone, frameRef, autoWhiteboards, onCommitEdit, onRequestComment, onDismissComments, onOpenReferencedArtifact })=>{
     const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
             ...autoWhiteboards ?? {},
             ...payload.embeddedWhiteboards ?? {}
@@ -9542,12 +9648,25 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
     ]);
     const [linkedWhiteboard, setLinkedWhiteboard] = (0,external_react_namespaceObject.useState)(null);
     const whiteboardDialogRef = (0,external_react_namespaceObject.useRef)(null);
+    const [fragment, setFragment] = (0,external_react_namespaceObject.useState)();
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (!standalone) return;
+        const syncFragment = ()=>setFragment(window.location.hash.slice(1));
+        syncFragment();
+        window.addEventListener('hashchange', syncFragment);
+        return ()=>window.removeEventListener('hashchange', syncFragment);
+    }, [
+        standalone,
+        artifact.id
+    ]);
     const colorScheme = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
     const embedState = (0,external_react_namespaceObject.useMemo)(()=>({
             mode: 'document',
             artifactId: artifact.id,
             title: artifact.title,
             rev: artifact.rev,
+            editing,
+            fragment,
             xml: payload.xml,
             comments: artifact.comments,
             autoWhiteboards: mergedWhiteboards,
@@ -9556,6 +9675,8 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
         artifact.id,
         artifact.title,
         artifact.rev,
+        editing,
+        fragment,
         payload.xml,
         artifact.comments,
         mergedWhiteboards,
@@ -9611,6 +9732,11 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
             case 'DISMISS_COMMENTS':
                 onDismissComments();
                 break;
+            case 'DOC_FOCUS_BLOCK':
+                if (standalone && typeof msg.blockId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(msg.blockId)) {
+                    window.history.replaceState(window.history.state, '', '#' + msg.blockId);
+                }
+                break;
             case 'OPEN_REF':
                 if (typeof msg.artifactId === 'string') {
                     void handleOpenRef(msg.artifactId, typeof msg.targetKind === 'string' ? msg.targetKind : undefined);
@@ -9658,6 +9784,166 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
     });
 };
 
+;// CONCATENATED MODULE: ./src/shared/ryugi-html-runtime.ts
+// shortcut: implements the controls used by the native PulseWatch fixture. Extend when another native artifact needs a new tag.
+const RYUGI_HTML_RUNTIME = String.raw`
+<style>
+  ryugi-card { display: block; border: 1px solid #8882; border-radius: 9px; background: var(--pw-panel, Canvas); }
+  ryugi-divider { display: block; border-bottom: 1px solid #8882; }
+  ryugi-text[type=secondary] { color: var(--pw-muted, GrayText); }
+  ryugi-tag { font-size: 12px; color: #008779; background: #1ac3a51f; padding: 3px 7px; border-radius: 4px; }
+  ryugi-icon { display: inline-flex; font-size: 22px; }
+  .craft-ryugi-control { color: inherit; font: inherit; }
+  ryugi-select, ryugi-slider-input, ryugi-progress, ryugi-alert { display: block; }
+  ryugi-select > select, ryugi-slider-input > input[type=number], ryugi-button > button {
+    background: var(--pw-panel, Canvas); border: 1px solid #8884; border-radius: 8px;
+    padding: 5px 10px; min-height: 30px;
+  }
+  ryugi-select > select { width: 100%; }
+  ryugi-slider-input { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  ryugi-slider-input > input[type=range] { flex: 1; min-width: 0; accent-color: currentColor; }
+  ryugi-slider-input > input[type=number] { width: 84px; }
+  ryugi-segmented { display: inline-flex; gap: 3px; padding: 3px; border-radius: 10px; background: #8881; }
+  ryugi-segmented[block] { display: flex; }
+  ryugi-segmented button { flex: 1; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; padding: 4px 8px; }
+  ryugi-segmented button[aria-pressed=true] { background: var(--pw-panel, Canvas); font-weight: 600; }
+  ryugi-button > button, ryugi-segmented button { cursor: pointer; }
+  ryugi-button[size=small] > button, ryugi-segmented[size=small] button { font-size: 12px; min-height: 24px; padding-block: 2px; }
+  ryugi-checkbox label { display: inline-flex; align-items: baseline; gap: 5px; }
+  ryugi-switch input { appearance: none; width: 36px; height: 22px; margin: 0; border-radius: 20px; background: #8888; cursor: pointer; }
+  ryugi-switch input::before { content: ''; display: block; width: 16px; height: 16px; margin: 3px; border-radius: 50%; background: white; }
+  ryugi-switch input:checked { background: #252525; }
+  ryugi-switch input:checked::before { transform: translateX(14px); }
+  ryugi-progress { text-align: right; font-size: 11px; }
+  ryugi-progress progress { display: block; width: 100%; height: 7px; accent-color: currentColor; }
+  ryugi-alert { border: 1px solid #13a8703d; border-radius: 8px; background: #13a8700e; padding: 10px 13px; font-size: 13px; }
+  ryugi-alert[type=error] { border-color: #d2242460; background: #d2242414; }
+  ryugi-alert > small { display: block; color: var(--pw-muted, GrayText); font-size: inherit; }
+</style>
+<script>
+(function () {
+  function make(tag, props) {
+    return Object.assign(document.createElement(tag), { className: 'craft-ryugi-control' }, props);
+  }
+
+  function upgrade(host) {
+    const text = host.textContent.trim();
+    const tag = host.localName.slice(6);
+    const controlLabel = host.getAttribute('aria-label') || host.previousElementSibling?.textContent.trim() || text || host.id;
+    const disable = host.hasAttribute('disabled');
+    let sync;
+    let property = 'value';
+    let value = host.getAttribute('value') ?? '';
+    const change = (next) => {
+      value = next;
+      sync(next);
+      host.dispatchEvent(new CustomEvent('ryugi-change', { bubbles: true, detail: { [property]: next } }));
+    };
+
+    if (tag === 'slider-input' || tag === 'input') {
+      const types = tag === 'slider-input' ? ['range', 'number'] : [host.getAttribute('type') || 'text'];
+      const inputs = types.map((type) => {
+        const input = make('input', { type, disabled: disable });
+        input.setAttribute('aria-label', controlLabel);
+        for (const key of ['min', 'max', 'step', 'placeholder']) {
+          if (host.hasAttribute(key)) input.setAttribute(key, host.getAttribute(key));
+        }
+        input.addEventListener('input', () => {
+          if (tag !== 'slider-input') change(input.value);
+          else if (Number.isFinite(input.valueAsNumber)) change(input.valueAsNumber);
+        });
+        return input;
+      });
+      sync = (next) => inputs.forEach((input) => { input.value = String(next); });
+      host.replaceChildren(...inputs);
+    } else if (tag === 'select' || tag === 'segmented') {
+      const options = Array.from(host.children, (option) => [option.getAttribute('value') ?? '', option.textContent.trim()]);
+      if (tag === 'select') {
+        const select = make('select', { disabled: disable });
+        select.setAttribute('aria-label', controlLabel);
+        select.append(...options.map(([value, text]) => make('option', { value, text })));
+        select.addEventListener('change', () => change(select.value));
+        sync = (next) => { select.value = String(next); };
+        host.replaceChildren(select);
+      } else {
+        const buttons = options.map(([value, textContent]) => {
+          const button = make('button', { type: 'button', value, textContent, disabled: disable });
+          button.addEventListener('click', () => change(value));
+          return button;
+        });
+        sync = (next) => buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.value === String(next))));
+        host.replaceChildren(...buttons);
+      }
+    } else if (tag === 'switch' || tag === 'checkbox') {
+      property = 'checked';
+      value = host.hasAttribute('checked');
+      const input = make('input', { type: 'checkbox', disabled: disable });
+      if (tag === 'switch') input.setAttribute('role', 'switch');
+      input.setAttribute('aria-label', controlLabel);
+      input.addEventListener('change', () => change(input.checked));
+      sync = (next) => { input.checked = Boolean(next); };
+      const label = make('label');
+      label.append(input, text);
+      host.replaceChildren(label);
+    } else if (tag === 'button') {
+      const button = make('button', { type: 'button', textContent: text, disabled: disable });
+      host.replaceChildren(button);
+      button.addEventListener('click', () => queueMicrotask(() => {
+        host.dispatchEvent(new CustomEvent('craft-control-snapshot', { bubbles: true }));
+      }));
+      new MutationObserver(() => { button.disabled = host.hasAttribute('disabled'); })
+        .observe(host, { attributes: true, attributeFilter: ['disabled'] });
+    } else if (tag === 'progress') {
+      const progress = make('progress', { max: 100 });
+      const label = make('span');
+      host.replaceChildren(label, progress);
+      const render = () => {
+        progress.value = Number(host.getAttribute('percent')) || 0;
+        label.textContent = progress.value + '%';
+      };
+      Object.defineProperty(host, 'percent', { set(next) { host.setAttribute('percent', next); render(); } });
+      render();
+    } else if (tag === 'alert') {
+      const title = make('strong');
+      const description = make('small');
+      host.replaceChildren(title, description);
+      const render = () => {
+        title.textContent = host.getAttribute('title');
+        description.textContent = host.getAttribute('description');
+      };
+      for (const prop of ['type', 'description']) {
+        Object.defineProperty(host, prop, { set(next) { host.setAttribute(prop, next); render(); } });
+      }
+      new MutationObserver(render).observe(host, { attributes: true, attributeFilter: ['title', 'description', 'type'] });
+      render();
+    } else if (tag === 'icon' && host.getAttribute('name') === 'activity') {
+      host.textContent = '⌁';
+      host.setAttribute('aria-hidden', 'true');
+    }
+    if (!sync) return;
+    Object.defineProperty(host, property, {
+      get: () => value,
+      set(next) { value = next; sync(next); },
+    });
+    host.setAttribute('data-ryugi-control', property);
+    sync(value);
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('ryugi-slider-input, ryugi-input, ryugi-select, ryugi-segmented, ryugi-switch, ryugi-checkbox, ryugi-button, ryugi-progress, ryugi-alert, ryugi-icon').forEach(upgrade);
+    const notify = (message) => {
+      const status = make('div', { textContent: [message.title, message.description].filter(Boolean).join(' · ') });
+      status.setAttribute('role', 'status');
+      status.style.cssText = 'position:fixed;z-index:1000;top:16px;right:16px;padding:10px 14px;background:Canvas;color:CanvasText;border:1px solid #8884;border-radius:9px';
+      document.body.append(status);
+      setTimeout(() => status.remove(), 2500);
+    };
+    window.ryugiToast ??= { success: notify, info: notify, warning: notify, error: notify };
+    document.dispatchEvent(new CustomEvent('ryugi-ui:ready'));
+  }, { once: true });
+})();
+</script>`;
+
 ;// CONCATENATED MODULE: ./src/shared/iframe-bridge.ts
 /**
  * Lightweight self-contained iframe bridge injected into Artboard & HTML Bench
@@ -9667,7 +9953,8 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
  * - Declarative tweaks synchronization (--tweak-* CSS vars + window.__CRAFT_TWEAKS__)
  * - Uncaught runtime error / unhandled rejection reporting
  * - Content size & overflow measurement
- */ function buildIframeBridgeSource(options) {
+ */
+function buildIframeBridgeSource(options) {
     const safeJson = (val)=>JSON.stringify(val ?? {}).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
     const tokensTag = options.sharedTokensCss ? `<style id="craft-shared-tokens">${options.sharedTokensCss.replace(/<\/style/gi, '<\\/style')}</style>` : '';
     return `${tokensTag}
@@ -9679,7 +9966,7 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
   var VARIANT_ID = ${safeJson(options.variantId ?? 'main')};
   window.__CRAFT_PROPS__ = ${safeJson(options.props ?? {})};
   window.ryugiProps = window.__CRAFT_PROPS__;
-  window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
+  window.ryugiTweaks = window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
 
   var inspectMode = false;
   var hoverBox = null;
@@ -9687,7 +9974,7 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
 
   function applyTweaks(tweaks) {
     if (!tweaks || typeof tweaks !== 'object') return;
-    window.__CRAFT_TWEAKS__ = tweaks;
+    window.ryugiTweaks = window.__CRAFT_TWEAKS__ = tweaks;
     var root = document.documentElement;
     for (var key in tweaks) {
       if (!Object.prototype.hasOwnProperty.call(tweaks, key)) continue;
@@ -9697,6 +9984,7 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
     }
     try {
       document.dispatchEvent(new CustomEvent('craft-tweaks', { detail: tweaks }));
+      document.dispatchEvent(new CustomEvent('ryugi-tweaks', { detail: tweaks }));
     } catch (_) {}
   }
 
@@ -9708,6 +9996,12 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
       var el = document.getElementById(id);
       if (!el) continue;
       var val = state[id];
+      var custom = el.getAttribute('data-ryugi-control');
+      if (custom) {
+        el[custom] = val;
+        el.dispatchEvent(new CustomEvent('ryugi-change', { bubbles: true, detail: { [custom]: val } }));
+        continue;
+      }
       if (el.type === 'checkbox' || el.type === 'radio') {
         el.checked = Boolean(val);
       } else {
@@ -9721,10 +10015,13 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
 
   function collectControlState() {
     var out = {};
-    var els = document.querySelectorAll('input[id], select[id], textarea[id]');
+    var els = document.querySelectorAll('input[id], select[id], textarea[id], [data-ryugi-control][id]');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (el.type === 'checkbox' || el.type === 'radio') {
+      var custom = el.getAttribute('data-ryugi-control');
+      if (custom) {
+        out[el.id] = el[custom];
+      } else if (el.type === 'checkbox' || el.type === 'radio') {
         out[el.id] = Boolean(el.checked);
       } else if (el.type === 'range' || el.type === 'number') {
         var n = Number(el.value);
@@ -9741,7 +10038,7 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
     if (artId) return '[data-art-id="' + artId.replace(/"/g, '\\"') + '"]';
     var testId = el.getAttribute && el.getAttribute('data-testid');
     if (testId) return '[data-testid="' + testId.replace(/"/g, '\\"') + '"]';
-    if (el.id) return '#' + el.id;
+    if (el.id) return '#' + CSS.escape(el.id);
     var parts = [];
     var cur = el;
     while (cur && cur.nodeType === 1 && cur.tagName !== 'HTML' && parts.length < 5) {
@@ -9796,14 +10093,16 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
   document.addEventListener('input', function () {
     if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
   }, true);
+  for (var eventType of ['ryugi-change', 'craft-control-snapshot']) {
+    document.addEventListener(eventType, function () {
+      if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
+    });
+  }
   document.addEventListener('change', function () {
     if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
   }, true);
 
-  document.addEventListener('mousemove', function (e) {
-    if (!inspectMode) return;
-    var target = document.elementFromPoint(e.clientX, e.clientY);
-    if (!target || target === hoverBox || target === document.documentElement) return;
+  function highlight(target) {
     var rect = target.getBoundingClientRect();
     var box = ensureHoverBox();
     box.style.display = 'block';
@@ -9811,6 +10110,12 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
     box.style.top = rect.top + 'px';
     box.style.width = rect.width + 'px';
     box.style.height = rect.height + 'px';
+  }
+
+  document.addEventListener('mousemove', function (e) {
+    if (!inspectMode) return;
+    var target = document.elementFromPoint(e.clientX, e.clientY);
+    if (target && target !== hoverBox && target !== document.documentElement) highlight(target);
   }, true);
 
   document.addEventListener('click', function (e) {
@@ -9822,7 +10127,12 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
     var vw = Math.max(window.innerWidth, 1);
     var vh = Math.max(window.innerHeight, 1);
     var text = (target.innerText || target.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    var rect = target.getBoundingClientRect();
     post('ELEMENT_PICKED', {
+      viewport: { w: vw, h: vh },
+      rect: { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
+      route: location.pathname === 'srcdoc' ? '/' : location.pathname || '/',
+      tag: target.tagName.toLowerCase(),
       selector: computeSelector(target),
       reactComponent: findReactComponent(target),
       quote: text || undefined,
@@ -9839,10 +10149,19 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
 
   window.addEventListener('message', function (e) {
     var msg = e.data;
-    if (!msg || msg.target !== 'dsh-craft-iframe') return;
+    if (e.source !== window.parent || !msg || msg.target !== 'dsh-craft-iframe') return;
     if (msg.type === 'SET_INSPECT_MODE') {
       inspectMode = Boolean(msg.enabled);
       if (!inspectMode && hoverBox) hoverBox.style.display = 'none';
+    } else if (msg.type === 'LOCATE_HTML_COMMENT') {
+      var found;
+      try { found = msg.selector ? document.querySelector(msg.selector) : document.body; } catch (_) { return; }
+      if (!found) return;
+      found.scrollIntoView({ block: 'center', behavior: 'instant' });
+      requestAnimationFrame(function () {
+        highlight(found);
+        setTimeout(function () { if (!inspectMode && hoverBox) hoverBox.style.display = 'none'; }, 1800);
+      });
     } else if (msg.type === 'RESTORE_STATE') {
       restoreControlState(msg.controlState);
     } else if (msg.type === 'APPLY_TWEAKS') {
@@ -9884,7 +10203,8 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
 </script>`;
 }
 /** Inject the Craft bridge snippet cleanly into an arbitrary HTML document. */ function injectIframeBridge(html, options) {
-    const snippet = buildIframeBridgeSource(options);
+    const runtime = /<ryugi-[a-z]|<meta\b[^>]*\bryugi-ui\b/i.test(html) ? RYUGI_HTML_RUNTIME : '';
+    const snippet = runtime + buildIframeBridgeSource(options);
     const section = /<(?:head|body)\b[^>]*>/i;
     if (section.test(html)) {
         return html.replace(section, (opening)=>`${opening}\n${snippet}`);
@@ -9900,8 +10220,48 @@ const DocumentView = ({ artifact, payload, frameRef, autoWhiteboards, onCommitEd
 
 
 
-const HtmlBenchView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComment, onReportDiagnostics })=>{
-    const iframeRef = (0,external_react_namespaceObject.useRef)(null);
+
+
+const HtmlBenchView = ({ artifact, payload, pinMode, onCommitEdit, frameRef: iframeRef, onTogglePick, onToggleComments, onAddFeedback, onSubmitFeedback, onReportDiagnostics })=>{
+    const [picked, setPicked] = (0,external_react_namespaceObject.useState)();
+    const [draft, setDraft] = (0,external_react_namespaceObject.useState)('');
+    const [collapsed, setCollapsed] = (0,external_react_namespaceObject.useState)(false);
+    const [saving, setSaving] = (0,external_react_namespaceObject.useState)(false);
+    const [failed, setFailed] = (0,external_react_namespaceObject.useState)(false);
+    const draftRef = (0,external_react_namespaceObject.useRef)(null);
+    const togglePickRef = (0,external_react_namespaceObject.useRef)(onTogglePick);
+    togglePickRef.current = onTogglePick;
+    const save = async (submit)=>{
+        const frame = iframeRef.current;
+        if (!frame || saving || !draft.trim() && !submit) return;
+        setSaving(true);
+        setFailed(false);
+        try {
+            let saved = null;
+            if (draft.trim()) {
+                const anchor = picked ?? {
+                    kind: 'html_page',
+                    route: '/',
+                    viewport: {
+                        w: frame.clientWidth,
+                        h: frame.clientHeight
+                    }
+                };
+                saved = await onAddFeedback(anchor, draft.trim());
+                if (!saved) {
+                    setFailed(true);
+                    return;
+                }
+                setDraft('');
+                setPicked(undefined);
+            }
+            if (submit) await onSubmitFeedback(saved?.rev);
+        } catch  {
+            setFailed(true);
+        } finally{
+            setSaving(false);
+        }
+    };
     const commitRef = (0,external_react_namespaceObject.useRef)(onCommitEdit);
     commitRef.current = onCommitEdit;
     const saveTimerRef = (0,external_react_namespaceObject.useRef)(null);
@@ -9944,15 +10304,27 @@ const HtmlBenchView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComm
                         controlState: nextState
                     });
                 }, 350);
-            } else if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
-                onRequestComment({
+            } else if (msg.type === 'ELEMENT_PICKED' && msg.payload && pinMode) {
+                const parsed = CommentAnchorSchema.safeParse({
                     kind: 'element',
                     variantId: 'html-bench',
                     selector: String(msg.payload.selector ?? 'body'),
                     quote: typeof msg.payload.quote === 'string' ? msg.payload.quote : undefined,
                     xRatio: Number(msg.payload.xRatio ?? 0.5),
-                    yRatio: Number(msg.payload.yRatio ?? 0.5)
+                    yRatio: Number(msg.payload.yRatio ?? 0.5),
+                    html: {
+                        route: msg.payload.route,
+                        viewport: msg.payload.viewport,
+                        rect: msg.payload.rect,
+                        tag: msg.payload.tag
+                    }
                 });
+                if (parsed.success && parsed.data.kind === 'element') {
+                    setPicked(parsed.data);
+                    togglePickRef.current();
+                    setCollapsed(false);
+                    requestAnimationFrame(()=>draftRef.current?.focus());
+                }
             } else if (msg.type === 'RUNTIME_ERROR' && msg.payload?.message) {
                 void onReportDiagnostics([
                     {
@@ -9967,13 +10339,22 @@ const HtmlBenchView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComm
                 void onReportDiagnostics([]);
             }
         };
+        const onKey = (e)=>{
+            if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyE') {
+                e.preventDefault();
+                togglePickRef.current();
+            }
+        };
         window.addEventListener('message', onMessage);
+        window.addEventListener('keydown', onKey);
         return ()=>{
             window.removeEventListener('message', onMessage);
+            window.removeEventListener('keydown', onKey);
         };
     }, [
-        onRequestComment,
-        onReportDiagnostics
+        iframeRef,
+        onReportDiagnostics,
+        pinMode
     ]);
     (0,external_react_namespaceObject.useEffect)(()=>()=>{
             if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -10020,6 +10401,105 @@ const HtmlBenchView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComm
                             tweakValues: payload.tweakValues
                         }, '*');
                     }
+                }),
+                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("form", {
+                    className: "adk-html-feedback",
+                    "data-collapsed": collapsed,
+                    onSubmit: (event)=>{
+                        event.preventDefault();
+                        void save(false);
+                    },
+                    children: [
+                        !collapsed && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                            children: [
+                                picked && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-html-comment-target",
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                            children: picked.quote || picked.selector
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                            onClick: ()=>setPicked(undefined),
+                                            children: "改为评论整页"
+                                        })
+                                    ]
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                                    ref: draftRef,
+                                    rows: 1,
+                                    "aria-label": "页面反馈",
+                                    placeholder: picked ? '这里要怎么改？' : '让 Agent 改这个页面',
+                                    value: draft,
+                                    onChange: (event)=>setDraft(event.target.value)
+                                }),
+                                failed && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                    role: "alert",
+                                    children: "批注保存失败，请重试。"
+                                })
+                            ]
+                        }),
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                            className: "adk-html-feedback-actions",
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-tool-btn",
+                                    "aria-label": "在页面上选取",
+                                    title: "在页面上选取（⌘⇧E）",
+                                    "aria-pressed": pinMode,
+                                    "data-active": pinMode,
+                                    onClick: onTogglePick,
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPin, {
+                                        size: 15
+                                    })
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-tool-btn",
+                                    title: "评论",
+                                    "aria-label": "评论",
+                                    onClick: onToggleComments,
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                                        size: 15
+                                    })
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    type: "button",
+                                    className: "adk-tool-btn",
+                                    "aria-label": collapsed ? '展开评论条' : '收起评论条',
+                                    onClick: ()=>setCollapsed(!collapsed),
+                                    children: collapsed ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUp, {
+                                        size: 15
+                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
+                                        size: 13
+                                    })
+                                }),
+                                !collapsed && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                    className: "adk-html-feedback-send",
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "submit",
+                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                            disabled: saving || !draft.trim(),
+                                            children: "加入待发"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn adk-btn-primary adk-btn-icon adk-btn-sm",
+                                            "aria-label": "立即发送",
+                                            disabled: saving || !draft.trim() && !artifact.comments.some((comment)=>comment.unreadByAgent),
+                                            onClick: ()=>void save(true),
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUp, {
+                                                size: 14
+                                            })
+                                        })
+                                    ]
+                                })
+                            ]
+                        })
+                    ]
                 })
             ]
         })
@@ -10035,7 +10515,9 @@ function describeAnchor(anchor) {
         case 'slide_block':
             return anchor.blockIds.length > 0 ? `幻灯片 ${anchor.slideId} · 块 [${anchor.blockIds.join(', ')}]` : `幻灯片 ${anchor.slideId}`;
         case 'element':
-            return `${anchor.variantId} · ${anchor.selector}`;
+            return anchor.html ? anchor.quote || anchor.selector : `${anchor.variantId} · ${anchor.selector}`;
+        case 'html_page':
+            return '整页';
         case 'block':
             return anchor.quote ? `“${anchor.quote}”` : `块 #${anchor.blockId}`;
         case 'whiteboard_node':
@@ -10232,7 +10714,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                     },
                     children: "暂无批注。开启「批注模式」点击画布或页面元素即可添加定点批注。"
                 }) : visible.map((c)=>{
-                    const locate = c.anchor.kind === 'block' && !c.orphan && onLocateComment;
+                    const locate = !c.orphan && onLocateComment;
                     const Summary = locate ? 'button' : 'div';
                     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                         ref: c.id === focusedCommentId ? (node)=>{
@@ -10318,7 +10800,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
                                     }),
                                     locate && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                                         className: "adk-pin-locate-label",
-                                        children: "定位原文"
+                                        children: c.anchor.kind === 'block' ? '定位原文' : '定位'
                                     })
                                 ]
                             }),
@@ -10396,6 +10878,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
 
 ;// CONCATENATED MODULE: ./src/shared/deck-xml.ts
 
+
 function mapDeckLayout(raw) {
     switch((raw ?? '').toLowerCase()){
         case 'cover':
@@ -10425,16 +10908,24 @@ function mapDeckLayout(raw) {
             return 'blank';
     }
 }
-function parseSlideElement(el, slideIdx, groupId) {
+function parseSlideElement(el, slideIdx, groupId, sources) {
     const slideId = el.attrs.id || `slide_${slideIdx + 1}`;
     const layout = mapDeckLayout(el.attrs.layout);
     const blocks = [];
     let notes = '';
     let blkCounter = 0;
-    const nextId = (prefix)=>`${slideId}_${prefix}_${++blkCounter}`;
+    let currentNode;
+    const nextId = (prefix)=>{
+        const fallback = `${slideId}_${prefix}_${++blkCounter}`;
+        const id = currentNode.attrs.id || fallback;
+        blockNodes.set(id, currentNode);
+        return id;
+    };
+    const blockNodes = new Map();
     const collectChildren = (children, slot = 'main')=>{
         for (const child of children){
             if (typeof child === 'string') continue;
+            currentNode = child;
             const tag = child.tag;
             if (tag === 'notes') {
                 notes = extractPlainText(child.children).trim();
@@ -10612,14 +11103,46 @@ function parseSlideElement(el, slideIdx, groupId) {
     } else {
         collectChildren(el.children, 'main');
     }
+    for (const block of blocks){
+        const node = blockNodes.get(block.blockId);
+        sources?.set(block.blockId, node);
+        const style = {
+            ...block.style
+        };
+        for (const [name, schema] of Object.entries(SlideBlockStyleSchema.shape)){
+            const attr = node.attrs[name];
+            if (attr === undefined) continue;
+            const parsed = schema.safeParse(attr);
+            const typed = parsed.success ? parsed : schema.safeParse(Number(attr));
+            if (typed.success) Object.assign(style, {
+                [name]: typed.data
+            });
+        }
+        if (Object.keys(style).length) block.style = style;
+        const rawStep = node.attrs.step;
+        if (rawStep === 'with' || rawStep && /^\d+$/.test(rawStep) && Number(rawStep) >= 1) {
+            block.step = rawStep === 'with' ? rawStep : Number(rawStep);
+        }
+    }
+    const zoom = Number(el.attrs.zoom);
+    const transition = SlideTransitionSchema.safeParse(el.attrs.transition);
     return {
         slideId,
         layout,
         ...groupId ? {
             groupId
         } : {},
-        free: false,
-        hidden: false,
+        ...el.attrs.title ? {
+            title: el.attrs.title
+        } : {},
+        free: el.attrs.free === 'true',
+        hidden: el.attrs.hidden === 'true',
+        ...zoom >= 0.3 && zoom <= 1 ? {
+            zoom
+        } : {},
+        ...transition.success ? {
+            transition: transition.data
+        } : {},
         notes,
         blocks
     };
@@ -10633,6 +11156,7 @@ function parseDeckXml(xml) {
     const appearance = themeEl?.attrs.appearance;
     const theme = appearance === 'dark' || appearance === 'light' ? appearance : 'auto';
     const accentColor = themeEl?.attrs.accent || '#3186ff';
+    const transition = SlideTransitionSchema.safeParse(themeEl?.attrs.transition);
     const groups = [];
     const slides = [];
     for (const child of rootChildren){
@@ -10654,7 +11178,8 @@ function parseDeckXml(xml) {
     }
     return {
         title: deckEl?.attrs.title,
-        aspectRatio: '16:9',
+        aspectRatio: deckEl?.attrs.aspect === '4:3' ? '4:3' : '16:9',
+        defaultTransition: transition.success ? transition.data : 'view',
         themePreset,
         theme,
         accentColor,
@@ -10662,28 +11187,43 @@ function parseDeckXml(xml) {
         slides
     };
 }
+function xmlAttributes(attrs) {
+    return Object.entries(attrs).map(([name, value])=>value === undefined ? '' : ` ${name}="${escapeXmlAttr(String(value))}"`).join('');
+}
+function slideAttributes(slide) {
+    return {
+        id: slide.slideId,
+        layout: slide.layout === 'two_column' ? 'two-cols' : slide.layout,
+        title: slide.title,
+        free: slide.free ? 'true' : undefined,
+        hidden: slide.hidden ? 'true' : undefined,
+        zoom: slide.zoom,
+        transition: slide.transition
+    };
+}
 function serializeSlideBlocksToXml(slide) {
     const indent = '    ';
     const lines = [];
     const emitBlock = (b, pad)=>{
+        const start = lines.length;
         switch(b.type){
             case 'label':
-                lines.push(`${pad}<kicker>${escapeXmlText(b.content)}</kicker>`);
+                lines.push(`${pad}<kicker>${doc_xml_escapeXmlText(b.content)}</kicker>`);
                 break;
             case 'title':
-                lines.push(`${pad}<h1>${escapeXmlText(b.content)}</h1>`);
+                lines.push(`${pad}<h1>${doc_xml_escapeXmlText(b.content)}</h1>`);
                 break;
             case 'subtitle':
-                lines.push(`${pad}<subtitle>${escapeXmlText(b.content)}</subtitle>`);
+                lines.push(`${pad}<subtitle>${doc_xml_escapeXmlText(b.content)}</subtitle>`);
                 break;
             case 'text':
-                lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                lines.push(`${pad}<p>${doc_xml_escapeXmlText(b.content)}</p>`);
                 break;
             case 'bullets':
                 {
                     const items = b.items ?? b.content.split('\n').filter(Boolean);
                     lines.push(`${pad}<ul${b.steps ? ' steps="true"' : ''}>`);
-                    for (const it of items)lines.push(`${pad}  <li>${escapeXmlText(it)}</li>`);
+                    for (const it of items)lines.push(`${pad}  <li>${doc_xml_escapeXmlText(it)}</li>`);
                     lines.push(`${pad}</ul>`);
                     break;
                 }
@@ -10691,7 +11231,8 @@ function serializeSlideBlocksToXml(slide) {
                 {
                     const [val = '', ...rest] = b.content.split('\n');
                     const lbl = rest.join(' ');
-                    lines.push(`${pad}<fact value="${escapeXmlAttr(val)}" label="${escapeXmlAttr(lbl)}" />`);
+                    const big = (b.style?.size ?? 0) >= 50;
+                    lines.push(`${pad}<${big ? 'big' : 'fact'} value="${escapeXmlAttr(val)}" ${big ? 'unit' : 'label'}="${escapeXmlAttr(lbl)}" />`);
                     break;
                 }
             case 'magic_move':
@@ -10710,8 +11251,8 @@ function serializeSlideBlocksToXml(slide) {
             case 'quote':
                 {
                     const parts = b.content.split(/\n—\s*/);
-                    lines.push(`${pad}<quote>${escapeXmlText(parts[0] ?? b.content)}</quote>`);
-                    if (parts[1]) lines.push(`${pad}<cite>${escapeXmlText(parts[1])}</cite>`);
+                    lines.push(`${pad}<quote>${doc_xml_escapeXmlText(parts[0] ?? b.content)}</quote>`);
+                    if (parts[1]) lines.push(`${pad}<cite>${doc_xml_escapeXmlText(parts[1])}</cite>`);
                     break;
                 }
             case 'artifact_embed':
@@ -10722,14 +11263,28 @@ function serializeSlideBlocksToXml(slide) {
                 }
                 break;
             default:
-                if (b.content) lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                if (b.content) lines.push(`${pad}<p>${doc_xml_escapeXmlText(b.content)}</p>`);
                 break;
         }
+        if (lines[start]) {
+            const { size, ...style } = b.style ?? {};
+            const attributes = {
+                id: b.blockId,
+                step: b.step,
+                morph: b.morphKey,
+                ...style,
+                ...b.type === 'metric' && size === 56 ? {} : {
+                    size
+                }
+            };
+            lines[start] = lines[start].replace(/^(\s*<[\w-]+)/, (tag)=>tag + xmlAttributes(attributes));
+        }
     };
+    const positioned = (b)=>slide.free && b.style?.x !== undefined;
     if (slide.layout === 'two_column') {
-        const headers = slide.blocks.filter((b)=>b.slot === 'header');
-        const lefts = slide.blocks.filter((b)=>b.slot === 'left' || b.slot === 'main');
-        const rights = slide.blocks.filter((b)=>b.slot === 'right');
+        const headers = slide.blocks.filter((b)=>b.slot === 'header' || positioned(b));
+        const lefts = slide.blocks.filter((b)=>!positioned(b) && (b.slot === 'left' || b.slot === 'main'));
+        const rights = slide.blocks.filter((b)=>!positioned(b) && b.slot === 'right');
         for (const b of headers)emitBlock(b, indent);
         lines.push(`${indent}<col>`);
         for (const b of lefts)emitBlock(b, `${indent}  `);
@@ -10741,14 +11296,101 @@ function serializeSlideBlocksToXml(slide) {
         for (const b of slide.blocks)emitBlock(b, indent);
     }
     if (slide.notes) {
-        lines.push(`${indent}<notes>${escapeXmlText(slide.notes)}</notes>`);
+        lines.push(`${indent}<notes>${doc_xml_escapeXmlText(slide.notes)}</notes>`);
     }
-    const xmlLayout = slide.layout === 'two_column' ? 'two-cols' : slide.layout;
-    return `  <slide id="${escapeXmlAttr(slide.slideId)}" layout="${escapeXmlAttr(xmlLayout)}">\n${lines.join('\n')}\n  </slide>`;
+    return `  <slide${xmlAttributes(slideAttributes(slide))}>\n${lines.join('\n')}\n  </slide>`;
+}
+function patchDeckSlideXml(xml, before, after) {
+    const isNode = (node)=>typeof node !== 'string';
+    const top = parseXmlFragment(xml).filter(isNode);
+    const nodes = (top.find((node)=>node.tag === 'deck')?.children ?? top).filter(isNode);
+    const slides = nodes.flatMap((node)=>node.tag === 'group' ? node.children.filter(isNode) : [
+            node
+        ]).filter((node)=>node.tag === 'slide');
+    const index = slides.findIndex((node, i)=>(node.attrs.id || `slide_${i + 1}`) === before.slideId);
+    const node = slides[index];
+    if (!node) return xml;
+    const sources = new Map();
+    parseSlideElement(node, index, before.groupId, sources);
+    const close = node.rawOuter.match(/<\/slide\s*>$/i)?.[0];
+    if (!close) return xml;
+    const open = node.rawOuter.slice(0, node.rawOuter.length - node.rawInner.length - close.length);
+    const replaceAttrs = (tag, current, updates)=>{
+        const attrs = {
+            ...current,
+            ...updates
+        };
+        return `<${tag}${xmlAttributes(attrs)}>`;
+    };
+    const edits = [];
+    const append = [];
+    const replace = (child, content)=>{
+        edits.push({
+            offset: child.offset - node.offset - open.length,
+            length: child.rawOuter.length,
+            content
+        });
+    };
+    if (before.notes !== after.notes) {
+        const notes = node.children.filter(isNode).find((child)=>child.tag === 'notes');
+        const content = after.notes ? `<notes>${escapeXmlText(after.notes)}</notes>` : '';
+        if (notes) replace(notes, content);
+        else if (content) append.push(content);
+    }
+    const oldBlocks = new Map(before.blocks.map((block)=>[
+            block.blockId,
+            block
+        ]));
+    for (const block of after.blocks){
+        const previous = oldBlocks.get(block.blockId);
+        if (previous === block || previous && JSON.stringify(previous) === JSON.stringify(block)) continue;
+        const source = sources.get(block.blockId);
+        if (!source && previous) continue;
+        if (source && previous) {
+            const changedText = previous.content !== block.content || JSON.stringify(previous.items) !== JSON.stringify(block.items);
+            let innerText = source.rawInner;
+            const attrs = {
+                ...block.style,
+                id: block.blockId
+            };
+            if (changedText && block.type === 'metric') {
+                const [value = '', ...label] = block.content.split('\n');
+                Object.assign(attrs, {
+                    value,
+                    [source.tag === 'big' ? 'unit' : 'label']: label.join(' ')
+                });
+            } else if (changedText && block.type === 'bullets') {
+                innerText = (block.items ?? []).map((item)=>`<li>${escapeXmlText(item)}</li>`).join('');
+            } else if (changedText) {
+                innerText = escapeXmlText(block.content);
+            }
+            replace(source, replaceAttrs(source.tag, source.attrs, attrs) + innerText + `</${source.tag}>`);
+        } else {
+            const snippet = serializeSlideBlocksToXml({
+                ...after,
+                layout: 'blank',
+                notes: '',
+                blocks: [
+                    block
+                ]
+            });
+            append.push(snippet.slice(snippet.indexOf('>') + 1, snippet.lastIndexOf('</slide>')).trim());
+        }
+    }
+    let inner = node.rawInner;
+    for (const edit of edits.sort((a, b)=>b.offset - a.offset)){
+        inner = inner.slice(0, edit.offset) + edit.content + inner.slice(edit.offset + edit.length);
+    }
+    if (append.length) inner = inner.trimEnd() + `\n    ${append.join('\n    ')}\n  `;
+    const beforeAttrs = slideAttributes(before);
+    const afterAttrs = slideAttributes(after);
+    const updated = Object.fromEntries(Object.entries(afterAttrs).filter(([key, value])=>beforeAttrs[key] !== value));
+    const opening = Object.keys(updated).length ? replaceAttrs('slide', node.attrs, updated) : open;
+    return xml.slice(0, node.offset) + opening + inner + close + xml.slice(node.offset + node.rawOuter.length);
 }
 function serializeSlidesToXml(payload, title) {
     const lines = [
-        `<deck title="${escapeXmlAttr(title || 'Slides')}" lang="zh">`,
+        `<deck title="${escapeXmlAttr(title || 'Slides')}" lang="zh"${payload.aspectRatio === '4:3' ? ' aspect="4:3"' : ''}>`,
         `  <theme name="${payload.themePreset}" appearance="${payload.theme}" accent="${escapeXmlAttr(payload.accentColor)}" transition="${payload.defaultTransition}" />`
     ];
     const groupMap = new Map(payload.groups.map((g)=>[
@@ -18461,7 +19103,7 @@ function defaultSlotBox(slide, block, indexInSlot, slideHIn) {
 
 
 
-const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjustments, autoWhiteboards, standalone, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onReportDiagnostics, onOpenReferencedArtifact })=>{
+const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, autoWhiteboards, standalone, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onOpenComments, onReportDiagnostics, onOpenReferencedArtifact })=>{
     const [viewMode, setViewMode] = (0,external_react_namespaceObject.useState)('editor');
     const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeSlidesToXml(payload, artifact.title), [
         payload,
@@ -18493,6 +19135,7 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
     ]);
     const activeSlide = payload.slides[activeIndex] ?? payload.slides[0];
     const stageHeight = getSlideHeight(payload);
+    const openPageComments = artifact.comments.filter((comment)=>comment.status === 'open' && comment.anchor.kind === 'slide_block' && comment.anchor.slideId === activeSlide?.slideId).length;
     const visibleSlides = payload.slides.filter((slide)=>!slide.hidden);
     const initialVisibleIndex = Math.max(0, visibleSlides.findIndex((slide)=>slide.slideId === activeSlide.slideId));
     (0,external_react_namespaceObject.useEffect)(()=>{
@@ -18611,7 +19254,6 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
             }
         });
         if (!result) return;
-        if (pinMode) onTogglePinMode();
         setViewMode('editor');
         onSelectBlock(blockId);
         setDraftText(content);
@@ -18661,25 +19303,15 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
             onClick: (event)=>{
                 event.stopPropagation();
                 onSelectBlock(block.blockId);
-                if (pinMode) {
-                    onRequestComment({
-                        kind: 'slide_block',
-                        slideId: activeSlide.slideId,
-                        blockIds: [
-                            block.blockId
-                        ],
-                        quote: block.content.slice(0, 120)
-                    });
-                }
             },
             onDoubleClick: (event)=>{
                 event.stopPropagation();
-                if (pinMode || event.target.closest('button, input, textarea, a')) return;
+                if (event.target.closest('button, input, textarea, a')) return;
                 setEditingBlockId(block.blockId);
                 setDraftText(block.type === 'bullets' && block.items ? block.items.join('\n') : block.content);
             },
             onMouseDown: (event)=>{
-                if (event.button !== 0 || pinMode || editingBlockId || event.target.closest('button, input, textarea, a')) return;
+                if (event.button !== 0 || editingBlockId || event.target.closest('button, input, textarea, a')) return;
                 const canvas = canvasRef.current?.getBoundingClientRect();
                 if (!canvas) return;
                 const box = event.currentTarget.getBoundingClientRect();
@@ -18805,6 +19437,11 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                             flexShrink: 0
                         },
                         children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-slide-toolbar-title",
+                                title: artifact.title,
+                                children: artifact.title
+                            }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                                 className: "adk-seg",
                                 children: [
@@ -18839,11 +19476,9 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                 className: "adk-tool-btn",
                                 "aria-label": "选择",
                                 title: "选择",
-                                "aria-pressed": !pinMode,
-                                "data-active": !pinMode,
-                                onClick: ()=>{
-                                    if (pinMode) onTogglePinMode();
-                                },
+                                "aria-pressed": selectedBlockId === null,
+                                "data-active": selectedBlockId === null,
+                                onClick: ()=>onSelectBlock(null),
                                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPointer, {
                                     size: 15
                                 })
@@ -18853,9 +19488,11 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                 className: "adk-tool-btn",
                                 "aria-label": "评论",
                                 title: "评论",
-                                "aria-pressed": pinMode,
-                                "data-active": pinMode,
-                                onClick: onTogglePinMode,
+                                onClick: ()=>onRequestComment({
+                                        kind: 'slide_block',
+                                        slideId: activeSlide.slideId,
+                                        blockIds: []
+                                    }),
                                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
                                     size: 15
                                 })
@@ -19090,7 +19727,10 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                 type: "button",
                                 className: "adk-btn adk-btn-sm",
                                 disabled: !visibleSlides.length,
-                                onClick: ()=>setPresenterMode('presenter'),
+                                onClick: ()=>{
+                                    onEnterPlayback();
+                                    setPresenterMode('presenter');
+                                },
                                 title: "双屏演讲者模式",
                                 children: [
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconSlides, {
@@ -19103,7 +19743,10 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                 type: "button",
                                 className: "adk-btn adk-btn-primary adk-btn-sm",
                                 disabled: !visibleSlides.length,
-                                onClick: ()=>setPresenterMode('audience'),
+                                onClick: ()=>{
+                                    onEnterPlayback();
+                                    setPresenterMode('audience');
+                                },
                                 children: [
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPlay, {
                                         size: 11
@@ -19335,36 +19978,36 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                     className: "adk-stage-wrap",
                     children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                             ref: viewportRef,
                             className: "adk-stage-viewport",
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
-                                slide: activeSlide,
-                                payload: payload,
-                                stepIndex: getSlideMaxSteps(activeSlide),
-                                pageNumber: activeIndex + 1,
-                                autoWhiteboards: autoWhiteboards,
-                                canvasRef: canvasRef,
-                                scale: scale,
-                                cursor: pinMode ? 'crosshair' : undefined,
-                                onOpenReferencedArtifact: onOpenReferencedArtifact,
-                                blockProps: blockProps,
-                                renderBlock: renderEditableContent,
-                                onClick: (event)=>{
-                                    if (!pinMode) {
-                                        onSelectBlock(null);
-                                        return;
-                                    }
-                                    const rect = event.currentTarget.getBoundingClientRect();
-                                    onRequestComment({
-                                        kind: 'slide_block',
-                                        slideId: activeSlide.slideId,
-                                        blockIds: [],
-                                        xRatio: Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1),
-                                        yRatio: Math.min(Math.max((event.clientY - rect.top) / rect.height, 0), 1)
-                                    });
-                                }
-                            })
+                            children: [
+                                openPageComments > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    type: "button",
+                                    className: "adk-btn adk-btn-sm adk-slide-page-comment",
+                                    onClick: onOpenComments,
+                                    "aria-label": `本页评论 ${openPageComments}`,
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                                            size: 14
+                                        }),
+                                        openPageComments
+                                    ]
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
+                                    slide: activeSlide,
+                                    payload: payload,
+                                    stepIndex: getSlideMaxSteps(activeSlide),
+                                    pageNumber: activeIndex + 1,
+                                    autoWhiteboards: autoWhiteboards,
+                                    canvasRef: canvasRef,
+                                    scale: scale,
+                                    onOpenReferencedArtifact: onOpenReferencedArtifact,
+                                    blockProps: blockProps,
+                                    renderBlock: renderEditableContent,
+                                    onClick: ()=>onSelectBlock(null)
+                                })
+                            ]
                         }),
                         showNotes && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                             className: "adk-slide-notes",
@@ -20068,7 +20711,22 @@ const HtmlTweaksPanel = ({ schema, values, onChange, onReset })=>{
 
 
 
-const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComment, onOpenComment, onTogglePinMode })=>{
+const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, location, onToggleComments, onChangePage, onRequestComment, onOpenComment, onTogglePinMode })=>{
+    const latest = (0,external_react_namespaceObject.useRef)({
+        onCommitEdit,
+        rev: artifact.rev
+    });
+    latest.current = {
+        onCommitEdit,
+        rev: Math.max(latest.current.rev, artifact.rev)
+    };
+    const queued = (0,external_react_namespaceObject.useRef)(Promise.resolve());
+    const save = (mutation)=>{
+        queued.current = queued.current.then(async ()=>{
+            const next = await latest.current.onCommitEdit(mutation, latest.current.rev);
+            if (next) latest.current.rev = Math.max(next.rev, latest.current.rev);
+        });
+    };
     const colorScheme = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
     const embedState = (0,external_react_namespaceObject.useMemo)(()=>({
             mode: 'whiteboard',
@@ -20076,7 +20734,8 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
             title: artifact.title,
             rev: artifact.rev,
             pages: payload.pages,
-            activePageId: payload.activePageId,
+            activePageId: location?.pageId ?? payload.activePageId,
+            location,
             scene: payload.scene,
             comments: artifact.comments,
             pinMode,
@@ -20087,6 +20746,7 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
         artifact.rev,
         payload.pages,
         payload.activePageId,
+        location,
         payload.scene,
         artifact.comments,
         pinMode,
@@ -20096,7 +20756,7 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
         switch(msg.type){
             case 'WHITEBOARD_SCENE_UPDATE':
                 if (typeof msg.pageId === 'string' && msg.scene && typeof msg.scene === 'object') {
-                    void onCommitEdit({
+                    save({
                         kind: 'whiteboard_scene_update',
                         pageId: msg.pageId,
                         scene: msg.scene
@@ -20105,7 +20765,8 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
                 break;
             case 'WHITEBOARD_SELECT_PAGE':
                 if (typeof msg.pageId === 'string') {
-                    void onCommitEdit({
+                    onChangePage();
+                    save({
                         kind: 'whiteboard_select_page',
                         pageId: msg.pageId
                     });
@@ -20113,12 +20774,16 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
                 break;
             case 'WHITEBOARD_ADD_PAGE':
                 if (typeof msg.pageId === 'string' && typeof msg.name === 'string') {
-                    void onCommitEdit({
+                    onChangePage();
+                    save({
                         kind: 'whiteboard_add_page',
                         pageId: msg.pageId,
                         name: msg.name
                     });
                 }
+                break;
+            case 'WHITEBOARD_TOGGLE_COMMENTS':
+                onToggleComments();
                 break;
             case 'WHITEBOARD_TOGGLE_PIN':
                 onTogglePinMode?.();
@@ -20168,6 +20833,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
     const [history, setHistory] = (0,external_react_namespaceObject.useState)([]);
     const [autoWhiteboards, setAutoWhiteboards] = (0,external_react_namespaceObject.useState)({});
+    const [editingDocumentId, setEditingDocumentId] = (0,external_react_namespaceObject.useState)();
     (0,external_react_namespaceObject.useEffect)(()=>{
         setActiveArtifactId(initialArtifactId);
         setHistory([]);
@@ -20240,7 +20906,9 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [pendingAnchor, setPendingAnchor] = (0,external_react_namespaceObject.useState)(null);
     const [focusedCommentId, setFocusedCommentId] = (0,external_react_namespaceObject.useState)();
     const documentFrameRef = (0,external_react_namespaceObject.useRef)(null);
-    const [selectedSlideId, setSelectedSlideId] = (0,external_react_namespaceObject.useState)(null);
+    const htmlFrameRef = (0,external_react_namespaceObject.useRef)(null);
+    const [whiteboardLocation, setWhiteboardLocation] = (0,external_react_namespaceObject.useState)();
+    const [selectedSlideId, setSelectedSlideId] = (0,external_react_namespaceObject.useState)(()=>standalone ? new URLSearchParams(window.location.search).get('page') : null);
     const [selectedBlockId, setSelectedBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
     const [submitMessage, setSubmitMessage] = (0,external_react_namespaceObject.useState)(null);
@@ -20249,7 +20917,9 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         document.title = `${artifact.title || artifact.id} · DSH Craft`;
         const nextPath = `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`;
         if (window.location.pathname !== nextPath) {
-            window.history.replaceState(null, '', nextPath);
+            const url = new URL(window.location.href);
+            url.pathname = nextPath;
+            window.history.replaceState(null, '', url);
         }
     }, [
         standalone,
@@ -20262,6 +20932,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         setPinMode(false);
         setPendingAnchor(null);
         setFocusedCommentId(undefined);
+        setWhiteboardLocation(undefined);
         if (artifact?.payload.kind === 'html') {
             const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
             const openComments = artifact.comments.filter((c)=>c.status === 'open').length;
@@ -20278,20 +20949,20 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         compact
     ]);
     const handleRequestComment = (anchor)=>{
-        if (anchor.kind === 'whiteboard_node') setPinMode(false);
+        if (anchor.kind === 'whiteboard_node' || anchor.kind === 'slide_block') setPinMode(false);
         setPendingAnchor(anchor);
         setFocusedCommentId(undefined);
         setSidebarTab('comments');
         setDrawerOpen(true);
     };
-    const handleSubmitFeedback = async ()=>{
+    const handleSubmitFeedback = async (expectedRev)=>{
         if (!artifact || submitting) return;
         setSubmitting(true);
         setSubmitMessage(null);
         try {
             const res = await submitFeedback({
                 action: 'submit'
-            });
+            }, expectedRev);
             if (res?.wake.delivered) {
                 setSubmitMessage(`已提交反馈并唤醒 Agent (${res.wake.mode})`);
             } else {
@@ -20303,15 +20974,28 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
             setSubmitting(false);
         }
     };
+    const selectSlide = (id)=>{
+        setSelectedSlideId(id);
+        setSelectedBlockId(null);
+        if (standalone) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('page', id);
+            window.history.replaceState(null, '', url);
+        }
+    };
+    const toggleCommentList = ()=>{
+        setDrawerOpen(sidebarTab !== 'comments' || !drawerOpen);
+        setSidebarTab('comments');
+    };
     const renderMainContent = (art)=>{
         switch(art.payload.kind){
             case 'slides':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlidesView, {
                     artifact: art,
                     payload: art.payload,
-                    pinMode: pinMode,
                     standalone: standalone,
-                    onTogglePinMode: ()=>setPinMode((enabled)=>!enabled),
+                    onOpenComments: toggleCommentList,
+                    onEnterPlayback: ()=>setDrawerOpen(false),
                     onToggleAdjustments: ()=>{
                         setDrawerOpen(sidebarTab !== 'tweaks' || !drawerOpen);
                         setSidebarTab('tweaks');
@@ -20319,10 +21003,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     autoWhiteboards: autoWhiteboards,
                     selectedSlideId: selectedSlideId ?? art.payload.slides[0]?.slideId ?? null,
                     selectedBlockId: selectedBlockId,
-                    onSelectSlide: (id)=>{
-                        setSelectedSlideId(id);
-                        setSelectedBlockId(null);
-                    },
+                    onSelectSlide: selectSlide,
                     onSelectBlock: (id)=>setSelectedBlockId(id),
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
@@ -20335,11 +21016,17 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     payload: art.payload,
                     pinMode: pinMode,
                     onCommitEdit: commitEdit,
-                    onRequestComment: handleRequestComment,
+                    frameRef: htmlFrameRef,
+                    onTogglePick: ()=>setPinMode((enabled)=>!enabled),
+                    onToggleComments: toggleCommentList,
+                    onAddFeedback: addComment,
+                    onSubmitFeedback: handleSubmitFeedback,
                     onReportDiagnostics: reportDiagnostics
-                });
+                }, art.id);
             case 'document':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocumentView, {
+                    editing: editingDocumentId === art.id,
+                    standalone: standalone,
                     artifact: art,
                     payload: art.payload,
                     frameRef: documentFrameRef,
@@ -20354,6 +21041,9 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
             case 'whiteboard':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(WhiteboardView, {
                     artifact: art,
+                    location: whiteboardLocation,
+                    onChangePage: ()=>setWhiteboardLocation(undefined),
+                    onToggleComments: toggleCommentList,
                     payload: art.payload,
                     pinMode: pinMode,
                     onCommitEdit: commitEdit,
@@ -20364,7 +21054,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                         setDrawerOpen(true);
                     },
                     onTogglePinMode: ()=>setPinMode((enabled)=>!enabled)
-                });
+                }, art.id);
             default:
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                     className: "adk-scroll-area",
@@ -20377,6 +21067,8 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const totalDiagnostics = (artifact?.diagnostics.staticIssues.length ?? 0) + (artifact?.diagnostics.runtimeIssues.length ?? 0);
     const openCommentsCount = artifact?.comments.filter((c)=>c.status === 'open').length ?? 0;
     const isDocument = artifact?.payload.kind === 'document';
+    const isHtml = artifact?.payload.kind === 'html';
+    const isWhiteboard = artifact?.payload.kind === 'whiteboard';
     const supportsTweaks = artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
     const submitButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
         type: "button",
@@ -20424,6 +21116,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full',
         "data-document": isDocument ? '' : undefined,
+        "data-artifact-kind": artifact?.payload.kind,
         style: standalone ? {
             height: '100vh',
             width: '100vw',
@@ -20504,18 +21197,6 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                             flexShrink: 0
                         },
                         children: [
-                            artifact?.payload.kind === 'html' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: `adk-btn adk-btn-sm ${pinMode ? 'adk-btn-accent' : ''}`,
-                                onClick: ()=>setPinMode((v)=>!v),
-                                title: "点击画布元素添加批注",
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPin, {
-                                        size: 12
-                                    }),
-                                    pinMode ? '批注中' : '批注'
-                                ]
-                            }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
                                 className: `adk-btn adk-btn-sm ${drawerOpen ? 'adk-btn-primary' : ''}`,
@@ -20533,7 +21214,14 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                     })
                                 ]
                             }),
-                            slidesPayload && submitButton,
+                            (slidesPayload || isDocument || isWhiteboard) && submitButton,
+                            isDocument && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: `adk-btn adk-btn-sm ${editingDocumentId === artifact?.id ? 'adk-btn-primary' : ''}`,
+                                "aria-pressed": editingDocumentId === artifact?.id,
+                                onClick: ()=>setEditingDocumentId(editingDocumentId === artifact?.id ? undefined : artifact?.id),
+                                children: editingDocumentId === artifact?.id ? '完成' : '编辑'
+                            }),
                             !standalone && artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
                                 href: `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`,
                                 target: "_blank",
@@ -20646,7 +21334,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                             })
                                         ]
                                     }),
-                                    (compact || isDocument) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    (compact || isDocument || isHtml || isWhiteboard) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
                                         onClick: ()=>setDrawerOpen(false),
@@ -20668,16 +21356,36 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                     comments: artifact.comments,
                                     pendingAnchor: pendingAnchor,
                                     focusedCommentId: focusedCommentId,
-                                    onLocateComment: isDocument ? ({ id, anchor })=>{
-                                        documentFrameRef.current?.contentWindow?.postMessage({
-                                            source: 'dsh-craft-parent',
-                                            type: 'LOCATE_DOC_COMMENT',
-                                            comment: {
-                                                id,
-                                                anchor
-                                            }
-                                        }, window.location.origin);
-                                    } : undefined,
+                                    onLocateComment: ({ id, anchor })=>{
+                                        if (anchor.kind === 'block' && isDocument) {
+                                            if ((documentFrameRef.current?.clientWidth ?? 0) < 1100) setDrawerOpen(false);
+                                            documentFrameRef.current?.contentWindow?.postMessage({
+                                                source: 'dsh-craft-parent',
+                                                type: 'LOCATE_DOC_COMMENT',
+                                                comment: {
+                                                    id,
+                                                    anchor
+                                                }
+                                            }, window.location.origin);
+                                        } else if (anchor.kind === 'slide_block') {
+                                            selectSlide(anchor.slideId);
+                                            setSelectedBlockId(anchor.blockIds[0] ?? null);
+                                            if (compact) setDrawerOpen(false);
+                                        } else if (anchor.kind === 'whiteboard_node') {
+                                            setWhiteboardLocation({
+                                                pageId: anchor.pageId,
+                                                commentId: id
+                                            });
+                                            if (compact) setDrawerOpen(false);
+                                        } else if (isHtml && (anchor.kind === 'element' || anchor.kind === 'html_page')) {
+                                            if (compact) setDrawerOpen(false);
+                                            htmlFrameRef.current?.contentWindow?.postMessage({
+                                                target: 'dsh-craft-iframe',
+                                                type: 'LOCATE_HTML_COMMENT',
+                                                selector: anchor.kind === 'element' ? anchor.selector : undefined
+                                            }, '*');
+                                        }
+                                    },
                                     onCancelPending: ()=>setPendingAnchor(null),
                                     onCreateComment: async (anchor, body)=>Boolean(await addComment(anchor, body)),
                                     onReplyComment: async (commentId, body)=>Boolean(await replyComment(commentId, body))
@@ -20716,27 +21424,10 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     })
                 ]
             }),
-            slidesPayload && submitMessage && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            submitMessage && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 role: "status",
                 className: "adk-slides-feedback-status",
                 children: submitMessage
-            }),
-            !slidesPayload && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                className: "adk-modal-footer",
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            fontSize: 12,
-                            color: 'var(--adk-muted)',
-                            minWidth: 0,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap'
-                        },
-                        children: submitMessage ?? '所有编辑与批注已即时保存；就绪后可提交给 Agent 处理。'
-                    }),
-                    submitButton
-                ]
             })
         ]
     });
@@ -22848,18 +23539,24 @@ html.dark {
   container: adk-document / inline-size;
 }
 
-@container adk-document (width < 1040px) {
-  .adk-workspace-embedded[data-document] > .adk-modal-body {
-    flex-direction: column;
-  }
+.adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.08);
+}
 
+@container adk-document (width < 1100px) {
   .adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
-    position: static;
+    top: auto;
     width: 100%;
-    height: min(62%, 420px);
+    height: min(62%, 460px);
     border-left: 0;
     border-top: 1px solid var(--adk-border);
-    box-shadow: none;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.12);
   }
 }
 
@@ -22926,6 +23623,18 @@ html.dark {
   flex-shrink: 0;
 }
 
+.adk-slide-toolbar-title {
+  max-width: min(245px, 20vw);
+  margin-right: 5px;
+  padding-right: 12px;
+  border-right: 1px solid var(--adk-border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .adk-slides-actions {
   display: flex;
   gap: 6px;
@@ -22935,6 +23644,7 @@ html.dark {
 }
 
 @container (max-width: 720px) {
+  .adk-slide-toolbar-title { display: none; }
   .adk-slides-toolbar {
     height: auto;
     min-height: 41px;
@@ -23056,6 +23766,7 @@ html.dark {
 }
 .adk-presenter-overlay { position: fixed; inset: 0; z-index: 10000; }
 .adk-presenter .adk-slides-toolbar { justify-content: flex-start; }
+.adk-presenter-page { color: var(--adk-muted); font-size: 12px; white-space: nowrap; }
 .adk-presenter-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .adk-presenter-actions { margin-left: auto; }
 .adk-presenter-connection { color: var(--adk-muted); font-size: 12px; white-space: nowrap; }
@@ -23084,7 +23795,13 @@ html.dark {
 .adk-presenter-rail > section { padding: 12px 16px; border-bottom: 1px solid var(--adk-border); }
 .adk-presenter-rail h3 { color: var(--adk-muted); font-size: 12px; margin: 0 0 8px; }
 .adk-presenter-rail p { margin: 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
-.adk-presenter-next { height: 150px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.adk-presenter-next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--adk-border);
+}
 @container (max-width: 660px) {
   .adk-presenter-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(84px, 34%); }
   .adk-presenter-rail { border-left: 0; border-top: 1px solid var(--adk-border); }
@@ -23144,7 +23861,10 @@ html.dark {
 .adk-slide-block { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .adk-slide-block :is(h1, p, pre, blockquote) { margin: 0; font: inherit; }
 .adk-slide-block[data-block-kind='title'] { font-size: 48px; font-weight: 750; line-height: 1.12; }
-.adk-slide-canvas[data-layout='cover'] [data-block-kind='title'] { font-size: 84px; }
+.adk-slide-canvas[data-layout='cover'] .adk-slide-content { gap: 34px; padding-inline: 94px; }
+.adk-slide-canvas[data-layout='cover'] [data-block-kind='label'] { font-size: 24px; font-weight: 500; }
+.adk-slide-canvas[data-layout='cover'] [data-block-kind='title'] { font-size: 91px; }
+.adk-slide-canvas[data-layout='cover'] [data-block-kind='subtitle'] { font-size: 32px; }
 .adk-slide-canvas[data-layout='statement'] [data-block-kind='title'] { font-size: 64px; }
 .adk-slide-block[data-block-kind='subtitle'] { font-size: 29px; color: var(--slide-muted); }
 .adk-slide-block[data-block-kind='label'] { font-size: 22px; font-weight: 600; color: var(--slide-muted); }
@@ -23161,6 +23881,24 @@ html.dark {
 .adk-slide-block[data-block-kind='metric'] { font-size: 38px; padding: 18px 20px; background: var(--slide-surface); border-radius: 10px; }
 .adk-slide-block[data-block-kind='metric'] strong { display: block; color: var(--slide-accent); }
 .adk-slide-block[data-block-kind='metric'] small { display: block; font-size: 18px; color: var(--slide-muted); }
+.adk-slide-canvas[data-layout='fact'] [data-metric-hero='true'] {
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+  font-size: 164px !important;
+  letter-spacing: -0.06em;
+  line-height: 1.04;
+  background: transparent;
+  padding: 0 0 18px;
+}
+.adk-slide-canvas[data-layout='fact'] [data-metric-hero='true'] small { font-size: 30px; letter-spacing: normal; }
+.adk-slide-canvas[data-layout='fact'] [data-block-kind='metric'] strong { color: inherit; }
+.adk-slide-canvas[data-layout='fact'] .adk-slide-fact-grid [data-block-kind='metric'] {
+  border-top: 1px solid var(--slide-surface);
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 0;
+}
 .adk-slide-block ul { margin: 0; padding-inline-start: 1.25em; }
 .adk-slide-block pre, .adk-slide-block[data-block-kind='callout'] { padding: 18px; border-radius: 10px; background: var(--slide-surface); }
 .adk-slide-block pre { font: 18px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
@@ -23179,16 +23917,28 @@ html.dark {
   border-radius: 4px;
   resize: vertical;
 }
+.adk-slide-page-comment {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 5;
+  border: 1px solid var(--adk-border);
+  border-radius: 16px;
+  background: var(--adk-surface);
+}
 .adk-slide-block-comments { position: absolute; top: -12px; right: -6px; }
 .adk-slides-export-error { padding: 8px 14px; background: var(--adk-err-soft); color: var(--adk-err); font-size: 12px; }
 .adk-slides-feedback-status { padding: 5px 14px; background: var(--adk-surface); color: var(--adk-muted); font-size: 12px; }
 
 .adk-slide-canvas[data-theme='light'][data-theme-preset='paper'] {
+  background: radial-gradient(ellipse at 65% 59%, #e4e8f46e, transparent 54%), #f8f8f8;
+}
+.adk-slide-canvas[data-theme='light'][data-theme-preset='paper'][data-layout='cover'] {
   background:
-    radial-gradient(ellipse at 31% 66%, rgba(160, 109, 201, 0.31), transparent 55%),
-    radial-gradient(ellipse at 79% 56%, rgba(215, 219, 83, 0.35), transparent 54%),
-    radial-gradient(ellipse at 95% 94%, rgba(131, 206, 163, 0.20), transparent 53%),
-    #faf9f6;
+    radial-gradient(ellipse at 37% 80%, #ba83d487, transparent 56%),
+    radial-gradient(ellipse at 72% 67%, #d5d95d66, transparent 60%),
+    radial-gradient(ellipse at 99% 99%, #9edec276, transparent 47%),
+    #f8f8f8;
 }
 
 .adk-slide-page-number {
@@ -23594,6 +24344,43 @@ html.dark {
   display: flex;
   flex-direction: column;
 }
+
+.adk-html-feedback {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(640px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--adk-border);
+  border-radius: 17px;
+  background: var(--adk-surface);
+  box-shadow: 0 6px 30px #0002;
+}
+.adk-html-feedback[data-collapsed='true'] { width: auto; }
+.adk-html-feedback textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  color: var(--adk-ink);
+  border: 0;
+  resize: vertical;
+  min-height: 32px;
+  max-height: 140px;
+  padding: 6px 3px;
+  font: inherit;
+}
+.adk-html-feedback-actions,
+.adk-html-feedback-send,
+.adk-html-comment-target { display: flex; align-items: center; gap: 4px; }
+.adk-html-comment-target { justify-content: space-between; color: var(--adk-muted); font-size: 12px; }
+.adk-html-comment-target span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.adk-html-feedback-send { margin-left: auto; }
+.adk-html-feedback-send .adk-btn-icon { border-radius: 50%; }
+.adk-html-feedback [role='alert'] { color: var(--adk-err); font-size: 12px; padding: 3px; }
 
 .adk-html-frame {
   flex: 1;

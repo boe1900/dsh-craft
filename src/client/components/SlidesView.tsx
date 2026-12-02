@@ -33,8 +33,7 @@ import { getSlideHeight, getSlideMaxSteps, SLIDE_WIDTH, SlideStaticStage } from 
 interface SlidesViewProps {
   artifact: Artifact;
   payload: SlidesPayload;
-  pinMode: boolean;
-  onTogglePinMode: () => void;
+  onEnterPlayback: () => void;
   onToggleAdjustments: () => void;
   autoWhiteboards?: Record<string, unknown>;
   standalone?: boolean;
@@ -44,6 +43,7 @@ interface SlidesViewProps {
   onSelectBlock: (blockId: string | null) => void;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
+  onOpenComments: () => void;
   onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
   onOpenReferencedArtifact?: (artifactId: string) => void;
 }
@@ -51,8 +51,7 @@ interface SlidesViewProps {
 export const SlidesView: React.FC<SlidesViewProps> = ({
   artifact,
   payload,
-  pinMode,
-  onTogglePinMode,
+  onEnterPlayback,
   onToggleAdjustments,
   autoWhiteboards,
   standalone,
@@ -62,6 +61,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   onSelectBlock,
   onCommitEdit,
   onRequestComment,
+  onOpenComments,
   onReportDiagnostics,
   onOpenReferencedArtifact,
 }) => {
@@ -103,6 +103,9 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
 
   const activeSlide: Slide = payload.slides[activeIndex] ?? payload.slides[0]!;
   const stageHeight = getSlideHeight(payload);
+  const openPageComments = artifact.comments.filter((comment) =>
+    comment.status === 'open' && comment.anchor.kind === 'slide_block' && comment.anchor.slideId === activeSlide?.slideId,
+  ).length;
   const visibleSlides = payload.slides.filter((slide) => !slide.hidden);
   const initialVisibleIndex = Math.max(0, visibleSlides.findIndex((slide) => slide.slideId === activeSlide.slideId));
 
@@ -202,7 +205,6 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
       block: { blockId, type: 'text', content, slot: 'main', style: { x: 460, y: 290, w: 360 } },
     });
     if (!result) return;
-    if (pinMode) onTogglePinMode();
     setViewMode('editor');
     onSelectBlock(blockId);
     setDraftText(content);
@@ -250,19 +252,15 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     onClick: (event) => {
       event.stopPropagation();
       onSelectBlock(block.blockId);
-      if (pinMode) {
-        onRequestComment({ kind: 'slide_block', slideId: activeSlide.slideId,
-          blockIds: [block.blockId], quote: block.content.slice(0, 120) });
-      }
     },
     onDoubleClick: (event) => {
       event.stopPropagation();
-      if (pinMode || (event.target as HTMLElement).closest('button, input, textarea, a')) return;
+      if ((event.target as HTMLElement).closest('button, input, textarea, a')) return;
       setEditingBlockId(block.blockId);
       setDraftText(block.type === 'bullets' && block.items ? block.items.join('\n') : block.content);
     },
     onMouseDown: (event) => {
-      if (event.button !== 0 || pinMode || editingBlockId || (event.target as HTMLElement).closest('button, input, textarea, a')) return;
+      if (event.button !== 0 || editingBlockId || (event.target as HTMLElement).closest('button, input, textarea, a')) return;
       const canvas = canvasRef.current?.getBoundingClientRect();
       if (!canvas) return;
       const box = event.currentTarget.getBoundingClientRect();
@@ -362,6 +360,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     <div className="adk-slides-shell">
       <div className="adk-slides-toolbar">
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap', flexShrink: 0 }}>
+          <span className="adk-slide-toolbar-title" title={artifact.title}>{artifact.title}</span>
           <div className="adk-seg">
             <button
               type="button"
@@ -384,11 +383,11 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
           </div>
 
           <button type="button" className="adk-tool-btn" aria-label="选择" title="选择"
-            aria-pressed={!pinMode} data-active={!pinMode} onClick={() => { if (pinMode) onTogglePinMode(); }}>
+            aria-pressed={selectedBlockId === null} data-active={selectedBlockId === null} onClick={() => onSelectBlock(null)}>
             <IconPointer size={15} />
           </button>
           <button type="button" className="adk-tool-btn" aria-label="评论" title="评论"
-            aria-pressed={pinMode} data-active={pinMode} onClick={onTogglePinMode}>
+            onClick={() => onRequestComment({ kind: 'slide_block', slideId: activeSlide.slideId, blockIds: [] })}>
             <IconComment size={15} />
           </button>
           <button type="button" className="adk-tool-btn" aria-label="加文本框" title="加文本框" onClick={() => void addTextBox()}>
@@ -545,7 +544,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             type="button"
             className="adk-btn adk-btn-sm"
             disabled={!visibleSlides.length}
-            onClick={() => setPresenterMode('presenter')}
+            onClick={() => { onEnterPlayback(); setPresenterMode('presenter'); }}
             title="双屏演讲者模式"
           >
             <IconSlides size={13} /> 演讲者模式
@@ -554,7 +553,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             type="button"
             className="adk-btn adk-btn-primary adk-btn-sm"
             disabled={!visibleSlides.length}
-            onClick={() => setPresenterMode('audience')}
+            onClick={() => { onEnterPlayback(); setPresenterMode('audience'); }}
           >
             <IconPlay size={11} />
             放映
@@ -708,26 +707,18 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         <div className="adk-slides-workspace">
           <div className="adk-stage-wrap">
             <div ref={viewportRef} className="adk-stage-viewport">
+              {openPageComments > 0 && (
+                <button type="button" className="adk-btn adk-btn-sm adk-slide-page-comment"
+                  onClick={onOpenComments} aria-label={`本页评论 ${openPageComments}`}>
+                  <IconComment size={14} />{openPageComments}
+                </button>
+              )}
               <SlideStaticStage slide={activeSlide} payload={payload}
                 stepIndex={getSlideMaxSteps(activeSlide)} pageNumber={activeIndex + 1}
                 autoWhiteboards={autoWhiteboards} canvasRef={canvasRef} scale={scale}
-                cursor={pinMode ? 'crosshair' : undefined}
                 onOpenReferencedArtifact={onOpenReferencedArtifact}
                 blockProps={blockProps} renderBlock={renderEditableContent}
-                onClick={(event) => {
-                  if (!pinMode) {
-                    onSelectBlock(null);
-                    return;
-                  }
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  onRequestComment({
-                    kind: 'slide_block',
-                    slideId: activeSlide.slideId,
-                    blockIds: [],
-                    xRatio: Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1),
-                    yRatio: Math.min(Math.max((event.clientY - rect.top) / rect.height, 0), 1),
-                  });
-                }}
+                onClick={() => onSelectBlock(null)}
               />
             </div>
 

@@ -7,7 +7,7 @@ import {
   readArtifactSync,
   writeArtifactSplitAtomic,
 } from './artifact-fs.js';
-import { parseDeckXml, serializeSlidesToXml } from '../shared/deck-xml.js';
+import { parseDeckXml, patchDeckSlideXml, serializeSlidesToXml } from '../shared/deck-xml.js';
 import { parseDocXml, serializeDocToXml, updateAskInXml } from '../shared/doc-xml.js';
 import { parseVerifyXml, serializeVerifyToXml } from '../shared/verify-xml.js';
 import { parseTweaksFromHtml, resolveTweakValues } from '../shared/tweaks.js';
@@ -77,7 +77,7 @@ export class ArtifactStore {
   private readonly rootDir: string;
   private readonly cache = new Map<string, Artifact>();
   private readonly listeners = new Set<StoreListener>();
-  private readonly documentWrites = new Map<string, Promise<void>>();
+  private readonly artifactWrites = new Map<string, Promise<void>>();
 
   constructor(workspaceRoot: string, artifactsSubdir = '.dsh-artifacts') {
     this.workspaceDir = path.resolve(workspaceRoot);
@@ -116,7 +116,7 @@ export class ArtifactStore {
   };
 
   async read(artifactId: string): Promise<Artifact | undefined> {
-    await this.documentWrites.get(artifactId);
+    await this.artifactWrites.get(artifactId);
     const parsed = await readArtifactAsync(this.rootDir, artifactId);
     if (parsed) this.cache.set(artifactId, parsed);
     return parsed;
@@ -139,26 +139,26 @@ export class ArtifactStore {
       this.emitUpdate(normalized);
       return normalized;
     };
-    if (artifact.payload.kind !== 'document' || expectedRev === undefined) return save();
+    if (expectedRev === undefined) return save();
 
-    const queued = this.documentWrites.get(artifact.id) ?? Promise.resolve();
+    const queued = this.artifactWrites.get(artifact.id) ?? Promise.resolve();
     const write = queued.then(async () => {
       const latest = await readArtifactAsync(this.rootDir, artifact.id);
       if (expectedRev === null && latest) {
-        throw new Error(`Artifact "${artifact.id}" already exists. Update it with artifact_patch_doc.`);
+        throw new Error(`Artifact "${artifact.id}" already exists.`);
       }
       if (expectedRev !== null && latest?.rev !== expectedRev) {
         if (!latest) throw new Error(`Artifact "${artifact.id}" no longer exists.`);
-        throw new ConflictError(`Document "${artifact.id}" changed. Expected revision ${expectedRev}, found ${latest.rev}.`, latest);
+        throw new ConflictError(`Artifact "${artifact.id}" changed. Expected revision ${expectedRev}, found ${latest.rev}.`, latest);
       }
       return save();
     });
     const done = write.then(() => {}, () => {});
-    this.documentWrites.set(artifact.id, done);
+    this.artifactWrites.set(artifact.id, done);
     try {
       return await write;
     } finally {
-      if (this.documentWrites.get(artifact.id) === done) this.documentWrites.delete(artifact.id);
+      if (this.artifactWrites.get(artifact.id) === done) this.artifactWrites.delete(artifact.id);
     }
   }
 
@@ -173,6 +173,8 @@ export class ArtifactStore {
           themePreset: parsed.themePreset,
           theme: parsed.theme,
           accentColor: parsed.accentColor,
+          defaultTransition: parsed.defaultTransition,
+          aspectRatio: parsed.aspectRatio,
           groups: parsed.groups.length > 0 ? parsed.groups : sp.groups,
           slides: parsed.slides,
         };
@@ -471,7 +473,7 @@ export class ArtifactStore {
       next.diagnostics.staticIssues.push(...overwriteWarnings);
     }
 
-    const saved = await this.writeAtomic(next);
+    const saved = await this.writeAtomic(next, current.rev);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
   }
 
@@ -706,7 +708,7 @@ export class ArtifactStore {
       next.diagnostics.staticIssues.push(...overwriteWarnings);
     }
 
-    const saved = await this.writeAtomic(next);
+    const saved = await this.writeAtomic(next, current.rev);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
   }
 
@@ -930,6 +932,8 @@ export class ArtifactStore {
         themePreset: parsed.themePreset,
         theme: parsed.theme,
         accentColor: parsed.accentColor,
+        defaultTransition: parsed.defaultTransition,
+        aspectRatio: parsed.aspectRatio,
         groups: parsed.groups,
         slides: parsed.slides,
       };
@@ -1098,6 +1102,13 @@ export class ArtifactStore {
       { ...current, payload: nextPayload },
       this.lookupSync,
     );
+
+    if (current.payload.kind === 'slides' && nextPayload.kind === 'slides' && current.payload.xml &&
+      (m.kind === 'slides_edit' || m.kind === 'slides_block_add' || m.kind === 'slides_block_edit')) {
+      const before = current.payload.slides.find((slide) => slide.slideId === m.slideId);
+      const after = nextPayload.slides.find((slide) => slide.slideId === m.slideId);
+      if (before && after) nextPayload = { ...nextPayload, xml: patchDeckSlideXml(current.payload.xml, before, after) };
+    }
 
     const next: Artifact = {
       ...current,

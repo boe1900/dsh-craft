@@ -15,8 +15,8 @@ export interface EmbedCommentPin {
   orphan?: boolean;
   waitingOn: 'user' | 'agent';
   anchor:
-    | { kind: 'block'; blockId: string; quote?: string; textOffset?: number }
-    | { kind: 'whiteboard_node'; pageId: string; elementId?: string; x?: number; y?: number }
+    | DocumentCommentAnchor
+    | Extract<CommentAnchor, { kind: 'whiteboard_node' }>
     | Record<string, unknown>;
   body: string;
   replies: EmbedCommentReply[];
@@ -34,6 +34,8 @@ export interface DocumentEmbedState {
   artifactId: string;
   title: string;
   rev: number;
+  editing?: boolean;
+  fragment?: string;
   xml: string;
   comments: EmbedCommentPin[];
   autoWhiteboards: Record<string, Record<string, unknown>>;
@@ -50,6 +52,7 @@ export interface WhiteboardEmbedState {
   scene?: Record<string, unknown>;
   comments: EmbedCommentPin[];
   pinMode: boolean;
+  location?: { pageId: string; commentId: string };
   theme: 'light' | 'dark';
 }
 
@@ -60,6 +63,7 @@ export type ParentToEmbedMessage =
 export type EmbedToParentMessage =
   | { source: 'dsh-craft-embed'; type: 'READY' }
   | { source: 'dsh-craft-embed'; type: 'DOC_EDIT'; xml: string }
+  | { source: 'dsh-craft-embed'; type: 'DOC_FOCUS_BLOCK'; blockId: string }
   | { source: 'dsh-craft-embed'; type: 'ASK_SELECT'; blockId: string; askId: string; chosenValue: string }
   | { source: 'dsh-craft-embed'; type: 'REQUEST_COMMENT'; anchor: EmbedCommentPin['anchor'] }
   | { source: 'dsh-craft-embed'; type: 'DISMISS_COMMENTS' }
@@ -68,7 +72,7 @@ export type EmbedToParentMessage =
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SCENE_UPDATE'; pageId: string; scene: Record<string, unknown> }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SELECT_PAGE'; pageId: string }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_ADD_PAGE'; pageId: string; name: string }
-  | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_TOGGLE_PIN' };
+  | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_TOGGLE_PIN' | 'WHITEBOARD_TOGGLE_COMMENTS' };
 
 export function postToParent(msg: EmbedToParentMessage): void {
   window.parent?.postMessage(msg, '*');

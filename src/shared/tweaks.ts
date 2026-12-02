@@ -8,7 +8,7 @@ export const TweakManifestSchema = z.object({
 export type TweakManifest = z.infer<typeof TweakManifestSchema>;
 
 const TWEAK_SCRIPT_REGEX =
-  /<script\b[^>]*\bdata-craft-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
+  /<script\b[^>]*\bdata-(?:craft|ryugi)-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
 
 /**
  * Extract and validate declarative parameter controls embedded in HTML via

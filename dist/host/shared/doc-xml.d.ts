@@ -5,6 +5,7 @@ export interface XmlNode {
     children: Array<XmlNode | string>;
     rawInner: string;
     rawOuter: string;
+    offset: number;
 }
 export declare function sanitizeSafeHref(raw: string | undefined): string;
 export declare function sanitizeSafeImageSrc(raw: string | undefined): string | null;
@@ -29,6 +30,7 @@ export declare function parseDocXml(xml: string): {
  * instead of lossily regenerating tags/attributes/comments.
  */
 export declare function serializeDocToXml(blocks: DocBlock[]): string;
+export declare function preserveUneditedDocXml(source: string, before: string, after: string): string;
 export declare function updateAskInXml(xml: string, askId: string, { chosenValue, submitted }: {
     chosenValue?: string;
     submitted?: boolean;

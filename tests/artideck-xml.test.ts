@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from '@rstest/core';
 import { ArtifactStore } from '../src/host/store.js';
-import { parseDeckXml, serializeSlidesToXml } from '../src/shared/deck-xml.js';
+import { parseDeckXml, patchDeckSlideXml, serializeSlidesToXml } from '../src/shared/deck-xml.js';
 import { parseVerifyXml, serializeVerifyToXml } from '../src/shared/verify-xml.js';
 
 const PULSEWATCH_DECK_XML = `<deck title="PulseWatch 2.0 技术发布" lang="zh" cover="cover">
@@ -89,6 +89,34 @@ describe('Artideck deck.xml and verify.xml codecs + store persistence', () => {
     expect(reloaded.payload.slides).toHaveLength(3);
     const reXml = serializeSlidesToXml(reloaded.payload, reloaded.title);
     expect(reXml).toContain('pulsewatch-topology');
+  });
+
+  it('writes native slide overlays and notes while preserving neighboring markup', () => {
+    const xml = '<deck title="Test" cover="main"><theme fragment="rise"/>' +
+      '<slide id="main" layout="cover"><p>Same</p><p>Same</p><h1>Say <mark>hi</mark></h1></slide>' +
+      '<slide id="other" layout="end"><h1>Bye</h1></slide></deck>';
+    const original = parseDeckXml(xml).slides[0]!;
+    const changed = patchDeckSlideXml(xml, original, {
+      ...original, free: true, notes: 'Remember < this',
+      blocks: [
+        original.blocks[0]!,
+        { ...original.blocks[1]!, content: 'Different' },
+        original.blocks[2]!,
+        { blockId: 'overlay', type: 'text', content: 'Hello < world', slot: 'main', style: { x: 100, y: 70, w: 250 } },
+      ],
+    });
+    expect(changed).toContain('<theme fragment="rise"/>');
+    expect(changed).toContain('<p>Same</p><p id="main_txt_2">Different</p><h1>Say <mark>hi</mark></h1>');
+    expect(changed).toContain('<slide id="other" layout="end"><h1>Bye</h1></slide>');
+    expect(parseDeckXml(changed).slides[0]).toMatchObject({
+      free: true, notes: 'Remember < this',
+      blocks: [
+        { content: 'Same' },
+        { content: 'Different' },
+        { content: 'Say hi' },
+        { blockId: 'overlay', content: 'Hello < world', style: { x: 100, y: 70, w: 250 } },
+      ],
+    });
   });
 
   it('parses and persists verify.xml + extracted evidence/*.txt files', async () => {

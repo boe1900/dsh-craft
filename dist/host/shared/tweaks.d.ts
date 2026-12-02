@@ -30,19 +30,19 @@ export declare const TweakManifestSchema: z.ZodObject<{
         section: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
         type: "range";
-        step: number;
-        default: number;
         min: number;
         max: number;
+        step: number;
+        default: number;
         label?: string | undefined;
         section?: string | undefined;
     }, {
         type: "range";
-        default: number;
         min: number;
         max: number;
-        label?: string | undefined;
+        default: number;
         step?: number | undefined;
+        label?: string | undefined;
         section?: string | undefined;
     }>, z.ZodObject<{
         type: z.ZodLiteral<"number">;
@@ -55,19 +55,19 @@ export declare const TweakManifestSchema: z.ZodObject<{
     }, "strip", z.ZodTypeAny, {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     }, {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     }>, z.ZodObject<{
         type: z.ZodLiteral<"boolean">;
         default: z.ZodBoolean;
@@ -141,20 +141,20 @@ export declare const TweakManifestSchema: z.ZodObject<{
         section?: string | undefined;
     } | {
         type: "range";
-        step: number;
-        default: number;
         min: number;
         max: number;
+        step: number;
+        default: number;
         label?: string | undefined;
         section?: string | undefined;
     } | {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     } | {
         type: "boolean";
         default: boolean;
@@ -185,20 +185,20 @@ export declare const TweakManifestSchema: z.ZodObject<{
         section?: string | undefined;
     } | {
         type: "range";
-        default: number;
         min: number;
         max: number;
-        label?: string | undefined;
+        default: number;
         step?: number | undefined;
+        label?: string | undefined;
         section?: string | undefined;
     } | {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     } | {
         type: "boolean";
         default: boolean;

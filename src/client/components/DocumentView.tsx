@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { parseDocXml } from '../../shared/doc-xml.js';
 import type { UserEditOperation } from '../../shared/protocol.js';
 import type {
@@ -14,6 +14,8 @@ import { HaklexEmbedFrame } from './HaklexEmbedFrame.js';
 interface DocumentViewProps {
   artifact: Artifact;
   payload: DocumentPayload;
+  editing: boolean;
+  standalone: boolean;
   frameRef: { current: HTMLIFrameElement | null };
   autoWhiteboards?: Record<string, unknown>;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
@@ -28,6 +30,8 @@ interface DocumentViewProps {
 export const DocumentView: React.FC<DocumentViewProps> = ({
   artifact,
   payload,
+  editing,
+  standalone,
   frameRef,
   autoWhiteboards,
   onCommitEdit,
@@ -54,6 +58,14 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     scene: Record<string, unknown>;
   } | null>(null);
   const whiteboardDialogRef = useRef<HTMLDialogElement | null>(null);
+  const [fragment, setFragment] = useState<string>();
+  useEffect(() => {
+    if (!standalone) return;
+    const syncFragment = () => setFragment(window.location.hash.slice(1));
+    syncFragment();
+    window.addEventListener('hashchange', syncFragment);
+    return () => window.removeEventListener('hashchange', syncFragment);
+  }, [standalone, artifact.id]);
 
   const colorScheme: 'light' | 'dark' =
     typeof window !== 'undefined' &&
@@ -67,6 +79,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       artifactId: artifact.id,
       title: artifact.title,
       rev: artifact.rev,
+      editing,
+      fragment,
       xml: payload.xml,
       comments: artifact.comments,
       autoWhiteboards: mergedWhiteboards,
@@ -76,6 +90,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       artifact.id,
       artifact.title,
       artifact.rev,
+      editing,
+      fragment,
       payload.xml,
       artifact.comments,
       mergedWhiteboards,
@@ -141,6 +157,11 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
         break;
       case 'DISMISS_COMMENTS':
         onDismissComments();
+        break;
+      case 'DOC_FOCUS_BLOCK':
+        if (standalone && typeof msg.blockId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(msg.blockId)) {
+          window.history.replaceState(window.history.state, '', '#' + msg.blockId);
+        }
         break;
       case 'OPEN_REF':
         if (typeof msg.artifactId === 'string') {

@@ -23,6 +23,7 @@ export declare const IconChevronRight: React.FC<IconProps>;
 export declare const IconClose: React.FC<IconProps>;
 export declare const IconCheck: React.FC<IconProps>;
 export declare const IconSearch: React.FC<IconProps>;
+export declare const IconArrowUp: React.FC<IconProps>;
 export declare const IconArrowUpRight: React.FC<IconProps>;
 export declare const IconEyeOff: React.FC<IconProps>;
 export declare const IconPin: React.FC<IconProps>;

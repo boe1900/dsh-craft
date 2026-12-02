@@ -22,7 +22,7 @@ export declare class ArtifactStore {
     private readonly rootDir;
     private readonly cache;
     private readonly listeners;
-    private readonly documentWrites;
+    private readonly artifactWrites;
     constructor(workspaceRoot: string, artifactsSubdir?: string);
     get baseDir(): string;
     documentPaths(artifactId: string): {

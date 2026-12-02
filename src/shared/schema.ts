@@ -17,9 +17,23 @@ export const ArtifactTypeSchema = z.enum([
 ]);
 export type ArtifactType = z.infer<typeof ArtifactTypeSchema>;
 
+export const DocumentTextRangeSchema = z.object({
+  blockId: z.string(),
+  quote: z.string(),
+  start: z.number().int().nonnegative(),
+});
+
+export const DocumentDiagramAnchorSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('node'), id: z.string() }),
+  z.object({ kind: z.literal('edge'), from: z.string(), to: z.string(), index: z.number().int().nonnegative() }),
+]);
+export type DocumentDiagramAnchor = z.infer<typeof DocumentDiagramAnchorSchema>;
+
 // ============================================================================
 // Comment Anchors & Delivery Receipt State Machine
 // ============================================================================
+
+const HtmlViewportSchema = z.object({ w: z.number().positive(), h: z.number().positive() });
 
 export const CommentAnchorSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -44,12 +58,25 @@ export const CommentAnchorSchema = z.discriminatedUnion('kind', [
     xRatio: z.number().min(0).max(1),
     yRatio: z.number().min(0).max(1),
     quote: z.string().max(240).optional(),
+    html: z.object({
+      route: z.string(),
+      viewport: HtmlViewportSchema,
+      rect: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional(),
+      tag: z.string().optional(),
+    }).optional(),
+  }),
+  z.object({
+    kind: z.literal('html_page'),
+    route: z.string(),
+    viewport: HtmlViewportSchema,
   }),
   z.object({
     kind: z.literal('block'),
     blockId: z.string(),
     quote: z.string().max(240).optional(),
     textOffset: z.number().int().nonnegative().optional(),
+    textRanges: z.array(DocumentTextRangeSchema).optional(),
+    diagram: DocumentDiagramAnchorSchema.optional(),
     target: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('mermaid'), elementId: z.string() }),
       z.object({
@@ -64,6 +91,8 @@ export const CommentAnchorSchema = z.discriminatedUnion('kind', [
     kind: z.literal('whiteboard_node'),
     pageId: z.string(),
     elementId: z.string().optional(),
+    elements: z.array(z.string()).optional(),
+    revs: z.record(z.string(), z.number()).optional(),
     x: z.number().optional(),
     y: z.number().optional(),
     quote: z.string().max(240).optional(),
@@ -480,7 +509,7 @@ export const DocFootnoteDefSchema = z.object({
 export type DocFootnoteDef = z.infer<typeof DocFootnoteDefSchema>;
 
 export const DocBlockSchema = z.object({
-  blockId: StableIdSchema,
+  blockId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Invalid document block identifier'),
   type: z.enum([
     'heading',
     'paragraph',

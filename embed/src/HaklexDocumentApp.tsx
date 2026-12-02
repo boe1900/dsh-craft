@@ -32,6 +32,8 @@ import { AlertEditRenderer } from '@haklex/rich-renderer-alert';
 import { CodeBlockEditRenderer } from '@haklex/rich-renderer-codeblock';
 import { ImageEditRenderer } from '@haklex/rich-renderer-image';
 import { HaklexMermaidDiagram } from './HaklexMermaidDiagram';
+import { preserveUneditedDocXml } from '../../src/shared/doc-xml.js';
+import type { MermaidRendererProps } from '@haklex/rich-editor/renderers';
 import { Check, Info, MessageSquare } from 'lucide-react';
 import {
   type DocumentEmbedState,
@@ -186,7 +188,16 @@ export const HaklexDocumentApp: React.FC<{
   const railRef = useRef<HTMLElement | null>(null);
   const lastCommittedXmlRef = useRef(state.xml);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initializedEditor = useRef<LexicalEditor | null>(null);
+  const beforeEditXml = useRef<string | undefined>(undefined);
+  const diagramEdit = useRef(false);
+  const editing = useRef(false);
+  editing.current = Boolean(state.editing);
   const blockComments = useMemo(() => state.comments.filter((c) => c.anchor.kind === 'block'), [state.comments]);
+
+  useLayoutEffect(() => {
+    activeEditor?.setEditable(Boolean(state.editing));
+  }, [activeEditor, state.editing]);
 
   useEffect(() => {
     if (state.xml === lastCommittedXmlRef.current) return;
@@ -199,6 +210,7 @@ export const HaklexDocumentApp: React.FC<{
       );
       const parsed = editor.parseEditorState(nextSerialized);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      beforeEditXml.current = undefined;
       editor.setEditorState(parsed, { tag: REMOTE_DOC_TAG });
       const meta = extractHeadingsAndAsks(nextSerialized);
       setHeadings(meta.headings);
@@ -209,6 +221,12 @@ export const HaklexDocumentApp: React.FC<{
   }, [state.xml, registry]);
 
   useEffect(() => setFocusedComment(commentToLocate), [commentToLocate]);
+
+  useEffect(() => {
+    if (!state.fragment || !editorRootReady) return;
+    const block = editorRef.current?.getRootElement()?.querySelector(`[data-block-id="${CSS.escape(state.fragment)}"]`);
+    block?.scrollIntoView({ block: 'start' });
+  }, [state.fragment, editorRootReady]);
 
   useEffect(() => {
     const root = activeEditor?.getRootElement();
@@ -257,7 +275,7 @@ export const HaklexDocumentApp: React.FC<{
         const target = findCommentTarget(root, anchor);
         if (!target) continue;
         if (target.element) target.element.setAttribute('data-commented-diagram', 'true');
-        else if (target.range && supportsHighlight) ranges.push(target.range);
+        else if (target.range && supportsHighlight) ranges.push(...target.ranges);
         else target.block.setAttribute('data-commented-block', 'true');
       }
       const focused = focusedComment && findCommentTarget(root, focusedComment.anchor);
@@ -269,7 +287,7 @@ export const HaklexDocumentApp: React.FC<{
       if (supportsHighlight) {
         CSS.highlights.set('craft-comment', new Highlight(...ranges));
         if (focused && focused.range) {
-          const highlight = new Highlight(focused.range);
+          const highlight = new Highlight(...focused.ranges);
           highlight.priority = 1;
           CSS.highlights.set('craft-comment-focus', highlight);
         } else {
@@ -358,12 +376,15 @@ export const HaklexDocumentApp: React.FC<{
 
   useEffect(() => {
     if (!activeEditor) return;
-    const unregister = activeEditor.registerUpdateListener(({ dirtyElements, dirtyLeaves, tags }) => {
+    const unregister = activeEditor.registerUpdateListener(({ prevEditorState, dirtyElements, dirtyLeaves, tags }) => {
       if (
         tags.has(REMOTE_DOC_TAG) ||
         tags.has(BLOCK_ID_NORMALIZATION_TAG) ||
         (dirtyElements.size === 0 && dirtyLeaves.size === 0)
       ) return;
+      if (!editing.current && !diagramEdit.current) return;
+      diagramEdit.current = false;
+      beforeEditXml.current ??= serializeToXml(prevEditorState.toJSON(), registry);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         try {
@@ -371,7 +392,10 @@ export const HaklexDocumentApp: React.FC<{
           const meta = extractHeadingsAndAsks(serialized);
           setHeadings(meta.headings);
           setUnansweredAsks(meta.unansweredAsks);
-          const nextXml = serializeToXml(serialized, registry);
+          const canonical = serializeToXml(serialized, registry);
+          const before = beforeEditXml.current ?? canonical;
+          beforeEditXml.current = undefined;
+          const nextXml = preserveUneditedDocXml(lastCommittedXmlRef.current, before, canonical);
           if (nextXml === lastCommittedXmlRef.current) return;
           lastCommittedXmlRef.current = nextXml;
           postToParent({ source: 'dsh-craft-embed', type: 'DOC_EDIT', xml: nextXml });
@@ -492,7 +516,12 @@ export const HaklexDocumentApp: React.FC<{
       Image: ImageEditRenderer,
       KaTeX: KaTeXRenderer,
       LinkCard: LinkCardRenderer,
-      Mermaid: HaklexMermaidDiagram,
+      Mermaid: ({ onContentChange, ...props }: MermaidRendererProps) => (
+        <HaklexMermaidDiagram {...props} onContentChange={onContentChange && ((source) => {
+          diagramEdit.current = true;
+          onContentChange(source);
+        })} />
+      ),
       Ruby: RubyRenderer,
       Chart: ChartBlockRenderer,
       Steps: StepsRenderer,
@@ -540,6 +569,7 @@ export const HaklexDocumentApp: React.FC<{
           <div
             ref={scrollRef}
             className="dsh-doc-scroll"
+            data-editing={Boolean(state.editing)}
             onScroll={handleScroll}
             onClick={dismissCommentsOnBlank}
             onMouseLeave={() => setHoverBtn(null)}
@@ -556,18 +586,22 @@ export const HaklexDocumentApp: React.FC<{
               placeholder="输入 / 插入标题、代码块、Mermaid、Chart、白板或公式..."
               onEditorReady={(ed) => {
                 editorRef.current = ed;
+                if (ed && initializedEditor.current !== ed) {
+                  ed.setEditable(Boolean(state.editing));
+                  initializedEditor.current = ed;
+                }
                 setActiveEditor(ed);
               }}
               header={
                 <div className="dsh-embed-topbar">
-                  <div className="dsh-embed-toolbar-slot">
+                  <div className="dsh-embed-toolbar-slot" inert={!state.editing}>
                     <ToolbarPlugin />
                   </div>
                 </div>
               }
             >
-              {editorRootReady && <BlockHandlePlugin />}
-              <FloatingToolbarPlugin
+              {state.editing && editorRootReady && <BlockHandlePlugin />}
+              {state.editing && <FloatingToolbarPlugin
                 actions={commentSelection && (
                   <ActionButton
                     type="button"
@@ -584,9 +618,9 @@ export const HaklexDocumentApp: React.FC<{
                     <MessageSquare size={16} />
                   </ActionButton>
                 )}
-              />
-              <SlashMenuPlugin />
-              <FloatingLinkEditorPlugin />
+              />}
+              {state.editing && <SlashMenuPlugin />}
+              {state.editing && <FloatingLinkEditorPlugin />}
               <WhiteboardPlugin />
 
               <nav className="dsh-doc-toc" aria-label="目录">
@@ -598,7 +632,10 @@ export const HaklexDocumentApp: React.FC<{
                     data-level={Math.min(Math.max(h.level, 1), 4)}
                     aria-current={(activeHeadingId ?? headings[0]?.blockId) === h.blockId ? 'location' : undefined}
                     aria-label={h.text}
-                    onClick={() => scrollToBlock(h.blockId)}
+                    onClick={() => {
+                      scrollToBlock(h.blockId);
+                      postToParent({ source: 'dsh-craft-embed', type: 'DOC_FOCUS_BLOCK', blockId: h.blockId });
+                    }}
                     title={h.text}
                   >
                     <span className="dsh-toc-bar" />

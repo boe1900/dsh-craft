@@ -4,6 +4,8 @@ import type { Artifact, CommentAnchor, DocumentPayload } from '../../shared/sche
 interface DocumentViewProps {
     artifact: Artifact;
     payload: DocumentPayload;
+    editing: boolean;
+    standalone: boolean;
     frameRef: {
         current: HTMLIFrameElement | null;
     };

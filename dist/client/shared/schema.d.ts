@@ -3,6 +3,45 @@ import { z } from 'zod';
 export declare const StableIdSchema: z.ZodString;
 export declare const ArtifactTypeSchema: z.ZodEnum<["slides", "artboard", "html", "document", "whiteboard", "verify"]>;
 export type ArtifactType = z.infer<typeof ArtifactTypeSchema>;
+export declare const DocumentTextRangeSchema: z.ZodObject<{
+    blockId: z.ZodString;
+    quote: z.ZodString;
+    start: z.ZodNumber;
+}, "strip", z.ZodTypeAny, {
+    blockId: string;
+    quote: string;
+    start: number;
+}, {
+    blockId: string;
+    quote: string;
+    start: number;
+}>;
+export declare const DocumentDiagramAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+    kind: z.ZodLiteral<"node">;
+    id: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    kind: "node";
+    id: string;
+}, {
+    kind: "node";
+    id: string;
+}>, z.ZodObject<{
+    kind: z.ZodLiteral<"edge">;
+    from: z.ZodString;
+    to: z.ZodString;
+    index: z.ZodNumber;
+}, "strip", z.ZodTypeAny, {
+    kind: "edge";
+    from: string;
+    to: string;
+    index: number;
+}, {
+    kind: "edge";
+    from: string;
+    to: string;
+    index: number;
+}>]>;
+export type DocumentDiagramAnchor = z.infer<typeof DocumentDiagramAnchorSchema>;
 export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
     kind: z.ZodLiteral<"slide_block">;
     slideId: z.ZodString;
@@ -14,16 +53,16 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: "slide_block";
     slideId: string;
     blockIds: string[];
+    quote?: string | undefined;
     xRatio?: number | undefined;
     yRatio?: number | undefined;
-    quote?: string | undefined;
 }, {
     kind: "slide_block";
     slideId: string;
+    quote?: string | undefined;
     blockIds?: string[] | undefined;
     xRatio?: number | undefined;
     yRatio?: number | undefined;
-    quote?: string | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"element">;
     variantId: z.ZodString;
@@ -42,12 +81,82 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     xRatio: z.ZodNumber;
     yRatio: z.ZodNumber;
     quote: z.ZodOptional<z.ZodString>;
+    html: z.ZodOptional<z.ZodObject<{
+        route: z.ZodString;
+        viewport: z.ZodObject<{
+            w: z.ZodNumber;
+            h: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            w: number;
+            h: number;
+        }, {
+            w: number;
+            h: number;
+        }>;
+        rect: z.ZodOptional<z.ZodObject<{
+            x: z.ZodNumber;
+            y: z.ZodNumber;
+            w: z.ZodNumber;
+            h: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            w: number;
+            h: number;
+            x: number;
+            y: number;
+        }, {
+            w: number;
+            h: number;
+            x: number;
+            y: number;
+        }>>;
+        tag: z.ZodOptional<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+        rect?: {
+            w: number;
+            h: number;
+            x: number;
+            y: number;
+        } | undefined;
+        tag?: string | undefined;
+    }, {
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+        rect?: {
+            w: number;
+            h: number;
+            x: number;
+            y: number;
+        } | undefined;
+        tag?: string | undefined;
+    }>>;
 }, "strip", z.ZodTypeAny, {
     kind: "element";
     xRatio: number;
     yRatio: number;
     variantId: string;
     selector: string;
+    html?: {
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+        rect?: {
+            w: number;
+            h: number;
+            x: number;
+            y: number;
+        } | undefined;
+        tag?: string | undefined;
+    } | undefined;
     quote?: string | undefined;
     reactComponent?: string | undefined;
     sourceLocation?: {
@@ -60,6 +169,20 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     yRatio: number;
     variantId: string;
     selector: string;
+    html?: {
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+        rect?: {
+            w: number;
+            h: number;
+            x: number;
+            y: number;
+        } | undefined;
+        tag?: string | undefined;
+    } | undefined;
     quote?: string | undefined;
     reactComponent?: string | undefined;
     sourceLocation?: {
@@ -67,10 +190,75 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
         line?: number | undefined;
     } | undefined;
 }>, z.ZodObject<{
+    kind: z.ZodLiteral<"html_page">;
+    route: z.ZodString;
+    viewport: z.ZodObject<{
+        w: z.ZodNumber;
+        h: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        w: number;
+        h: number;
+    }, {
+        w: number;
+        h: number;
+    }>;
+}, "strip", z.ZodTypeAny, {
+    kind: "html_page";
+    route: string;
+    viewport: {
+        w: number;
+        h: number;
+    };
+}, {
+    kind: "html_page";
+    route: string;
+    viewport: {
+        w: number;
+        h: number;
+    };
+}>, z.ZodObject<{
     kind: z.ZodLiteral<"block">;
     blockId: z.ZodString;
     quote: z.ZodOptional<z.ZodString>;
     textOffset: z.ZodOptional<z.ZodNumber>;
+    textRanges: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        blockId: z.ZodString;
+        quote: z.ZodString;
+        start: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        blockId: string;
+        quote: string;
+        start: number;
+    }, {
+        blockId: string;
+        quote: string;
+        start: number;
+    }>, "many">>;
+    diagram: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+        kind: z.ZodLiteral<"node">;
+        id: z.ZodString;
+    }, "strip", z.ZodTypeAny, {
+        kind: "node";
+        id: string;
+    }, {
+        kind: "node";
+        id: string;
+    }>, z.ZodObject<{
+        kind: z.ZodLiteral<"edge">;
+        from: z.ZodString;
+        to: z.ZodString;
+        index: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        kind: "edge";
+        from: string;
+        to: string;
+        index: number;
+    }, {
+        kind: "edge";
+        from: string;
+        to: string;
+        index: number;
+    }>]>>;
     target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
         kind: z.ZodLiteral<"mermaid">;
         elementId: z.ZodString;
@@ -97,10 +285,24 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
         frameId?: string | undefined;
     }>]>>;
 }, "strip", z.ZodTypeAny, {
-    kind: "block";
     blockId: string;
+    kind: "block";
     quote?: string | undefined;
     textOffset?: number | undefined;
+    textRanges?: {
+        blockId: string;
+        quote: string;
+        start: number;
+    }[] | undefined;
+    diagram?: {
+        kind: "node";
+        id: string;
+    } | {
+        kind: "edge";
+        from: string;
+        to: string;
+        index: number;
+    } | undefined;
     target?: {
         kind: "mermaid";
         elementId: string;
@@ -111,10 +313,24 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
         frameId?: string | undefined;
     } | undefined;
 }, {
-    kind: "block";
     blockId: string;
+    kind: "block";
     quote?: string | undefined;
     textOffset?: number | undefined;
+    textRanges?: {
+        blockId: string;
+        quote: string;
+        start: number;
+    }[] | undefined;
+    diagram?: {
+        kind: "node";
+        id: string;
+    } | {
+        kind: "edge";
+        from: string;
+        to: string;
+        index: number;
+    } | undefined;
     target?: {
         kind: "mermaid";
         elementId: string;
@@ -128,6 +344,8 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: z.ZodLiteral<"whiteboard_node">;
     pageId: z.ZodString;
     elementId: z.ZodOptional<z.ZodString>;
+    elements: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+    revs: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     x: z.ZodOptional<z.ZodNumber>;
     y: z.ZodOptional<z.ZodNumber>;
     quote: z.ZodOptional<z.ZodString>;
@@ -135,16 +353,20 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: "whiteboard_node";
     pageId: string;
     quote?: string | undefined;
-    elementId?: string | undefined;
     x?: number | undefined;
     y?: number | undefined;
+    elementId?: string | undefined;
+    elements?: string[] | undefined;
+    revs?: Record<string, number> | undefined;
 }, {
     kind: "whiteboard_node";
     pageId: string;
     quote?: string | undefined;
-    elementId?: string | undefined;
     x?: number | undefined;
     y?: number | undefined;
+    elementId?: string | undefined;
+    elements?: string[] | undefined;
+    revs?: Record<string, number> | undefined;
 }>, z.ZodObject<{
     kind: z.ZodLiteral<"verify_item">;
     itemId: z.ZodString;
@@ -187,16 +409,16 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "slide_block";
         slideId: string;
         blockIds: string[];
+        quote?: string | undefined;
         xRatio?: number | undefined;
         yRatio?: number | undefined;
-        quote?: string | undefined;
     }, {
         kind: "slide_block";
         slideId: string;
+        quote?: string | undefined;
         blockIds?: string[] | undefined;
         xRatio?: number | undefined;
         yRatio?: number | undefined;
-        quote?: string | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"element">;
         variantId: z.ZodString;
@@ -215,12 +437,82 @@ export declare const CommentPinSchema: z.ZodObject<{
         xRatio: z.ZodNumber;
         yRatio: z.ZodNumber;
         quote: z.ZodOptional<z.ZodString>;
+        html: z.ZodOptional<z.ZodObject<{
+            route: z.ZodString;
+            viewport: z.ZodObject<{
+                w: z.ZodNumber;
+                h: z.ZodNumber;
+            }, "strip", z.ZodTypeAny, {
+                w: number;
+                h: number;
+            }, {
+                w: number;
+                h: number;
+            }>;
+            rect: z.ZodOptional<z.ZodObject<{
+                x: z.ZodNumber;
+                y: z.ZodNumber;
+                w: z.ZodNumber;
+                h: z.ZodNumber;
+            }, "strip", z.ZodTypeAny, {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            }, {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            }>>;
+            tag: z.ZodOptional<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+            rect?: {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            } | undefined;
+            tag?: string | undefined;
+        }, {
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+            rect?: {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            } | undefined;
+            tag?: string | undefined;
+        }>>;
     }, "strip", z.ZodTypeAny, {
         kind: "element";
         xRatio: number;
         yRatio: number;
         variantId: string;
         selector: string;
+        html?: {
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+            rect?: {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            } | undefined;
+            tag?: string | undefined;
+        } | undefined;
         quote?: string | undefined;
         reactComponent?: string | undefined;
         sourceLocation?: {
@@ -233,6 +525,20 @@ export declare const CommentPinSchema: z.ZodObject<{
         yRatio: number;
         variantId: string;
         selector: string;
+        html?: {
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+            rect?: {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            } | undefined;
+            tag?: string | undefined;
+        } | undefined;
         quote?: string | undefined;
         reactComponent?: string | undefined;
         sourceLocation?: {
@@ -240,10 +546,75 @@ export declare const CommentPinSchema: z.ZodObject<{
             line?: number | undefined;
         } | undefined;
     }>, z.ZodObject<{
+        kind: z.ZodLiteral<"html_page">;
+        route: z.ZodString;
+        viewport: z.ZodObject<{
+            w: z.ZodNumber;
+            h: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            w: number;
+            h: number;
+        }, {
+            w: number;
+            h: number;
+        }>;
+    }, "strip", z.ZodTypeAny, {
+        kind: "html_page";
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+    }, {
+        kind: "html_page";
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+    }>, z.ZodObject<{
         kind: z.ZodLiteral<"block">;
         blockId: z.ZodString;
         quote: z.ZodOptional<z.ZodString>;
         textOffset: z.ZodOptional<z.ZodNumber>;
+        textRanges: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            blockId: z.ZodString;
+            quote: z.ZodString;
+            start: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            blockId: string;
+            quote: string;
+            start: number;
+        }, {
+            blockId: string;
+            quote: string;
+            start: number;
+        }>, "many">>;
+        diagram: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+            kind: z.ZodLiteral<"node">;
+            id: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            kind: "node";
+            id: string;
+        }, {
+            kind: "node";
+            id: string;
+        }>, z.ZodObject<{
+            kind: z.ZodLiteral<"edge">;
+            from: z.ZodString;
+            to: z.ZodString;
+            index: z.ZodNumber;
+        }, "strip", z.ZodTypeAny, {
+            kind: "edge";
+            from: string;
+            to: string;
+            index: number;
+        }, {
+            kind: "edge";
+            from: string;
+            to: string;
+            index: number;
+        }>]>>;
         target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
             kind: z.ZodLiteral<"mermaid">;
             elementId: z.ZodString;
@@ -270,10 +641,24 @@ export declare const CommentPinSchema: z.ZodObject<{
             frameId?: string | undefined;
         }>]>>;
     }, "strip", z.ZodTypeAny, {
-        kind: "block";
         blockId: string;
+        kind: "block";
         quote?: string | undefined;
         textOffset?: number | undefined;
+        textRanges?: {
+            blockId: string;
+            quote: string;
+            start: number;
+        }[] | undefined;
+        diagram?: {
+            kind: "node";
+            id: string;
+        } | {
+            kind: "edge";
+            from: string;
+            to: string;
+            index: number;
+        } | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -284,10 +669,24 @@ export declare const CommentPinSchema: z.ZodObject<{
             frameId?: string | undefined;
         } | undefined;
     }, {
-        kind: "block";
         blockId: string;
+        kind: "block";
         quote?: string | undefined;
         textOffset?: number | undefined;
+        textRanges?: {
+            blockId: string;
+            quote: string;
+            start: number;
+        }[] | undefined;
+        diagram?: {
+            kind: "node";
+            id: string;
+        } | {
+            kind: "edge";
+            from: string;
+            to: string;
+            index: number;
+        } | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -301,6 +700,8 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: z.ZodLiteral<"whiteboard_node">;
         pageId: z.ZodString;
         elementId: z.ZodOptional<z.ZodString>;
+        elements: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+        revs: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
         x: z.ZodOptional<z.ZodNumber>;
         y: z.ZodOptional<z.ZodNumber>;
         quote: z.ZodOptional<z.ZodString>;
@@ -308,16 +709,20 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "whiteboard_node";
         pageId: string;
         quote?: string | undefined;
-        elementId?: string | undefined;
         x?: number | undefined;
         y?: number | undefined;
+        elementId?: string | undefined;
+        elements?: string[] | undefined;
+        revs?: Record<string, number> | undefined;
     }, {
         kind: "whiteboard_node";
         pageId: string;
         quote?: string | undefined;
-        elementId?: string | undefined;
         x?: number | undefined;
         y?: number | undefined;
+        elementId?: string | undefined;
+        elements?: string[] | undefined;
+        revs?: Record<string, number> | undefined;
     }>, z.ZodObject<{
         kind: z.ZodLiteral<"verify_item">;
         itemId: z.ZodString;
@@ -361,15 +766,29 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "slide_block";
         slideId: string;
         blockIds: string[];
+        quote?: string | undefined;
         xRatio?: number | undefined;
         yRatio?: number | undefined;
-        quote?: string | undefined;
     } | {
         kind: "element";
         xRatio: number;
         yRatio: number;
         variantId: string;
         selector: string;
+        html?: {
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+            rect?: {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            } | undefined;
+            tag?: string | undefined;
+        } | undefined;
         quote?: string | undefined;
         reactComponent?: string | undefined;
         sourceLocation?: {
@@ -377,10 +796,31 @@ export declare const CommentPinSchema: z.ZodObject<{
             line?: number | undefined;
         } | undefined;
     } | {
-        kind: "block";
+        kind: "html_page";
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+    } | {
         blockId: string;
+        kind: "block";
         quote?: string | undefined;
         textOffset?: number | undefined;
+        textRanges?: {
+            blockId: string;
+            quote: string;
+            start: number;
+        }[] | undefined;
+        diagram?: {
+            kind: "node";
+            id: string;
+        } | {
+            kind: "edge";
+            from: string;
+            to: string;
+            index: number;
+        } | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -394,9 +834,11 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "whiteboard_node";
         pageId: string;
         quote?: string | undefined;
-        elementId?: string | undefined;
         x?: number | undefined;
         y?: number | undefined;
+        elementId?: string | undefined;
+        elements?: string[] | undefined;
+        revs?: Record<string, number> | undefined;
     } | {
         kind: "verify_item";
         itemId: string;
@@ -419,16 +861,30 @@ export declare const CommentPinSchema: z.ZodObject<{
     anchor: {
         kind: "slide_block";
         slideId: string;
+        quote?: string | undefined;
         blockIds?: string[] | undefined;
         xRatio?: number | undefined;
         yRatio?: number | undefined;
-        quote?: string | undefined;
     } | {
         kind: "element";
         xRatio: number;
         yRatio: number;
         variantId: string;
         selector: string;
+        html?: {
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+            rect?: {
+                w: number;
+                h: number;
+                x: number;
+                y: number;
+            } | undefined;
+            tag?: string | undefined;
+        } | undefined;
         quote?: string | undefined;
         reactComponent?: string | undefined;
         sourceLocation?: {
@@ -436,10 +892,31 @@ export declare const CommentPinSchema: z.ZodObject<{
             line?: number | undefined;
         } | undefined;
     } | {
-        kind: "block";
+        kind: "html_page";
+        route: string;
+        viewport: {
+            w: number;
+            h: number;
+        };
+    } | {
         blockId: string;
+        kind: "block";
         quote?: string | undefined;
         textOffset?: number | undefined;
+        textRanges?: {
+            blockId: string;
+            quote: string;
+            start: number;
+        }[] | undefined;
+        diagram?: {
+            kind: "node";
+            id: string;
+        } | {
+            kind: "edge";
+            from: string;
+            to: string;
+            index: number;
+        } | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -453,9 +930,11 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "whiteboard_node";
         pageId: string;
         quote?: string | undefined;
-        elementId?: string | undefined;
         x?: number | undefined;
         y?: number | undefined;
+        elementId?: string | undefined;
+        elements?: string[] | undefined;
+        revs?: Record<string, number> | undefined;
     } | {
         kind: "verify_item";
         itemId: string;
@@ -615,10 +1094,10 @@ export declare const SlideBlockStyleSchema: z.ZodObject<{
     shadow: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
     fill?: string | undefined;
-    x?: number | undefined;
-    y?: number | undefined;
     w?: number | "fill" | undefined;
     h?: number | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
     fit?: "clip" | "shrink" | undefined;
     size?: number | undefined;
     weight?: number | undefined;
@@ -634,10 +1113,10 @@ export declare const SlideBlockStyleSchema: z.ZodObject<{
     shadow?: string | undefined;
 }, {
     fill?: string | undefined;
-    x?: number | undefined;
-    y?: number | undefined;
     w?: number | "fill" | undefined;
     h?: number | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
     fit?: "clip" | "shrink" | undefined;
     size?: number | undefined;
     weight?: number | undefined;
@@ -703,10 +1182,10 @@ export declare const SlideBlockSchema: z.ZodObject<{
         shadow: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
         fill?: string | undefined;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | "fill" | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         fit?: "clip" | "shrink" | undefined;
         size?: number | undefined;
         weight?: number | undefined;
@@ -722,10 +1201,10 @@ export declare const SlideBlockSchema: z.ZodObject<{
         shadow?: string | undefined;
     }, {
         fill?: string | undefined;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | "fill" | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         fit?: "clip" | "shrink" | undefined;
         size?: number | undefined;
         weight?: number | undefined;
@@ -745,6 +1224,7 @@ export declare const SlideBlockSchema: z.ZodObject<{
     blockId: string;
     content: string;
     slot: "left" | "right" | "header" | "main" | "footer";
+    step?: number | "with" | undefined;
     items?: string[] | undefined;
     codeLang?: string | undefined;
     codeHighlightLines?: string | undefined;
@@ -756,15 +1236,14 @@ export declare const SlideBlockSchema: z.ZodObject<{
         frame?: string | undefined;
         subId?: string | undefined;
     } | undefined;
-    step?: number | "with" | undefined;
     steps?: boolean | undefined;
     morphKey?: string | undefined;
     style?: {
         fill?: string | undefined;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | "fill" | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         fit?: "clip" | "shrink" | undefined;
         size?: number | undefined;
         weight?: number | undefined;
@@ -783,6 +1262,7 @@ export declare const SlideBlockSchema: z.ZodObject<{
     type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
     blockId: string;
     content: string;
+    step?: number | "with" | undefined;
     items?: string[] | undefined;
     codeLang?: string | undefined;
     codeHighlightLines?: string | undefined;
@@ -794,16 +1274,15 @@ export declare const SlideBlockSchema: z.ZodObject<{
         frame?: string | undefined;
         subId?: string | undefined;
     } | undefined;
-    step?: number | "with" | undefined;
     steps?: boolean | undefined;
     morphKey?: string | undefined;
     slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
     style?: {
         fill?: string | undefined;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | "fill" | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         fit?: "clip" | "shrink" | undefined;
         size?: number | undefined;
         weight?: number | undefined;
@@ -882,10 +1361,10 @@ export declare const SlideSchema: z.ZodObject<{
             shadow: z.ZodOptional<z.ZodString>;
         }, "strip", z.ZodTypeAny, {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -901,10 +1380,10 @@ export declare const SlideSchema: z.ZodObject<{
             shadow?: string | undefined;
         }, {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -924,6 +1403,7 @@ export declare const SlideSchema: z.ZodObject<{
         blockId: string;
         content: string;
         slot: "left" | "right" | "header" | "main" | "footer";
+        step?: number | "with" | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
         codeHighlightLines?: string | undefined;
@@ -935,15 +1415,14 @@ export declare const SlideSchema: z.ZodObject<{
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -962,6 +1441,7 @@ export declare const SlideSchema: z.ZodObject<{
         type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
         blockId: string;
         content: string;
+        step?: number | "with" | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
         codeHighlightLines?: string | undefined;
@@ -973,16 +1453,15 @@ export declare const SlideSchema: z.ZodObject<{
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -1009,6 +1488,7 @@ export declare const SlideSchema: z.ZodObject<{
         blockId: string;
         content: string;
         slot: "left" | "right" | "header" | "main" | "footer";
+        step?: number | "with" | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
         codeHighlightLines?: string | undefined;
@@ -1020,15 +1500,14 @@ export declare const SlideSchema: z.ZodObject<{
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -1055,6 +1534,7 @@ export declare const SlideSchema: z.ZodObject<{
         type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
         blockId: string;
         content: string;
+        step?: number | "with" | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
         codeHighlightLines?: string | undefined;
@@ -1066,16 +1546,15 @@ export declare const SlideSchema: z.ZodObject<{
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -1189,10 +1668,10 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 shadow: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1208,10 +1687,10 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 shadow?: string | undefined;
             }, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1231,6 +1710,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -1242,15 +1722,14 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1269,6 +1748,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -1280,16 +1760,15 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1316,6 +1795,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -1327,15 +1807,14 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1362,6 +1841,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -1373,16 +1853,15 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1418,6 +1897,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -1429,15 +1909,14 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1478,6 +1957,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -1489,16 +1969,15 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -1564,10 +2043,10 @@ export declare const ArtboardVariantSchema: z.ZodObject<{
     html: string;
     id: string;
     title: string;
-    x?: number | undefined;
-    y?: number | undefined;
     w?: number | undefined;
     h?: number | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
     summary?: string | undefined;
     page?: string | undefined;
     recommended?: boolean | undefined;
@@ -1590,20 +2069,20 @@ export declare const ArtboardGroupSchema: z.ZodObject<{
     title: string;
     mode: "verify" | "organize" | "choose";
     variantIds: string[];
+    from?: string | undefined;
     recommendedVariantId?: string | undefined;
     selectedVariantId?: string | undefined;
     verdict?: "pending" | "pass" | "reject" | undefined;
-    from?: string | undefined;
     capturedAt?: string | undefined;
 }, {
     id: string;
     title: string;
     variantIds: string[];
+    from?: string | undefined;
     mode?: "verify" | "organize" | "choose" | undefined;
     recommendedVariantId?: string | undefined;
     selectedVariantId?: string | undefined;
     verdict?: "pending" | "pass" | "reject" | undefined;
-    from?: string | undefined;
     capturedAt?: string | undefined;
 }>;
 export type ArtboardGroup = z.infer<typeof ArtboardGroupSchema>;
@@ -1778,10 +2257,10 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         html: string;
         id: string;
         title: string;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         summary?: string | undefined;
         page?: string | undefined;
         recommended?: boolean | undefined;
@@ -1803,20 +2282,20 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         title: string;
         mode: "verify" | "organize" | "choose";
         variantIds: string[];
+        from?: string | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }, {
         id: string;
         title: string;
         variantIds: string[];
+        from?: string | undefined;
         mode?: "verify" | "organize" | "choose" | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }>, "many">>;
     edges: z.ZodDefault<z.ZodArray<z.ZodObject<{
@@ -1890,10 +2369,10 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         title: string;
         mode: "verify" | "organize" | "choose";
         variantIds: string[];
+        from?: string | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }[];
     prompt: string;
@@ -1960,10 +2439,10 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         html: string;
         id: string;
         title: string;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         summary?: string | undefined;
         page?: string | undefined;
         recommended?: boolean | undefined;
@@ -1985,11 +2464,11 @@ export declare const ArtboardPayloadSchema: z.ZodObject<{
         id: string;
         title: string;
         variantIds: string[];
+        from?: string | undefined;
         mode?: "verify" | "organize" | "choose" | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }[] | undefined;
     selectedVariantId?: string | undefined;
@@ -2055,19 +2534,19 @@ export declare const TweakControlDefSchema: z.ZodDiscriminatedUnion<"type", [z.Z
     section: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
     type: "range";
-    step: number;
-    default: number;
     min: number;
     max: number;
+    step: number;
+    default: number;
     label?: string | undefined;
     section?: string | undefined;
 }, {
     type: "range";
-    default: number;
     min: number;
     max: number;
-    label?: string | undefined;
+    default: number;
     step?: number | undefined;
+    label?: string | undefined;
     section?: string | undefined;
 }>, z.ZodObject<{
     type: z.ZodLiteral<"number">;
@@ -2080,19 +2559,19 @@ export declare const TweakControlDefSchema: z.ZodDiscriminatedUnion<"type", [z.Z
 }, "strip", z.ZodTypeAny, {
     type: "number";
     default: number;
-    label?: string | undefined;
-    step?: number | undefined;
-    section?: string | undefined;
     min?: number | undefined;
     max?: number | undefined;
+    step?: number | undefined;
+    label?: string | undefined;
+    section?: string | undefined;
 }, {
     type: "number";
     default: number;
-    label?: string | undefined;
-    step?: number | undefined;
-    section?: string | undefined;
     min?: number | undefined;
     max?: number | undefined;
+    step?: number | undefined;
+    label?: string | undefined;
+    section?: string | undefined;
 }>, z.ZodObject<{
     type: z.ZodLiteral<"boolean">;
     default: z.ZodBoolean;
@@ -2190,19 +2669,19 @@ export declare const HtmlBenchPayloadSchema: z.ZodObject<{
         section: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
         type: "range";
-        step: number;
-        default: number;
         min: number;
         max: number;
+        step: number;
+        default: number;
         label?: string | undefined;
         section?: string | undefined;
     }, {
         type: "range";
-        default: number;
         min: number;
         max: number;
-        label?: string | undefined;
+        default: number;
         step?: number | undefined;
+        label?: string | undefined;
         section?: string | undefined;
     }>, z.ZodObject<{
         type: z.ZodLiteral<"number">;
@@ -2215,19 +2694,19 @@ export declare const HtmlBenchPayloadSchema: z.ZodObject<{
     }, "strip", z.ZodTypeAny, {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     }, {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     }>, z.ZodObject<{
         type: z.ZodLiteral<"boolean">;
         default: z.ZodBoolean;
@@ -2306,20 +2785,20 @@ export declare const HtmlBenchPayloadSchema: z.ZodObject<{
         section?: string | undefined;
     } | {
         type: "range";
-        step: number;
-        default: number;
         min: number;
         max: number;
+        step: number;
+        default: number;
         label?: string | undefined;
         section?: string | undefined;
     } | {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     } | {
         type: "boolean";
         default: boolean;
@@ -2352,20 +2831,20 @@ export declare const HtmlBenchPayloadSchema: z.ZodObject<{
         section?: string | undefined;
     } | {
         type: "range";
-        default: number;
         min: number;
         max: number;
-        label?: string | undefined;
+        default: number;
         step?: number | undefined;
+        label?: string | undefined;
         section?: string | undefined;
     } | {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     } | {
         type: "boolean";
         default: boolean;
@@ -2441,22 +2920,22 @@ export declare const DocRefSchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     artifactId: string;
     targetKind: string;
+    to?: string | undefined;
     block?: string | undefined;
     label?: string | undefined;
     frame?: string | undefined;
     subId?: string | undefined;
-    to?: string | undefined;
     group?: string | undefined;
     shot?: string | undefined;
     embed?: boolean | undefined;
 }, {
     artifactId: string;
     targetKind: string;
+    to?: string | undefined;
     block?: string | undefined;
     label?: string | undefined;
     frame?: string | undefined;
     subId?: string | undefined;
-    to?: string | undefined;
     group?: string | undefined;
     shot?: string | undefined;
     embed?: boolean | undefined;
@@ -2611,22 +3090,22 @@ export declare const DocBlockSchema: z.ZodObject<{
     }, "strip", z.ZodTypeAny, {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
     }, {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -2681,11 +3160,11 @@ export declare const DocBlockSchema: z.ZodObject<{
     refs?: {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -2740,11 +3219,11 @@ export declare const DocBlockSchema: z.ZodObject<{
     refs?: {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -2867,22 +3346,22 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -2937,11 +3416,11 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -2996,11 +3475,11 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -3059,11 +3538,11 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -3124,11 +3603,11 @@ export declare const DocumentPayloadSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -3276,22 +3755,22 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
     }, "strip", z.ZodTypeAny, {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
     }, {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -3400,11 +3879,11 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
     refs?: {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -3418,11 +3897,11 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
     refs?: {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -3536,10 +4015,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 shadow: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3555,10 +4034,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 shadow?: string | undefined;
             }, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3578,6 +4057,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -3589,15 +4069,14 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3616,6 +4095,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -3627,16 +4107,15 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3663,6 +4142,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -3674,15 +4154,14 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3709,6 +4188,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -3720,16 +4200,15 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3765,6 +4244,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -3776,15 +4256,14 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3825,6 +4304,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -3836,16 +4316,15 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -3957,10 +4436,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         html: string;
         id: string;
         title: string;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         summary?: string | undefined;
         page?: string | undefined;
         recommended?: boolean | undefined;
@@ -3982,20 +4461,20 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         title: string;
         mode: "verify" | "organize" | "choose";
         variantIds: string[];
+        from?: string | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }, {
         id: string;
         title: string;
         variantIds: string[];
+        from?: string | undefined;
         mode?: "verify" | "organize" | "choose" | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }>, "many">>;
     edges: z.ZodDefault<z.ZodArray<z.ZodObject<{
@@ -4069,10 +4548,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         title: string;
         mode: "verify" | "organize" | "choose";
         variantIds: string[];
+        from?: string | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }[];
     prompt: string;
@@ -4139,10 +4618,10 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         html: string;
         id: string;
         title: string;
-        x?: number | undefined;
-        y?: number | undefined;
         w?: number | undefined;
         h?: number | undefined;
+        x?: number | undefined;
+        y?: number | undefined;
         summary?: string | undefined;
         page?: string | undefined;
         recommended?: boolean | undefined;
@@ -4164,11 +4643,11 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         id: string;
         title: string;
         variantIds: string[];
+        from?: string | undefined;
         mode?: "verify" | "organize" | "choose" | undefined;
         recommendedVariantId?: string | undefined;
         selectedVariantId?: string | undefined;
         verdict?: "pending" | "pass" | "reject" | undefined;
-        from?: string | undefined;
         capturedAt?: string | undefined;
     }[] | undefined;
     selectedVariantId?: string | undefined;
@@ -4236,19 +4715,19 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         section: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
         type: "range";
-        step: number;
-        default: number;
         min: number;
         max: number;
+        step: number;
+        default: number;
         label?: string | undefined;
         section?: string | undefined;
     }, {
         type: "range";
-        default: number;
         min: number;
         max: number;
-        label?: string | undefined;
+        default: number;
         step?: number | undefined;
+        label?: string | undefined;
         section?: string | undefined;
     }>, z.ZodObject<{
         type: z.ZodLiteral<"number">;
@@ -4261,19 +4740,19 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     }, "strip", z.ZodTypeAny, {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     }, {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     }>, z.ZodObject<{
         type: z.ZodLiteral<"boolean">;
         default: z.ZodBoolean;
@@ -4352,20 +4831,20 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         section?: string | undefined;
     } | {
         type: "range";
-        step: number;
-        default: number;
         min: number;
         max: number;
+        step: number;
+        default: number;
         label?: string | undefined;
         section?: string | undefined;
     } | {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     } | {
         type: "boolean";
         default: boolean;
@@ -4398,20 +4877,20 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         section?: string | undefined;
     } | {
         type: "range";
-        default: number;
         min: number;
         max: number;
-        label?: string | undefined;
+        default: number;
         step?: number | undefined;
+        label?: string | undefined;
         section?: string | undefined;
     } | {
         type: "number";
         default: number;
-        label?: string | undefined;
-        step?: number | undefined;
-        section?: string | undefined;
         min?: number | undefined;
         max?: number | undefined;
+        step?: number | undefined;
+        label?: string | undefined;
+        section?: string | undefined;
     } | {
         type: "boolean";
         default: boolean;
@@ -4549,22 +5028,22 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -4619,11 +5098,11 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -4678,11 +5157,11 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -4741,11 +5220,11 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -4806,11 +5285,11 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -4870,22 +5349,22 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     }, "strip", z.ZodTypeAny, {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
     }, {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -4994,11 +5473,11 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     refs?: {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -5012,11 +5491,11 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     refs?: {
         artifactId: string;
         targetKind: string;
+        to?: string | undefined;
         block?: string | undefined;
         label?: string | undefined;
         frame?: string | undefined;
         subId?: string | undefined;
-        to?: string | undefined;
         group?: string | undefined;
         shot?: string | undefined;
         embed?: boolean | undefined;
@@ -5238,10 +5717,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                     shadow: z.ZodOptional<z.ZodString>;
                 }, "strip", z.ZodTypeAny, {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5257,10 +5736,10 @@ export declare const ArtifactSchema: z.ZodObject<{
                     shadow?: string | undefined;
                 }, {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5280,6 +5759,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -5291,15 +5771,14 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5318,6 +5797,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -5329,16 +5809,15 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5365,6 +5844,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -5376,15 +5856,14 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5411,6 +5890,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -5422,16 +5902,15 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5467,6 +5946,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -5478,15 +5958,14 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5527,6 +6006,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -5538,16 +6018,15 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -5659,10 +6138,10 @@ export declare const ArtifactSchema: z.ZodObject<{
             html: string;
             id: string;
             title: string;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             summary?: string | undefined;
             page?: string | undefined;
             recommended?: boolean | undefined;
@@ -5684,20 +6163,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             title: string;
             mode: "verify" | "organize" | "choose";
             variantIds: string[];
+            from?: string | undefined;
             recommendedVariantId?: string | undefined;
             selectedVariantId?: string | undefined;
             verdict?: "pending" | "pass" | "reject" | undefined;
-            from?: string | undefined;
             capturedAt?: string | undefined;
         }, {
             id: string;
             title: string;
             variantIds: string[];
+            from?: string | undefined;
             mode?: "verify" | "organize" | "choose" | undefined;
             recommendedVariantId?: string | undefined;
             selectedVariantId?: string | undefined;
             verdict?: "pending" | "pass" | "reject" | undefined;
-            from?: string | undefined;
             capturedAt?: string | undefined;
         }>, "many">>;
         edges: z.ZodDefault<z.ZodArray<z.ZodObject<{
@@ -5771,10 +6250,10 @@ export declare const ArtifactSchema: z.ZodObject<{
             title: string;
             mode: "verify" | "organize" | "choose";
             variantIds: string[];
+            from?: string | undefined;
             recommendedVariantId?: string | undefined;
             selectedVariantId?: string | undefined;
             verdict?: "pending" | "pass" | "reject" | undefined;
-            from?: string | undefined;
             capturedAt?: string | undefined;
         }[];
         prompt: string;
@@ -5841,10 +6320,10 @@ export declare const ArtifactSchema: z.ZodObject<{
             html: string;
             id: string;
             title: string;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             summary?: string | undefined;
             page?: string | undefined;
             recommended?: boolean | undefined;
@@ -5866,11 +6345,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             id: string;
             title: string;
             variantIds: string[];
+            from?: string | undefined;
             mode?: "verify" | "organize" | "choose" | undefined;
             recommendedVariantId?: string | undefined;
             selectedVariantId?: string | undefined;
             verdict?: "pending" | "pass" | "reject" | undefined;
-            from?: string | undefined;
             capturedAt?: string | undefined;
         }[] | undefined;
         selectedVariantId?: string | undefined;
@@ -5938,19 +6417,19 @@ export declare const ArtifactSchema: z.ZodObject<{
             section: z.ZodOptional<z.ZodString>;
         }, "strip", z.ZodTypeAny, {
             type: "range";
-            step: number;
-            default: number;
             min: number;
             max: number;
+            step: number;
+            default: number;
             label?: string | undefined;
             section?: string | undefined;
         }, {
             type: "range";
-            default: number;
             min: number;
             max: number;
-            label?: string | undefined;
+            default: number;
             step?: number | undefined;
+            label?: string | undefined;
             section?: string | undefined;
         }>, z.ZodObject<{
             type: z.ZodLiteral<"number">;
@@ -5963,19 +6442,19 @@ export declare const ArtifactSchema: z.ZodObject<{
         }, "strip", z.ZodTypeAny, {
             type: "number";
             default: number;
-            label?: string | undefined;
-            step?: number | undefined;
-            section?: string | undefined;
             min?: number | undefined;
             max?: number | undefined;
+            step?: number | undefined;
+            label?: string | undefined;
+            section?: string | undefined;
         }, {
             type: "number";
             default: number;
-            label?: string | undefined;
-            step?: number | undefined;
-            section?: string | undefined;
             min?: number | undefined;
             max?: number | undefined;
+            step?: number | undefined;
+            label?: string | undefined;
+            section?: string | undefined;
         }>, z.ZodObject<{
             type: z.ZodLiteral<"boolean">;
             default: z.ZodBoolean;
@@ -6054,20 +6533,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             section?: string | undefined;
         } | {
             type: "range";
-            step: number;
-            default: number;
             min: number;
             max: number;
+            step: number;
+            default: number;
             label?: string | undefined;
             section?: string | undefined;
         } | {
             type: "number";
             default: number;
-            label?: string | undefined;
-            step?: number | undefined;
-            section?: string | undefined;
             min?: number | undefined;
             max?: number | undefined;
+            step?: number | undefined;
+            label?: string | undefined;
+            section?: string | undefined;
         } | {
             type: "boolean";
             default: boolean;
@@ -6100,20 +6579,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             section?: string | undefined;
         } | {
             type: "range";
-            default: number;
             min: number;
             max: number;
-            label?: string | undefined;
+            default: number;
             step?: number | undefined;
+            label?: string | undefined;
             section?: string | undefined;
         } | {
             type: "number";
             default: number;
-            label?: string | undefined;
-            step?: number | undefined;
-            section?: string | undefined;
             min?: number | undefined;
             max?: number | undefined;
+            step?: number | undefined;
+            label?: string | undefined;
+            section?: string | undefined;
         } | {
             type: "boolean";
             default: boolean;
@@ -6251,22 +6730,22 @@ export declare const ArtifactSchema: z.ZodObject<{
             }, "strip", z.ZodTypeAny, {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
             }, {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -6321,11 +6800,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -6380,11 +6859,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -6443,11 +6922,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -6508,11 +6987,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -6572,22 +7051,22 @@ export declare const ArtifactSchema: z.ZodObject<{
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -6696,11 +7175,11 @@ export declare const ArtifactSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -6714,11 +7193,11 @@ export declare const ArtifactSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -6767,16 +7246,16 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "slide_block";
             slideId: string;
             blockIds: string[];
+            quote?: string | undefined;
             xRatio?: number | undefined;
             yRatio?: number | undefined;
-            quote?: string | undefined;
         }, {
             kind: "slide_block";
             slideId: string;
+            quote?: string | undefined;
             blockIds?: string[] | undefined;
             xRatio?: number | undefined;
             yRatio?: number | undefined;
-            quote?: string | undefined;
         }>, z.ZodObject<{
             kind: z.ZodLiteral<"element">;
             variantId: z.ZodString;
@@ -6795,12 +7274,82 @@ export declare const ArtifactSchema: z.ZodObject<{
             xRatio: z.ZodNumber;
             yRatio: z.ZodNumber;
             quote: z.ZodOptional<z.ZodString>;
+            html: z.ZodOptional<z.ZodObject<{
+                route: z.ZodString;
+                viewport: z.ZodObject<{
+                    w: z.ZodNumber;
+                    h: z.ZodNumber;
+                }, "strip", z.ZodTypeAny, {
+                    w: number;
+                    h: number;
+                }, {
+                    w: number;
+                    h: number;
+                }>;
+                rect: z.ZodOptional<z.ZodObject<{
+                    x: z.ZodNumber;
+                    y: z.ZodNumber;
+                    w: z.ZodNumber;
+                    h: z.ZodNumber;
+                }, "strip", z.ZodTypeAny, {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                }, {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                }>>;
+                tag: z.ZodOptional<z.ZodString>;
+            }, "strip", z.ZodTypeAny, {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            }, {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            }>>;
         }, "strip", z.ZodTypeAny, {
             kind: "element";
             xRatio: number;
             yRatio: number;
             variantId: string;
             selector: string;
+            html?: {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            } | undefined;
             quote?: string | undefined;
             reactComponent?: string | undefined;
             sourceLocation?: {
@@ -6813,6 +7362,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             yRatio: number;
             variantId: string;
             selector: string;
+            html?: {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            } | undefined;
             quote?: string | undefined;
             reactComponent?: string | undefined;
             sourceLocation?: {
@@ -6820,10 +7383,75 @@ export declare const ArtifactSchema: z.ZodObject<{
                 line?: number | undefined;
             } | undefined;
         }>, z.ZodObject<{
+            kind: z.ZodLiteral<"html_page">;
+            route: z.ZodString;
+            viewport: z.ZodObject<{
+                w: z.ZodNumber;
+                h: z.ZodNumber;
+            }, "strip", z.ZodTypeAny, {
+                w: number;
+                h: number;
+            }, {
+                w: number;
+                h: number;
+            }>;
+        }, "strip", z.ZodTypeAny, {
+            kind: "html_page";
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+        }, {
+            kind: "html_page";
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+        }>, z.ZodObject<{
             kind: z.ZodLiteral<"block">;
             blockId: z.ZodString;
             quote: z.ZodOptional<z.ZodString>;
             textOffset: z.ZodOptional<z.ZodNumber>;
+            textRanges: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                blockId: z.ZodString;
+                quote: z.ZodString;
+                start: z.ZodNumber;
+            }, "strip", z.ZodTypeAny, {
+                blockId: string;
+                quote: string;
+                start: number;
+            }, {
+                blockId: string;
+                quote: string;
+                start: number;
+            }>, "many">>;
+            diagram: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
+                kind: z.ZodLiteral<"node">;
+                id: z.ZodString;
+            }, "strip", z.ZodTypeAny, {
+                kind: "node";
+                id: string;
+            }, {
+                kind: "node";
+                id: string;
+            }>, z.ZodObject<{
+                kind: z.ZodLiteral<"edge">;
+                from: z.ZodString;
+                to: z.ZodString;
+                index: z.ZodNumber;
+            }, "strip", z.ZodTypeAny, {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            }, {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            }>]>>;
             target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
                 kind: z.ZodLiteral<"mermaid">;
                 elementId: z.ZodString;
@@ -6850,10 +7478,24 @@ export declare const ArtifactSchema: z.ZodObject<{
                 frameId?: string | undefined;
             }>]>>;
         }, "strip", z.ZodTypeAny, {
-            kind: "block";
             blockId: string;
+            kind: "block";
             quote?: string | undefined;
             textOffset?: number | undefined;
+            textRanges?: {
+                blockId: string;
+                quote: string;
+                start: number;
+            }[] | undefined;
+            diagram?: {
+                kind: "node";
+                id: string;
+            } | {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            } | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -6864,10 +7506,24 @@ export declare const ArtifactSchema: z.ZodObject<{
                 frameId?: string | undefined;
             } | undefined;
         }, {
-            kind: "block";
             blockId: string;
+            kind: "block";
             quote?: string | undefined;
             textOffset?: number | undefined;
+            textRanges?: {
+                blockId: string;
+                quote: string;
+                start: number;
+            }[] | undefined;
+            diagram?: {
+                kind: "node";
+                id: string;
+            } | {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            } | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -6881,6 +7537,8 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: z.ZodLiteral<"whiteboard_node">;
             pageId: z.ZodString;
             elementId: z.ZodOptional<z.ZodString>;
+            elements: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+            revs: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
             x: z.ZodOptional<z.ZodNumber>;
             y: z.ZodOptional<z.ZodNumber>;
             quote: z.ZodOptional<z.ZodString>;
@@ -6888,16 +7546,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "whiteboard_node";
             pageId: string;
             quote?: string | undefined;
-            elementId?: string | undefined;
             x?: number | undefined;
             y?: number | undefined;
+            elementId?: string | undefined;
+            elements?: string[] | undefined;
+            revs?: Record<string, number> | undefined;
         }, {
             kind: "whiteboard_node";
             pageId: string;
             quote?: string | undefined;
-            elementId?: string | undefined;
             x?: number | undefined;
             y?: number | undefined;
+            elementId?: string | undefined;
+            elements?: string[] | undefined;
+            revs?: Record<string, number> | undefined;
         }>, z.ZodObject<{
             kind: z.ZodLiteral<"verify_item">;
             itemId: z.ZodString;
@@ -6941,15 +7603,29 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "slide_block";
             slideId: string;
             blockIds: string[];
+            quote?: string | undefined;
             xRatio?: number | undefined;
             yRatio?: number | undefined;
-            quote?: string | undefined;
         } | {
             kind: "element";
             xRatio: number;
             yRatio: number;
             variantId: string;
             selector: string;
+            html?: {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            } | undefined;
             quote?: string | undefined;
             reactComponent?: string | undefined;
             sourceLocation?: {
@@ -6957,10 +7633,31 @@ export declare const ArtifactSchema: z.ZodObject<{
                 line?: number | undefined;
             } | undefined;
         } | {
-            kind: "block";
+            kind: "html_page";
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+        } | {
             blockId: string;
+            kind: "block";
             quote?: string | undefined;
             textOffset?: number | undefined;
+            textRanges?: {
+                blockId: string;
+                quote: string;
+                start: number;
+            }[] | undefined;
+            diagram?: {
+                kind: "node";
+                id: string;
+            } | {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            } | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -6974,9 +7671,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "whiteboard_node";
             pageId: string;
             quote?: string | undefined;
-            elementId?: string | undefined;
             x?: number | undefined;
             y?: number | undefined;
+            elementId?: string | undefined;
+            elements?: string[] | undefined;
+            revs?: Record<string, number> | undefined;
         } | {
             kind: "verify_item";
             itemId: string;
@@ -6999,16 +7698,30 @@ export declare const ArtifactSchema: z.ZodObject<{
         anchor: {
             kind: "slide_block";
             slideId: string;
+            quote?: string | undefined;
             blockIds?: string[] | undefined;
             xRatio?: number | undefined;
             yRatio?: number | undefined;
-            quote?: string | undefined;
         } | {
             kind: "element";
             xRatio: number;
             yRatio: number;
             variantId: string;
             selector: string;
+            html?: {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            } | undefined;
             quote?: string | undefined;
             reactComponent?: string | undefined;
             sourceLocation?: {
@@ -7016,10 +7729,31 @@ export declare const ArtifactSchema: z.ZodObject<{
                 line?: number | undefined;
             } | undefined;
         } | {
-            kind: "block";
+            kind: "html_page";
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+        } | {
             blockId: string;
+            kind: "block";
             quote?: string | undefined;
             textOffset?: number | undefined;
+            textRanges?: {
+                blockId: string;
+                quote: string;
+                start: number;
+            }[] | undefined;
+            diagram?: {
+                kind: "node";
+                id: string;
+            } | {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            } | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -7033,9 +7767,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "whiteboard_node";
             pageId: string;
             quote?: string | undefined;
-            elementId?: string | undefined;
             x?: number | undefined;
             y?: number | undefined;
+            elementId?: string | undefined;
+            elements?: string[] | undefined;
+            revs?: Record<string, number> | undefined;
         } | {
             kind: "verify_item";
             itemId: string;
@@ -7099,6 +7835,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -7110,15 +7847,14 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -7157,10 +7893,10 @@ export declare const ArtifactSchema: z.ZodObject<{
             title: string;
             mode: "verify" | "organize" | "choose";
             variantIds: string[];
+            from?: string | undefined;
             recommendedVariantId?: string | undefined;
             selectedVariantId?: string | undefined;
             verdict?: "pending" | "pass" | "reject" | undefined;
-            from?: string | undefined;
             capturedAt?: string | undefined;
         }[];
         prompt: string;
@@ -7234,20 +7970,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             section?: string | undefined;
         } | {
             type: "range";
-            step: number;
-            default: number;
             min: number;
             max: number;
+            step: number;
+            default: number;
             label?: string | undefined;
             section?: string | undefined;
         } | {
             type: "number";
             default: number;
-            label?: string | undefined;
-            step?: number | undefined;
-            section?: string | undefined;
             min?: number | undefined;
             max?: number | undefined;
+            step?: number | undefined;
+            label?: string | undefined;
+            section?: string | undefined;
         } | {
             type: "boolean";
             default: boolean;
@@ -7320,11 +8056,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -7373,11 +8109,11 @@ export declare const ArtifactSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -7396,15 +8132,29 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "slide_block";
             slideId: string;
             blockIds: string[];
+            quote?: string | undefined;
             xRatio?: number | undefined;
             yRatio?: number | undefined;
-            quote?: string | undefined;
         } | {
             kind: "element";
             xRatio: number;
             yRatio: number;
             variantId: string;
             selector: string;
+            html?: {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            } | undefined;
             quote?: string | undefined;
             reactComponent?: string | undefined;
             sourceLocation?: {
@@ -7412,10 +8162,31 @@ export declare const ArtifactSchema: z.ZodObject<{
                 line?: number | undefined;
             } | undefined;
         } | {
-            kind: "block";
+            kind: "html_page";
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+        } | {
             blockId: string;
+            kind: "block";
             quote?: string | undefined;
             textOffset?: number | undefined;
+            textRanges?: {
+                blockId: string;
+                quote: string;
+                start: number;
+            }[] | undefined;
+            diagram?: {
+                kind: "node";
+                id: string;
+            } | {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            } | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -7429,9 +8200,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "whiteboard_node";
             pageId: string;
             quote?: string | undefined;
-            elementId?: string | undefined;
             x?: number | undefined;
             y?: number | undefined;
+            elementId?: string | undefined;
+            elements?: string[] | undefined;
+            revs?: Record<string, number> | undefined;
         } | {
             kind: "verify_item";
             itemId: string;
@@ -7462,6 +8235,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
+                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -7473,16 +8247,15 @@ export declare const ArtifactSchema: z.ZodObject<{
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
-                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
                 style?: {
                     fill?: string | undefined;
-                    x?: number | undefined;
-                    y?: number | undefined;
                     w?: number | "fill" | undefined;
                     h?: number | undefined;
+                    x?: number | undefined;
+                    y?: number | undefined;
                     fit?: "clip" | "shrink" | undefined;
                     size?: number | undefined;
                     weight?: number | undefined;
@@ -7522,10 +8295,10 @@ export declare const ArtifactSchema: z.ZodObject<{
             html: string;
             id: string;
             title: string;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             summary?: string | undefined;
             page?: string | undefined;
             recommended?: boolean | undefined;
@@ -7547,11 +8320,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             id: string;
             title: string;
             variantIds: string[];
+            from?: string | undefined;
             mode?: "verify" | "organize" | "choose" | undefined;
             recommendedVariantId?: string | undefined;
             selectedVariantId?: string | undefined;
             verdict?: "pending" | "pass" | "reject" | undefined;
-            from?: string | undefined;
             capturedAt?: string | undefined;
         }[] | undefined;
         selectedVariantId?: string | undefined;
@@ -7599,20 +8372,20 @@ export declare const ArtifactSchema: z.ZodObject<{
             section?: string | undefined;
         } | {
             type: "range";
-            default: number;
             min: number;
             max: number;
-            label?: string | undefined;
+            default: number;
             step?: number | undefined;
+            label?: string | undefined;
             section?: string | undefined;
         } | {
             type: "number";
             default: number;
-            label?: string | undefined;
-            step?: number | undefined;
-            section?: string | undefined;
             min?: number | undefined;
             max?: number | undefined;
+            step?: number | undefined;
+            label?: string | undefined;
+            section?: string | undefined;
         } | {
             type: "boolean";
             default: boolean;
@@ -7687,11 +8460,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             refs?: {
                 artifactId: string;
                 targetKind: string;
+                to?: string | undefined;
                 block?: string | undefined;
                 label?: string | undefined;
                 frame?: string | undefined;
                 subId?: string | undefined;
-                to?: string | undefined;
                 group?: string | undefined;
                 shot?: string | undefined;
                 embed?: boolean | undefined;
@@ -7713,11 +8486,11 @@ export declare const ArtifactSchema: z.ZodObject<{
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -7789,16 +8562,30 @@ export declare const ArtifactSchema: z.ZodObject<{
         anchor: {
             kind: "slide_block";
             slideId: string;
+            quote?: string | undefined;
             blockIds?: string[] | undefined;
             xRatio?: number | undefined;
             yRatio?: number | undefined;
-            quote?: string | undefined;
         } | {
             kind: "element";
             xRatio: number;
             yRatio: number;
             variantId: string;
             selector: string;
+            html?: {
+                route: string;
+                viewport: {
+                    w: number;
+                    h: number;
+                };
+                rect?: {
+                    w: number;
+                    h: number;
+                    x: number;
+                    y: number;
+                } | undefined;
+                tag?: string | undefined;
+            } | undefined;
             quote?: string | undefined;
             reactComponent?: string | undefined;
             sourceLocation?: {
@@ -7806,10 +8593,31 @@ export declare const ArtifactSchema: z.ZodObject<{
                 line?: number | undefined;
             } | undefined;
         } | {
-            kind: "block";
+            kind: "html_page";
+            route: string;
+            viewport: {
+                w: number;
+                h: number;
+            };
+        } | {
             blockId: string;
+            kind: "block";
             quote?: string | undefined;
             textOffset?: number | undefined;
+            textRanges?: {
+                blockId: string;
+                quote: string;
+                start: number;
+            }[] | undefined;
+            diagram?: {
+                kind: "node";
+                id: string;
+            } | {
+                kind: "edge";
+                from: string;
+                to: string;
+                index: number;
+            } | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -7823,9 +8631,11 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "whiteboard_node";
             pageId: string;
             quote?: string | undefined;
-            elementId?: string | undefined;
             x?: number | undefined;
             y?: number | undefined;
+            elementId?: string | undefined;
+            elements?: string[] | undefined;
+            revs?: Record<string, number> | undefined;
         } | {
             kind: "verify_item";
             itemId: string;
@@ -7906,10 +8716,10 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -7925,10 +8735,10 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow?: string | undefined;
             }, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -7948,6 +8758,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -7959,15 +8770,14 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -7986,6 +8796,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -7997,16 +8808,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8033,6 +8843,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8044,15 +8855,14 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8079,6 +8889,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8090,16 +8901,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8135,6 +8945,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8146,15 +8957,14 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8184,6 +8994,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8195,16 +9006,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8292,10 +9102,10 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow: z.ZodOptional<z.ZodString>;
             }, "strip", z.ZodTypeAny, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8311,10 +9121,10 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 shadow?: string | undefined;
             }, {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8334,6 +9144,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8345,15 +9156,14 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8372,6 +9182,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8383,16 +9194,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8419,6 +9229,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8430,15 +9241,14 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8465,6 +9275,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8476,16 +9287,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8521,6 +9331,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             blockId: string;
             content: string;
             slot: "left" | "right" | "header" | "main" | "footer";
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8532,15 +9343,14 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8571,6 +9381,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
             blockId: string;
             content: string;
+            step?: number | "with" | undefined;
             items?: string[] | undefined;
             codeLang?: string | undefined;
             codeHighlightLines?: string | undefined;
@@ -8582,16 +9393,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
                 frame?: string | undefined;
                 subId?: string | undefined;
             } | undefined;
-            step?: number | "with" | undefined;
             steps?: boolean | undefined;
             morphKey?: string | undefined;
             slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
             style?: {
                 fill?: string | undefined;
-                x?: number | undefined;
-                y?: number | undefined;
                 w?: number | "fill" | undefined;
                 h?: number | undefined;
+                x?: number | undefined;
+                y?: number | undefined;
                 fit?: "clip" | "shrink" | undefined;
                 size?: number | undefined;
                 weight?: number | undefined;
@@ -8689,10 +9499,10 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             shadow: z.ZodOptional<z.ZodString>;
         }, "strip", z.ZodTypeAny, {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -8708,10 +9518,10 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             shadow?: string | undefined;
         }, {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -8728,6 +9538,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         }>>>;
     }, "blockId">, "strip", z.ZodTypeAny, {
         type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        step?: number | "with" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8740,16 +9551,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -8766,6 +9576,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         } | undefined;
     }, {
         type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        step?: number | "with" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8778,16 +9589,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -8804,11 +9614,12 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         } | undefined;
     }>;
 }, "strip", z.ZodTypeAny, {
-    slideId: string;
     blockId: string;
+    slideId: string;
     op: "patchBlock";
     patch: {
         type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        step?: number | "with" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8821,16 +9632,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -8847,11 +9657,12 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
         } | undefined;
     };
 }, {
-    slideId: string;
     blockId: string;
+    slideId: string;
     op: "patchBlock";
     patch: {
         type?: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed" | undefined;
+        step?: number | "with" | undefined;
         content?: string | undefined;
         items?: string[] | undefined;
         codeLang?: string | undefined;
@@ -8864,16 +9675,15 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             frame?: string | undefined;
             subId?: string | undefined;
         } | undefined;
-        step?: number | "with" | undefined;
         steps?: boolean | undefined;
         morphKey?: string | undefined;
         slot?: "left" | "right" | "header" | "main" | "footer" | undefined;
         style?: {
             fill?: string | undefined;
-            x?: number | undefined;
-            y?: number | undefined;
             w?: number | "fill" | undefined;
             h?: number | undefined;
+            x?: number | undefined;
+            y?: number | undefined;
             fit?: "clip" | "shrink" | undefined;
             size?: number | undefined;
             weight?: number | undefined;
@@ -9024,22 +9834,22 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9094,11 +9904,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9153,11 +9963,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9214,11 +10024,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9276,11 +10086,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9403,22 +10213,22 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         }, "strip", z.ZodTypeAny, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
         }, {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9473,11 +10283,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9532,11 +10342,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9593,11 +10403,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;
@@ -9656,11 +10466,11 @@ export declare const DocPatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObjec
         refs?: {
             artifactId: string;
             targetKind: string;
+            to?: string | undefined;
             block?: string | undefined;
             label?: string | undefined;
             frame?: string | undefined;
             subId?: string | undefined;
-            to?: string | undefined;
             group?: string | undefined;
             shot?: string | undefined;
             embed?: boolean | undefined;

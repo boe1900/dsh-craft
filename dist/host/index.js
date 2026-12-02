@@ -3,7 +3,7 @@ import promises from "node:fs/promises";
 import node_path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import node_fs, { constants } from "node:fs";
 import { z } from "zod";
 import { defineTool } from "@deepseek-ai/dsh-tools";
@@ -34,7 +34,10 @@ function formatAnchor(anchor) {
     switch(anchor.kind){
         case 'slide_block':
             return anchor.blockIds.length > 0 ? `slide ${anchor.slideId}, blocks [${anchor.blockIds.join(', ')}]` : `slide ${anchor.slideId}`;
+        case 'html_page':
+            return `HTML page ${anchor.route}`;
         case 'element':
+            if (anchor.html) return `HTML page ${anchor.html.route}, selector ${anchor.selector}${anchor.quote ? `, text ${JSON.stringify(anchor.quote)}` : ''}`;
             return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
         case 'block':
             {
@@ -294,7 +297,8 @@ function parseXmlFragment(xml) {
                         attrs: popped.attrs,
                         children: popped.children,
                         rawInner: xml.slice(popped.innerStartIdx, lt),
-                        rawOuter: xml.slice(popped.startIdx, closeEnd)
+                        rawOuter: xml.slice(popped.startIdx, closeEnd),
+                        offset: popped.startIdx
                     });
                 }
                 i = closeEnd;
@@ -335,7 +339,8 @@ function parseXmlFragment(xml) {
                 attrs,
                 children: [],
                 rawInner: '',
-                rawOuter: xml.slice(lt, gt + 1)
+                rawOuter: xml.slice(lt, gt + 1),
+                offset: lt
             });
             i = gt + 1;
             continue;
@@ -354,7 +359,8 @@ function parseXmlFragment(xml) {
                         decodeXmlEntities(rawInner)
                     ],
                     rawInner,
-                    rawOuter: xml.slice(lt, endPos)
+                    rawOuter: xml.slice(lt, endPos),
+                    offset: lt
                 });
                 i = endPos;
                 continue;
@@ -376,7 +382,8 @@ function parseXmlFragment(xml) {
             attrs: popped.attrs,
             children: popped.children,
             rawInner: xml.slice(popped.innerStartIdx),
-            rawOuter: xml.slice(popped.startIdx)
+            rawOuter: xml.slice(popped.startIdx),
+            offset: popped.startIdx
         });
     }
     return root;
@@ -448,7 +455,7 @@ function collectAsksAndRefs(nodes, asks, refs) {
     }
 }
 function makeStableBlockId(rawId, idx, prefix) {
-    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 64);
+    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
     if (cleaned.length > 0) return cleaned;
     const safePrefix = prefix.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9_-]/g, '') || 'blk';
     return `${safePrefix}_${idx + 1}`.slice(0, 64);
@@ -833,355 +840,6 @@ function updateAskInXml(xml, askId, { chosenValue, submitted }) {
         return rest.replace(/\/?>$/, (close)=>`${chosen}${status}${close}`);
     });
 }
-function mapDeckLayout(raw) {
-    switch((raw ?? '').toLowerCase()){
-        case 'cover':
-            return 'cover';
-        case 'section':
-            return 'section';
-        case 'statement':
-            return 'statement';
-        case 'two-cols':
-        case 'two_column':
-        case 'two-column':
-            return 'two_column';
-        case 'image':
-            return 'image';
-        case 'quote':
-            return 'quote';
-        case 'fact':
-            return 'fact';
-        case 'code':
-            return 'code';
-        case 'metrics_grid':
-        case 'metrics-grid':
-            return 'metrics_grid';
-        case 'end':
-            return 'end';
-        default:
-            return 'blank';
-    }
-}
-function parseSlideElement(el, slideIdx, groupId) {
-    const slideId = el.attrs.id || `slide_${slideIdx + 1}`;
-    const layout = mapDeckLayout(el.attrs.layout);
-    const blocks = [];
-    let notes = '';
-    let blkCounter = 0;
-    const nextId = (prefix)=>`${slideId}_${prefix}_${++blkCounter}`;
-    const collectChildren = (children, slot = 'main')=>{
-        for (const child of children){
-            if ('string' == typeof child) continue;
-            const tag = child.tag;
-            if ('notes' === tag) {
-                notes = extractPlainText(child.children).trim();
-                continue;
-            }
-            if ('kicker' === tag || 'label' === tag) {
-                blocks.push({
-                    blockId: nextId('lbl'),
-                    type: 'label',
-                    content: extractPlainText(child.children).trim(),
-                    slot
-                });
-                continue;
-            }
-            if ('h1' === tag || 'h2' === tag || 'h3' === tag) {
-                blocks.push({
-                    blockId: nextId('ttl'),
-                    type: 'h3' === tag ? 'subtitle' : 'title',
-                    content: extractPlainText(child.children).trim(),
-                    ...child.attrs.morph ? {
-                        morphKey: child.attrs.morph
-                    } : {},
-                    slot
-                });
-                continue;
-            }
-            if ('subtitle' === tag) {
-                blocks.push({
-                    blockId: nextId('sub'),
-                    type: 'subtitle',
-                    content: extractPlainText(child.children).trim(),
-                    slot
-                });
-                continue;
-            }
-            if ('p' === tag) {
-                const iconNode = child.children.find((c)=>'string' != typeof c && 'icon' === c.tag);
-                const iconName = iconNode?.attrs.name ?? '';
-                const iconPrefix = iconName.includes('check') || iconName.includes('shield') ? '✓ ' : iconName.includes('alert') || iconName.includes('warn') ? '⚠ ' : iconName ? '✦ ' : '';
-                const text = `${iconPrefix}${extractPlainText(child.children).trim()}`.trim();
-                const refNode = child.children.find((c)=>'string' != typeof c && 'ref' === c.tag);
-                const parsedRef = refNode ? parseRefAttrs(refNode) : null;
-                if (text) blocks.push({
-                    blockId: nextId('txt'),
-                    type: 'text',
-                    content: text,
-                    ...'true' === child.attrs.step ? {
-                        step: 1
-                    } : {},
-                    ...parsedRef ? {
-                        embedTarget: {
-                            kind: parsedRef.targetKind,
-                            artifactId: parsedRef.artifactId,
-                            ...parsedRef.subId ? {
-                                subId: parsedRef.subId
-                            } : {}
-                        }
-                    } : {},
-                    slot
-                });
-                continue;
-            }
-            if ('ul' === tag || 'ol' === tag) {
-                const items = child.children.filter((c)=>'string' != typeof c && 'li' === c.tag).map((li)=>extractPlainText(li.children).trim()).filter(Boolean);
-                blocks.push({
-                    blockId: nextId('bul'),
-                    type: 'bullets',
-                    content: items.join('\n'),
-                    items,
-                    ...'true' === child.attrs.steps ? {
-                        steps: true
-                    } : {},
-                    slot
-                });
-                continue;
-            }
-            if ('big' === tag || 'fact' === tag) {
-                const val = child.attrs.value ?? extractPlainText(child.children).trim();
-                const label = child.attrs.unit ?? child.attrs.label ?? '';
-                blocks.push({
-                    blockId: nextId('met'),
-                    type: 'metric',
-                    content: label ? `${val}\n${label}` : val,
-                    ...'big' === tag ? {
-                        style: {
-                            size: 56
-                        }
-                    } : {},
-                    slot
-                });
-                continue;
-            }
-            if ('magic' === tag) {
-                const steps = child.children.filter((c)=>'string' != typeof c && 'step' === c.tag).map((st)=>decodeXmlEntities(st.rawInner).replace(/^\n+|\n+$/g, ''));
-                if (steps.length >= 2) blocks.push({
-                    blockId: nextId('mag'),
-                    type: 'magic_move',
-                    content: steps[0] ?? '',
-                    codeLang: child.attrs.lang ?? 'ts',
-                    magicSteps: steps,
-                    slot
-                });
-                else if (1 === steps.length) blocks.push({
-                    blockId: nextId('cod'),
-                    type: 'code',
-                    content: steps[0] ?? '',
-                    codeLang: child.attrs.lang ?? 'ts',
-                    slot
-                });
-                continue;
-            }
-            if ('code' === tag || 'codeblock' === tag || 'pre' === tag) {
-                blocks.push({
-                    blockId: nextId('cod'),
-                    type: 'code',
-                    content: decodeXmlEntities(child.rawInner).replace(/^\n+|\n+$/g, ''),
-                    codeLang: child.attrs.lang ?? 'ts',
-                    slot
-                });
-                continue;
-            }
-            if ('quote' === tag) {
-                const nextSiblingCite = children.find((c)=>'string' != typeof c && 'cite' === c.tag);
-                const quoteText = extractPlainText(child.children).trim();
-                const citeText = nextSiblingCite ? extractPlainText(nextSiblingCite.children).trim() : '';
-                blocks.push({
-                    blockId: nextId('quo'),
-                    type: 'quote',
-                    content: citeText ? `${quoteText}\n— ${citeText}` : quoteText,
-                    slot
-                });
-                continue;
-            }
-            if ('cite' !== tag) {
-                if ('embed' === tag || 'ref' === tag) {
-                    const ref = parseRefAttrs(child);
-                    if (ref) blocks.push({
-                        blockId: nextId('emb'),
-                        type: 'artifact_embed',
-                        content: ref.label || `${ref.targetKind}:${ref.artifactId}`,
-                        embedTarget: {
-                            kind: ref.targetKind,
-                            artifactId: ref.artifactId,
-                            ...ref.frame ? {
-                                frame: ref.frame
-                            } : {},
-                            ...ref.subId ? {
-                                subId: ref.subId
-                            } : {}
-                        },
-                        slot
-                    });
-                    continue;
-                }
-            }
-        }
-    };
-    const cols = el.children.filter((c)=>'string' != typeof c && 'col' === c.tag);
-    if (cols.length >= 2) {
-        const nonCol = el.children.filter((c)=>'string' == typeof c || 'col' !== c.tag);
-        collectChildren(nonCol, 'header');
-        collectChildren(cols[0].children, 'left');
-        collectChildren(cols[1].children, 'right');
-        for(let i = 2; i < cols.length; i++)collectChildren(cols[i].children, 'main');
-    } else collectChildren(el.children, 'main');
-    return {
-        slideId,
-        layout,
-        ...groupId ? {
-            groupId
-        } : {},
-        free: false,
-        hidden: false,
-        notes,
-        blocks
-    };
-}
-function parseDeckXml(xml) {
-    const top = parseXmlFragment(xml);
-    const deckEl = top.find((n)=>'string' != typeof n && 'deck' === n.tag);
-    const rootChildren = deckEl ? deckEl.children : top;
-    const themeEl = rootChildren.find((n)=>'string' != typeof n && 'theme' === n.tag);
-    const themePreset = themeEl?.attrs.name === 'mono' ? 'mono' : 'paper';
-    const appearance = themeEl?.attrs.appearance;
-    const theme = 'dark' === appearance || 'light' === appearance ? appearance : 'auto';
-    const accentColor = themeEl?.attrs.accent || '#3186ff';
-    const groups = [];
-    const slides = [];
-    for (const child of rootChildren)if ('string' != typeof child) {
-        if ('slide' === child.tag) slides.push(parseSlideElement(child, slides.length));
-        else if ('group' === child.tag) {
-            const gid = child.attrs.id || `grp_${groups.length + 1}`;
-            groups.push({
-                id: gid,
-                title: child.attrs.title || gid
-            });
-            for (const gs of child.children)if ('string' != typeof gs && 'slide' === gs.tag) slides.push(parseSlideElement(gs, slides.length, gid));
-        }
-    }
-    return {
-        title: deckEl?.attrs.title,
-        aspectRatio: '16:9',
-        themePreset,
-        theme,
-        accentColor,
-        groups,
-        slides
-    };
-}
-function serializeSlideBlocksToXml(slide) {
-    const indent = '    ';
-    const lines = [];
-    const emitBlock = (b, pad)=>{
-        switch(b.type){
-            case 'label':
-                lines.push(`${pad}<kicker>${escapeXmlText(b.content)}</kicker>`);
-                break;
-            case 'title':
-                lines.push(`${pad}<h1>${escapeXmlText(b.content)}</h1>`);
-                break;
-            case 'subtitle':
-                lines.push(`${pad}<subtitle>${escapeXmlText(b.content)}</subtitle>`);
-                break;
-            case 'text':
-                lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
-                break;
-            case 'bullets':
-                {
-                    const items = b.items ?? b.content.split('\n').filter(Boolean);
-                    lines.push(`${pad}<ul${b.steps ? ' steps="true"' : ''}>`);
-                    for (const it of items)lines.push(`${pad}  <li>${escapeXmlText(it)}</li>`);
-                    lines.push(`${pad}</ul>`);
-                    break;
-                }
-            case 'metric':
-                {
-                    const [val = '', ...rest] = b.content.split('\n');
-                    const lbl = rest.join(' ');
-                    lines.push(`${pad}<fact value="${escapeXmlAttr(val)}" label="${escapeXmlAttr(lbl)}" />`);
-                    break;
-                }
-            case 'magic_move':
-                {
-                    const steps = b.magicSteps ?? [
-                        b.content
-                    ];
-                    lines.push(`${pad}<magic lang="${escapeXmlAttr(b.codeLang ?? 'ts')}">`);
-                    for (const st of steps)lines.push(`${pad}  <step><![CDATA[${st}]]></step>`);
-                    lines.push(`${pad}</magic>`);
-                    break;
-                }
-            case 'code':
-                lines.push(`${pad}<codeblock lang="${escapeXmlAttr(b.codeLang ?? 'ts')}"><![CDATA[${b.content}]]></codeblock>`);
-                break;
-            case 'quote':
-                {
-                    const parts = b.content.split(/\n—\s*/);
-                    lines.push(`${pad}<quote>${escapeXmlText(parts[0] ?? b.content)}</quote>`);
-                    if (parts[1]) lines.push(`${pad}<cite>${escapeXmlText(parts[1])}</cite>`);
-                    break;
-                }
-            case 'artifact_embed':
-                if (b.embedTarget) {
-                    const kind = b.embedTarget.kind || 'whiteboard';
-                    const frameAttr = b.embedTarget.frame ? ` frame="${escapeXmlAttr(b.embedTarget.frame)}"` : '';
-                    lines.push(`${pad}<embed ${kind}="${escapeXmlAttr(b.embedTarget.artifactId)}"${frameAttr} />`);
-                }
-                break;
-            default:
-                if (b.content) lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
-                break;
-        }
-    };
-    if ('two_column' === slide.layout) {
-        const headers = slide.blocks.filter((b)=>'header' === b.slot);
-        const lefts = slide.blocks.filter((b)=>'left' === b.slot || 'main' === b.slot);
-        const rights = slide.blocks.filter((b)=>'right' === b.slot);
-        for (const b of headers)emitBlock(b, indent);
-        lines.push(`${indent}<col>`);
-        for (const b of lefts)emitBlock(b, `${indent}  `);
-        lines.push(`${indent}</col>`);
-        lines.push(`${indent}<col>`);
-        for (const b of rights)emitBlock(b, `${indent}  `);
-        lines.push(`${indent}</col>`);
-    } else for (const b of slide.blocks)emitBlock(b, indent);
-    if (slide.notes) lines.push(`${indent}<notes>${escapeXmlText(slide.notes)}</notes>`);
-    const xmlLayout = 'two_column' === slide.layout ? 'two-cols' : slide.layout;
-    return `  <slide id="${escapeXmlAttr(slide.slideId)}" layout="${escapeXmlAttr(xmlLayout)}">\n${lines.join('\n')}\n  </slide>`;
-}
-function serializeSlidesToXml(payload, title) {
-    const lines = [
-        `<deck title="${escapeXmlAttr(title || 'Slides')}" lang="zh">`,
-        `  <theme name="${payload.themePreset}" appearance="${payload.theme}" accent="${escapeXmlAttr(payload.accentColor)}" transition="${payload.defaultTransition}" />`
-    ];
-    const groupMap = new Map(payload.groups.map((g)=>[
-            g.id,
-            g
-        ]));
-    const emittedGroups = new Set();
-    for (const slide of payload.slides)if (slide.groupId && groupMap.has(slide.groupId)) {
-        if (emittedGroups.has(slide.groupId)) continue;
-        emittedGroups.add(slide.groupId);
-        const grp = groupMap.get(slide.groupId);
-        lines.push(`  <group id="${escapeXmlAttr(grp.id)}" title="${escapeXmlAttr(grp.title)}">`);
-        for (const gs of payload.slides.filter((s)=>s.groupId === grp.id))lines.push(serializeSlideBlocksToXml(gs));
-        lines.push("  </group>");
-    } else lines.push(serializeSlideBlocksToXml(slide));
-    lines.push('</deck>');
-    return lines.join('\n');
-}
 const StableIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
 z["enum"]([
     'slides',
@@ -1191,6 +849,27 @@ z["enum"]([
     'whiteboard',
     'verify'
 ]);
+const DocumentTextRangeSchema = z.object({
+    blockId: z.string(),
+    quote: z.string(),
+    start: z.number().int().nonnegative()
+});
+const DocumentDiagramAnchorSchema = z.discriminatedUnion('kind', [
+    z.object({
+        kind: z.literal('node'),
+        id: z.string()
+    }),
+    z.object({
+        kind: z.literal('edge'),
+        from: z.string(),
+        to: z.string(),
+        index: z.number().int().nonnegative()
+    })
+]);
+const HtmlViewportSchema = z.object({
+    w: z.number().positive(),
+    h: z.number().positive()
+});
 const CommentAnchorSchema = z.discriminatedUnion('kind', [
     z.object({
         kind: z.literal('slide_block'),
@@ -1211,13 +890,31 @@ const CommentAnchorSchema = z.discriminatedUnion('kind', [
         }).optional(),
         xRatio: z.number().min(0).max(1),
         yRatio: z.number().min(0).max(1),
-        quote: z.string().max(240).optional()
+        quote: z.string().max(240).optional(),
+        html: z.object({
+            route: z.string(),
+            viewport: HtmlViewportSchema,
+            rect: z.object({
+                x: z.number(),
+                y: z.number(),
+                w: z.number(),
+                h: z.number()
+            }).optional(),
+            tag: z.string().optional()
+        }).optional()
+    }),
+    z.object({
+        kind: z.literal('html_page'),
+        route: z.string(),
+        viewport: HtmlViewportSchema
     }),
     z.object({
         kind: z.literal('block'),
         blockId: z.string(),
         quote: z.string().max(240).optional(),
         textOffset: z.number().int().nonnegative().optional(),
+        textRanges: z.array(DocumentTextRangeSchema).optional(),
+        diagram: DocumentDiagramAnchorSchema.optional(),
         target: z.discriminatedUnion('kind', [
             z.object({
                 kind: z.literal('mermaid'),
@@ -1235,6 +932,8 @@ const CommentAnchorSchema = z.discriminatedUnion('kind', [
         kind: z.literal('whiteboard_node'),
         pageId: z.string(),
         elementId: z.string().optional(),
+        elements: z.array(z.string()).optional(),
+        revs: z.record(z.string(), z.number()).optional(),
         x: z.number().optional(),
         y: z.number().optional(),
         quote: z.string().max(240).optional()
@@ -1663,7 +1362,7 @@ const DocFootnoteDefSchema = z.object({
     contentXml: z.string()
 });
 const DocBlockSchema = z.object({
-    blockId: StableIdSchema,
+    blockId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Invalid document block identifier'),
     type: z["enum"]([
         'heading',
         'paragraph',
@@ -1878,6 +1577,572 @@ const CommentReplyInputSchema = z.object({
     reply: z.string(),
     resolve: z.boolean().default(true)
 });
+function mapDeckLayout(raw) {
+    switch((raw ?? '').toLowerCase()){
+        case 'cover':
+            return 'cover';
+        case 'section':
+            return 'section';
+        case 'statement':
+            return 'statement';
+        case 'two-cols':
+        case 'two_column':
+        case 'two-column':
+            return 'two_column';
+        case 'image':
+            return 'image';
+        case 'quote':
+            return 'quote';
+        case 'fact':
+            return 'fact';
+        case 'code':
+            return 'code';
+        case 'metrics_grid':
+        case 'metrics-grid':
+            return 'metrics_grid';
+        case 'end':
+            return 'end';
+        default:
+            return 'blank';
+    }
+}
+function parseSlideElement(el, slideIdx, groupId, sources) {
+    const slideId = el.attrs.id || `slide_${slideIdx + 1}`;
+    const layout = mapDeckLayout(el.attrs.layout);
+    const blocks = [];
+    let notes = '';
+    let blkCounter = 0;
+    let currentNode;
+    const nextId = (prefix)=>{
+        const fallback = `${slideId}_${prefix}_${++blkCounter}`;
+        const id = currentNode.attrs.id || fallback;
+        blockNodes.set(id, currentNode);
+        return id;
+    };
+    const blockNodes = new Map();
+    const collectChildren = (children, slot = 'main')=>{
+        for (const child of children){
+            if ('string' == typeof child) continue;
+            currentNode = child;
+            const tag = child.tag;
+            if ('notes' === tag) {
+                notes = extractPlainText(child.children).trim();
+                continue;
+            }
+            if ('kicker' === tag || 'label' === tag) {
+                blocks.push({
+                    blockId: nextId('lbl'),
+                    type: 'label',
+                    content: extractPlainText(child.children).trim(),
+                    slot
+                });
+                continue;
+            }
+            if ('h1' === tag || 'h2' === tag || 'h3' === tag) {
+                blocks.push({
+                    blockId: nextId('ttl'),
+                    type: 'h3' === tag ? 'subtitle' : 'title',
+                    content: extractPlainText(child.children).trim(),
+                    ...child.attrs.morph ? {
+                        morphKey: child.attrs.morph
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if ('subtitle' === tag) {
+                blocks.push({
+                    blockId: nextId('sub'),
+                    type: 'subtitle',
+                    content: extractPlainText(child.children).trim(),
+                    slot
+                });
+                continue;
+            }
+            if ('p' === tag) {
+                const iconNode = child.children.find((c)=>'string' != typeof c && 'icon' === c.tag);
+                const iconName = iconNode?.attrs.name ?? '';
+                const iconPrefix = iconName.includes('check') || iconName.includes('shield') ? '✓ ' : iconName.includes('alert') || iconName.includes('warn') ? '⚠ ' : iconName ? '✦ ' : '';
+                const text = `${iconPrefix}${extractPlainText(child.children).trim()}`.trim();
+                const refNode = child.children.find((c)=>'string' != typeof c && 'ref' === c.tag);
+                const parsedRef = refNode ? parseRefAttrs(refNode) : null;
+                if (text) blocks.push({
+                    blockId: nextId('txt'),
+                    type: 'text',
+                    content: text,
+                    ...'true' === child.attrs.step ? {
+                        step: 1
+                    } : {},
+                    ...parsedRef ? {
+                        embedTarget: {
+                            kind: parsedRef.targetKind,
+                            artifactId: parsedRef.artifactId,
+                            ...parsedRef.subId ? {
+                                subId: parsedRef.subId
+                            } : {}
+                        }
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if ('ul' === tag || 'ol' === tag) {
+                const items = child.children.filter((c)=>'string' != typeof c && 'li' === c.tag).map((li)=>extractPlainText(li.children).trim()).filter(Boolean);
+                blocks.push({
+                    blockId: nextId('bul'),
+                    type: 'bullets',
+                    content: items.join('\n'),
+                    items,
+                    ...'true' === child.attrs.steps ? {
+                        steps: true
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if ('big' === tag || 'fact' === tag) {
+                const val = child.attrs.value ?? extractPlainText(child.children).trim();
+                const label = child.attrs.unit ?? child.attrs.label ?? '';
+                blocks.push({
+                    blockId: nextId('met'),
+                    type: 'metric',
+                    content: label ? `${val}\n${label}` : val,
+                    ...'big' === tag ? {
+                        style: {
+                            size: 56
+                        }
+                    } : {},
+                    slot
+                });
+                continue;
+            }
+            if ('magic' === tag) {
+                const steps = child.children.filter((c)=>'string' != typeof c && 'step' === c.tag).map((st)=>decodeXmlEntities(st.rawInner).replace(/^\n+|\n+$/g, ''));
+                if (steps.length >= 2) blocks.push({
+                    blockId: nextId('mag'),
+                    type: 'magic_move',
+                    content: steps[0] ?? '',
+                    codeLang: child.attrs.lang ?? 'ts',
+                    magicSteps: steps,
+                    slot
+                });
+                else if (1 === steps.length) blocks.push({
+                    blockId: nextId('cod'),
+                    type: 'code',
+                    content: steps[0] ?? '',
+                    codeLang: child.attrs.lang ?? 'ts',
+                    slot
+                });
+                continue;
+            }
+            if ('code' === tag || 'codeblock' === tag || 'pre' === tag) {
+                blocks.push({
+                    blockId: nextId('cod'),
+                    type: 'code',
+                    content: decodeXmlEntities(child.rawInner).replace(/^\n+|\n+$/g, ''),
+                    codeLang: child.attrs.lang ?? 'ts',
+                    slot
+                });
+                continue;
+            }
+            if ('quote' === tag) {
+                const nextSiblingCite = children.find((c)=>'string' != typeof c && 'cite' === c.tag);
+                const quoteText = extractPlainText(child.children).trim();
+                const citeText = nextSiblingCite ? extractPlainText(nextSiblingCite.children).trim() : '';
+                blocks.push({
+                    blockId: nextId('quo'),
+                    type: 'quote',
+                    content: citeText ? `${quoteText}\n— ${citeText}` : quoteText,
+                    slot
+                });
+                continue;
+            }
+            if ('cite' !== tag) {
+                if ('embed' === tag || 'ref' === tag) {
+                    const ref = parseRefAttrs(child);
+                    if (ref) blocks.push({
+                        blockId: nextId('emb'),
+                        type: 'artifact_embed',
+                        content: ref.label || `${ref.targetKind}:${ref.artifactId}`,
+                        embedTarget: {
+                            kind: ref.targetKind,
+                            artifactId: ref.artifactId,
+                            ...ref.frame ? {
+                                frame: ref.frame
+                            } : {},
+                            ...ref.subId ? {
+                                subId: ref.subId
+                            } : {}
+                        },
+                        slot
+                    });
+                    continue;
+                }
+            }
+        }
+    };
+    const cols = el.children.filter((c)=>'string' != typeof c && 'col' === c.tag);
+    if (cols.length >= 2) {
+        const nonCol = el.children.filter((c)=>'string' == typeof c || 'col' !== c.tag);
+        collectChildren(nonCol, 'header');
+        collectChildren(cols[0].children, 'left');
+        collectChildren(cols[1].children, 'right');
+        for(let i = 2; i < cols.length; i++)collectChildren(cols[i].children, 'main');
+    } else collectChildren(el.children, 'main');
+    for (const block of blocks){
+        const node = blockNodes.get(block.blockId);
+        sources?.set(block.blockId, node);
+        const style = {
+            ...block.style
+        };
+        for (const [name, schema] of Object.entries(SlideBlockStyleSchema.shape)){
+            const attr = node.attrs[name];
+            if (void 0 === attr) continue;
+            const parsed = schema.safeParse(attr);
+            const typed = parsed.success ? parsed : schema.safeParse(Number(attr));
+            if (typed.success) Object.assign(style, {
+                [name]: typed.data
+            });
+        }
+        if (Object.keys(style).length) block.style = style;
+        const rawStep = node.attrs.step;
+        if ('with' === rawStep || rawStep && /^\d+$/.test(rawStep) && Number(rawStep) >= 1) block.step = 'with' === rawStep ? rawStep : Number(rawStep);
+    }
+    const zoom = Number(el.attrs.zoom);
+    const transition = SlideTransitionSchema.safeParse(el.attrs.transition);
+    return {
+        slideId,
+        layout,
+        ...groupId ? {
+            groupId
+        } : {},
+        ...el.attrs.title ? {
+            title: el.attrs.title
+        } : {},
+        free: 'true' === el.attrs.free,
+        hidden: 'true' === el.attrs.hidden,
+        ...zoom >= 0.3 && zoom <= 1 ? {
+            zoom
+        } : {},
+        ...transition.success ? {
+            transition: transition.data
+        } : {},
+        notes,
+        blocks
+    };
+}
+function parseDeckXml(xml) {
+    const top = parseXmlFragment(xml);
+    const deckEl = top.find((n)=>'string' != typeof n && 'deck' === n.tag);
+    const rootChildren = deckEl ? deckEl.children : top;
+    const themeEl = rootChildren.find((n)=>'string' != typeof n && 'theme' === n.tag);
+    const themePreset = themeEl?.attrs.name === 'mono' ? 'mono' : 'paper';
+    const appearance = themeEl?.attrs.appearance;
+    const theme = 'dark' === appearance || 'light' === appearance ? appearance : 'auto';
+    const accentColor = themeEl?.attrs.accent || '#3186ff';
+    const transition = SlideTransitionSchema.safeParse(themeEl?.attrs.transition);
+    const groups = [];
+    const slides = [];
+    for (const child of rootChildren)if ('string' != typeof child) {
+        if ('slide' === child.tag) slides.push(parseSlideElement(child, slides.length));
+        else if ('group' === child.tag) {
+            const gid = child.attrs.id || `grp_${groups.length + 1}`;
+            groups.push({
+                id: gid,
+                title: child.attrs.title || gid
+            });
+            for (const gs of child.children)if ('string' != typeof gs && 'slide' === gs.tag) slides.push(parseSlideElement(gs, slides.length, gid));
+        }
+    }
+    return {
+        title: deckEl?.attrs.title,
+        aspectRatio: deckEl?.attrs.aspect === '4:3' ? '4:3' : '16:9',
+        defaultTransition: transition.success ? transition.data : 'view',
+        themePreset,
+        theme,
+        accentColor,
+        groups,
+        slides
+    };
+}
+function xmlAttributes(attrs) {
+    return Object.entries(attrs).map(([name, value])=>void 0 === value ? '' : ` ${name}="${escapeXmlAttr(String(value))}"`).join('');
+}
+function slideAttributes(slide) {
+    return {
+        id: slide.slideId,
+        layout: 'two_column' === slide.layout ? 'two-cols' : slide.layout,
+        title: slide.title,
+        free: slide.free ? 'true' : void 0,
+        hidden: slide.hidden ? 'true' : void 0,
+        zoom: slide.zoom,
+        transition: slide.transition
+    };
+}
+function serializeSlideBlocksToXml(slide) {
+    const indent = '    ';
+    const lines = [];
+    const emitBlock = (b, pad)=>{
+        const start = lines.length;
+        switch(b.type){
+            case 'label':
+                lines.push(`${pad}<kicker>${escapeXmlText(b.content)}</kicker>`);
+                break;
+            case 'title':
+                lines.push(`${pad}<h1>${escapeXmlText(b.content)}</h1>`);
+                break;
+            case 'subtitle':
+                lines.push(`${pad}<subtitle>${escapeXmlText(b.content)}</subtitle>`);
+                break;
+            case 'text':
+                lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                break;
+            case 'bullets':
+                {
+                    const items = b.items ?? b.content.split('\n').filter(Boolean);
+                    lines.push(`${pad}<ul${b.steps ? ' steps="true"' : ''}>`);
+                    for (const it of items)lines.push(`${pad}  <li>${escapeXmlText(it)}</li>`);
+                    lines.push(`${pad}</ul>`);
+                    break;
+                }
+            case 'metric':
+                {
+                    const [val = '', ...rest] = b.content.split('\n');
+                    const lbl = rest.join(' ');
+                    const big = (b.style?.size ?? 0) >= 50;
+                    lines.push(`${pad}<${big ? 'big' : 'fact'} value="${escapeXmlAttr(val)}" ${big ? 'unit' : 'label'}="${escapeXmlAttr(lbl)}" />`);
+                    break;
+                }
+            case 'magic_move':
+                {
+                    const steps = b.magicSteps ?? [
+                        b.content
+                    ];
+                    lines.push(`${pad}<magic lang="${escapeXmlAttr(b.codeLang ?? 'ts')}">`);
+                    for (const st of steps)lines.push(`${pad}  <step><![CDATA[${st}]]></step>`);
+                    lines.push(`${pad}</magic>`);
+                    break;
+                }
+            case 'code':
+                lines.push(`${pad}<codeblock lang="${escapeXmlAttr(b.codeLang ?? 'ts')}"><![CDATA[${b.content}]]></codeblock>`);
+                break;
+            case 'quote':
+                {
+                    const parts = b.content.split(/\n—\s*/);
+                    lines.push(`${pad}<quote>${escapeXmlText(parts[0] ?? b.content)}</quote>`);
+                    if (parts[1]) lines.push(`${pad}<cite>${escapeXmlText(parts[1])}</cite>`);
+                    break;
+                }
+            case 'artifact_embed':
+                if (b.embedTarget) {
+                    const kind = b.embedTarget.kind || 'whiteboard';
+                    const frameAttr = b.embedTarget.frame ? ` frame="${escapeXmlAttr(b.embedTarget.frame)}"` : '';
+                    lines.push(`${pad}<embed ${kind}="${escapeXmlAttr(b.embedTarget.artifactId)}"${frameAttr} />`);
+                }
+                break;
+            default:
+                if (b.content) lines.push(`${pad}<p>${escapeXmlText(b.content)}</p>`);
+                break;
+        }
+        if (lines[start]) {
+            const { size, ...style } = b.style ?? {};
+            const attributes = {
+                id: b.blockId,
+                step: b.step,
+                morph: b.morphKey,
+                ...style,
+                ...'metric' === b.type && 56 === size ? {} : {
+                    size
+                }
+            };
+            lines[start] = lines[start].replace(/^(\s*<[\w-]+)/, (tag)=>tag + xmlAttributes(attributes));
+        }
+    };
+    const positioned = (b)=>slide.free && b.style?.x !== void 0;
+    if ('two_column' === slide.layout) {
+        const headers = slide.blocks.filter((b)=>'header' === b.slot || positioned(b));
+        const lefts = slide.blocks.filter((b)=>!positioned(b) && ('left' === b.slot || 'main' === b.slot));
+        const rights = slide.blocks.filter((b)=>!positioned(b) && 'right' === b.slot);
+        for (const b of headers)emitBlock(b, indent);
+        lines.push(`${indent}<col>`);
+        for (const b of lefts)emitBlock(b, `${indent}  `);
+        lines.push(`${indent}</col>`);
+        lines.push(`${indent}<col>`);
+        for (const b of rights)emitBlock(b, `${indent}  `);
+        lines.push(`${indent}</col>`);
+    } else for (const b of slide.blocks)emitBlock(b, indent);
+    if (slide.notes) lines.push(`${indent}<notes>${escapeXmlText(slide.notes)}</notes>`);
+    return `  <slide${xmlAttributes(slideAttributes(slide))}>\n${lines.join('\n')}\n  </slide>`;
+}
+function patchDeckSlideXml(xml, before, after) {
+    const isNode = (node)=>'string' != typeof node;
+    const top = parseXmlFragment(xml).filter(isNode);
+    const nodes = (top.find((node)=>'deck' === node.tag)?.children ?? top).filter(isNode);
+    const slides = nodes.flatMap((node)=>'group' === node.tag ? node.children.filter(isNode) : [
+            node
+        ]).filter((node)=>'slide' === node.tag);
+    const index = slides.findIndex((node, i)=>(node.attrs.id || `slide_${i + 1}`) === before.slideId);
+    const node = slides[index];
+    if (!node) return xml;
+    const sources = new Map();
+    parseSlideElement(node, index, before.groupId, sources);
+    const close = node.rawOuter.match(/<\/slide\s*>$/i)?.[0];
+    if (!close) return xml;
+    const open = node.rawOuter.slice(0, node.rawOuter.length - node.rawInner.length - close.length);
+    const replaceAttrs = (tag, current, updates)=>{
+        const attrs = {
+            ...current,
+            ...updates
+        };
+        return `<${tag}${xmlAttributes(attrs)}>`;
+    };
+    const edits = [];
+    const append = [];
+    const replace = (child, content)=>{
+        edits.push({
+            offset: child.offset - node.offset - open.length,
+            length: child.rawOuter.length,
+            content
+        });
+    };
+    if (before.notes !== after.notes) {
+        const notes = node.children.filter(isNode).find((child)=>'notes' === child.tag);
+        const content = after.notes ? `<notes>${escapeXmlText(after.notes)}</notes>` : '';
+        if (notes) replace(notes, content);
+        else if (content) append.push(content);
+    }
+    const oldBlocks = new Map(before.blocks.map((block)=>[
+            block.blockId,
+            block
+        ]));
+    for (const block of after.blocks){
+        const previous = oldBlocks.get(block.blockId);
+        if (previous === block || previous && JSON.stringify(previous) === JSON.stringify(block)) continue;
+        const source = sources.get(block.blockId);
+        if (source || !previous) if (source && previous) {
+            const changedText = previous.content !== block.content || JSON.stringify(previous.items) !== JSON.stringify(block.items);
+            let innerText = source.rawInner;
+            const attrs = {
+                ...block.style,
+                id: block.blockId
+            };
+            if (changedText && 'metric' === block.type) {
+                const [value = '', ...label] = block.content.split('\n');
+                Object.assign(attrs, {
+                    value,
+                    ['big' === source.tag ? 'unit' : 'label']: label.join(' ')
+                });
+            } else if (changedText && 'bullets' === block.type) innerText = (block.items ?? []).map((item)=>`<li>${escapeXmlText(item)}</li>`).join('');
+            else if (changedText) innerText = escapeXmlText(block.content);
+            replace(source, replaceAttrs(source.tag, source.attrs, attrs) + innerText + `</${source.tag}>`);
+        } else {
+            const snippet = serializeSlideBlocksToXml({
+                ...after,
+                layout: 'blank',
+                notes: '',
+                blocks: [
+                    block
+                ]
+            });
+            append.push(snippet.slice(snippet.indexOf('>') + 1, snippet.lastIndexOf('</slide>')).trim());
+        }
+    }
+    let inner = node.rawInner;
+    for (const edit of edits.sort((a, b)=>b.offset - a.offset))inner = inner.slice(0, edit.offset) + edit.content + inner.slice(edit.offset + edit.length);
+    if (append.length) inner = inner.trimEnd() + `\n    ${append.join('\n    ')}\n  `;
+    const beforeAttrs = slideAttributes(before);
+    const afterAttrs = slideAttributes(after);
+    const updated = Object.fromEntries(Object.entries(afterAttrs).filter(([key, value])=>beforeAttrs[key] !== value));
+    const opening = Object.keys(updated).length ? replaceAttrs('slide', node.attrs, updated) : open;
+    return xml.slice(0, node.offset) + opening + inner + close + xml.slice(node.offset + node.rawOuter.length);
+}
+function serializeSlidesToXml(payload, title) {
+    const lines = [
+        `<deck title="${escapeXmlAttr(title || 'Slides')}" lang="zh"${'4:3' === payload.aspectRatio ? ' aspect="4:3"' : ''}>`,
+        `  <theme name="${payload.themePreset}" appearance="${payload.theme}" accent="${escapeXmlAttr(payload.accentColor)}" transition="${payload.defaultTransition}" />`
+    ];
+    const groupMap = new Map(payload.groups.map((g)=>[
+            g.id,
+            g
+        ]));
+    const emittedGroups = new Set();
+    for (const slide of payload.slides)if (slide.groupId && groupMap.has(slide.groupId)) {
+        if (emittedGroups.has(slide.groupId)) continue;
+        emittedGroups.add(slide.groupId);
+        const grp = groupMap.get(slide.groupId);
+        lines.push(`  <group id="${escapeXmlAttr(grp.id)}" title="${escapeXmlAttr(grp.title)}">`);
+        for (const gs of payload.slides.filter((s)=>s.groupId === grp.id))lines.push(serializeSlideBlocksToXml(gs));
+        lines.push("  </group>");
+    } else lines.push(serializeSlideBlocksToXml(slide));
+    lines.push('</deck>');
+    return lines.join('\n');
+}
+const TweakManifestSchema = z.object({
+    version: z.literal(1).default(1),
+    controls: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/), TweakControlDefSchema)
+});
+const TWEAK_SCRIPT_REGEX = /<script\b[^>]*\bdata-(?:craft|ryugi)-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
+function parseTweaksFromHtml(html) {
+    const match = TWEAK_SCRIPT_REGEX.exec(html);
+    if (!match) return {
+        controls: {},
+        errors: []
+    };
+    let rawJson;
+    try {
+        rawJson = JSON.parse(match[1].trim());
+    } catch (err) {
+        return {
+            controls: {},
+            errors: [
+                `Invalid JSON in data-craft-tweaks: ${err instanceof Error ? err.message : String(err)}`
+            ]
+        };
+    }
+    const parsed = TweakManifestSchema.safeParse(rawJson);
+    if (!parsed.success) return {
+        controls: {},
+        errors: parsed.error.issues.map((i)=>`${i.path.join('.')}: ${i.message}`)
+    };
+    const keys = Object.keys(parsed.data.controls);
+    if (keys.length > 32) return {
+        controls: {},
+        errors: [
+            `Too many tweak controls (${keys.length} > max 32)`
+        ]
+    };
+    return {
+        controls: parsed.data.controls,
+        errors: []
+    };
+}
+function resolveTweakValues(schema, existing) {
+    if (!schema) return existing ? {
+        ...existing
+    } : {};
+    const result = {};
+    for (const [key, def] of Object.entries(schema)){
+        const candidate = existing?.[key];
+        result[key] = isTweakValueValid(def, candidate) ? candidate : def.default;
+    }
+    return result;
+}
+function isTweakValueValid(def, val) {
+    switch(def.type){
+        case 'color':
+            return 'string' == typeof val && /^#[0-9a-fA-F]{6}$/.test(val);
+        case 'range':
+            return 'number' == typeof val && Number.isFinite(val) && val >= def.min && val <= def.max;
+        case 'number':
+            return 'number' == typeof val && Number.isFinite(val) && (void 0 === def.min || val >= def.min) && (void 0 === def.max || val <= def.max);
+        case 'boolean':
+            return 'boolean' == typeof val;
+        case 'enum':
+            return 'string' == typeof val && def.options.some((opt)=>'string' == typeof opt ? opt === val : opt.value === val);
+        case 'text':
+            return 'string' == typeof val && val.length <= 512;
+    }
+}
 function parseVerifyXml(xml, readEvidence) {
     const top = parseXmlFragment(xml);
     const root = top.find((n)=>'string' != typeof n && 'verify' === n.tag);
@@ -2024,6 +2289,268 @@ function serializeVerifyToXml(payload, title) {
     lines.push('</verify>');
     return lines.join('\n');
 }
+const NativeMessageSchema = z.object({
+    id: z.string(),
+    author: z["enum"]([
+        'human',
+        'agent'
+    ]),
+    text: z.string(),
+    at: z.string(),
+    deleted: z.boolean().optional()
+}).passthrough();
+const NativeThreadSchema = z.object({
+    id: z.string(),
+    anchor: z.record(z.string(), z.unknown()),
+    status: z["enum"]([
+        'open',
+        'resolved'
+    ]),
+    statusAt: z.string().optional(),
+    statusBy: z["enum"]([
+        'human',
+        'agent'
+    ]).optional(),
+    messages: z.array(NativeMessageSchema)
+}).passthrough();
+const NativeDocumentAnchor = z.object({
+    blockId: z.string(),
+    quote: z.string().default(''),
+    textRanges: z.array(DocumentTextRangeSchema).optional(),
+    diagram: DocumentDiagramAnchorSchema.optional()
+});
+function readAnchor(kind, anchor, saved) {
+    let candidate;
+    if ('document' === kind) {
+        const parsed = NativeDocumentAnchor.safeParse(anchor);
+        if (!parsed.success) return;
+        const { blockId, quote, textRanges, diagram } = parsed.data;
+        if ('*' === blockId && ('submit' in anchor || 'of' in anchor)) return;
+        const firstRange = textRanges?.[0];
+        candidate = {
+            kind: 'block',
+            blockId,
+            quote: quote ? quote.slice(0, 240) : void 0,
+            textRanges,
+            diagram,
+            textOffset: firstRange?.blockId === blockId ? firstRange.start : void 0,
+            target: saved?.target
+        };
+    } else if ('whiteboard' === kind) candidate = {
+        ...saved?.anchor,
+        kind: 'whiteboard_node',
+        pageId: anchor.page ?? 'main',
+        elementId: Array.isArray(anchor.elements) ? anchor.elements[0] : void 0,
+        ...Array.isArray(anchor.elements) && anchor.elements.length > 1 ? {
+            elements: anchor.elements
+        } : {},
+        ...anchor.revs ? {
+            revs: anchor.revs
+        } : {},
+        x: anchor.x,
+        y: anchor.y
+    };
+    else if ('slides' === kind) candidate = {
+        ...saved?.anchor,
+        kind: 'slide_block',
+        slideId: anchor.slide
+    };
+    else if ('page' === anchor.kind) candidate = {
+        kind: 'html_page',
+        route: anchor.route,
+        viewport: anchor.viewport
+    };
+    else if ('element' === anchor.kind) candidate = {
+        xRatio: 0.5,
+        yRatio: 0.5,
+        ...saved?.anchor,
+        kind: 'element',
+        variantId: 'html-bench',
+        selector: anchor.selector,
+        quote: 'string' == typeof anchor.text ? anchor.text.slice(0, 240) : void 0,
+        html: {
+            route: anchor.route,
+            viewport: anchor.viewport,
+            rect: anchor.rect,
+            tag: anchor.tag
+        }
+    };
+    const result = CommentAnchorSchema.safeParse(candidate);
+    return result.success ? result.data : void 0;
+}
+function writeAnchor(kind, anchor, prior) {
+    if ('document' === kind && 'block' === anchor.kind) {
+        const textRanges = anchor.textRanges ?? (anchor.quote && void 0 !== anchor.textOffset ? [
+            {
+                blockId: anchor.blockId,
+                quote: anchor.quote,
+                start: anchor.textOffset
+            }
+        ] : void 0);
+        const diagram = anchor.diagram ?? (anchor.target?.kind === 'mermaid' && /^(node|participant):/.test(anchor.target.elementId) ? {
+            kind: 'node',
+            id: anchor.target.elementId.replace(/^[^:]+:/, '')
+        } : void 0);
+        return {
+            ...prior,
+            blockId: anchor.blockId,
+            quote: 'string' == typeof prior?.quote && prior.quote.slice(0, 240) === anchor.quote ? prior.quote : anchor.quote ?? '',
+            textRanges,
+            diagram
+        };
+    }
+    if ('whiteboard' === kind && 'whiteboard_node' === anchor.kind) return {
+        ...prior,
+        page: 'main' === anchor.pageId ? void 0 : anchor.pageId,
+        x: anchor.x,
+        y: anchor.y,
+        elements: anchor.elements ?? (anchor.elementId ? [
+            anchor.elementId
+        ] : void 0),
+        revs: anchor.revs && Object.keys(anchor.revs).length ? anchor.revs : void 0
+    };
+    if ('slides' === kind && 'slide_block' === anchor.kind) return {
+        ...prior,
+        slide: anchor.slideId
+    };
+    if ('html' === kind && 'html_page' === anchor.kind) return {
+        ...prior,
+        kind: 'page',
+        route: anchor.route,
+        viewport: anchor.viewport
+    };
+    if ('html' === kind && 'element' === anchor.kind && anchor.html) return {
+        ...prior,
+        ...anchor.html,
+        kind: 'element',
+        selector: anchor.selector,
+        text: 'string' == typeof prior?.text && prior.text.slice(0, 240) === anchor.quote ? prior.text : anchor.quote
+    };
+}
+function nativeThreads(raw) {
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : Array.isArray(parsed?.threads) ? parsed.threads : [];
+}
+function readArtifactComments(kind, raw, state) {
+    return nativeThreads(raw).flatMap((thread)=>{
+        if (!thread || 'object' != typeof thread) return [];
+        if (!('messages' in thread)) return [
+            thread
+        ];
+        const parsed = NativeThreadSchema.safeParse(thread);
+        if (!parsed.success) return [];
+        const { id, anchor, status, statusAt, messages } = parsed.data;
+        const [first, ...replies] = messages.filter((message)=>!message.deleted);
+        if (!first) return [];
+        const last = replies.at(-1) ?? first;
+        const waitingOn = 'human' === last.author ? 'agent' : 'human';
+        const saved = state && Object.hasOwn(state, id) ? state[id] : void 0;
+        const decoded = readAnchor(kind, anchor, saved);
+        if (!decoded) return [];
+        return [
+            {
+                id,
+                author: 'human' === first.author ? 'user' : 'agent',
+                anchor: decoded,
+                body: first.text,
+                status,
+                waitingOn: saved?.waitingOn ?? waitingOn,
+                unreadByAgent: saved?.unreadByAgent ?? ('agent' === waitingOn && 'open' === status),
+                orphan: saved?.orphan ?? false,
+                createdAt: first.at,
+                updatedAt: statusAt && statusAt > last.at ? statusAt : last.at,
+                replies: replies.map(({ id, author, text, at })=>({
+                        id,
+                        author: 'human' === author ? 'user' : 'agent',
+                        body: text,
+                        createdAt: at
+                    }))
+            }
+        ];
+    });
+}
+function writeArtifactComments(kind, pins, previous) {
+    const byId = new Map(pins.map((pin)=>[
+            pin.id,
+            pin
+        ]));
+    const state = Object.create(null);
+    const comments = [];
+    const writeThread = (pin, prior)=>{
+        const anchor = writeAnchor(kind, pin.anchor, prior?.anchor);
+        if (!anchor) return void comments.push(pin);
+        state[pin.id] = {
+            waitingOn: pin.waitingOn,
+            unreadByAgent: pin.unreadByAgent,
+            orphan: pin.orphan,
+            target: 'block' === pin.anchor.kind ? pin.anchor.target : void 0,
+            anchor: 'slide_block' === pin.anchor.kind || 'element' === pin.anchor.kind || 'whiteboard_node' === pin.anchor.kind ? pin.anchor : void 0
+        };
+        const first = prior?.messages.find((message)=>!message.deleted);
+        const messages = [
+            {
+                id: first?.id ?? 'm_' + pin.id,
+                author: pin.author,
+                body: pin.body,
+                createdAt: pin.createdAt
+            },
+            ...pin.replies
+        ];
+        const byMessage = new Map(messages.map((message)=>[
+                message.id,
+                message
+            ]));
+        const encode = (message, previous)=>({
+                ...previous,
+                id: message.id,
+                author: 'user' === message.author ? 'human' : 'agent',
+                text: message.body,
+                at: message.createdAt,
+                ...previous?.name ? {} : {
+                    name: 'user' === message.author ? '你' : 'Agent'
+                }
+            });
+        const merged = prior?.messages.map((message)=>{
+            const next = byMessage.get(message.id);
+            if (!next) return message;
+            byMessage.delete(message.id);
+            return encode(next, message);
+        }) ?? [];
+        const statusChanged = prior?.status !== pin.status;
+        comments.push({
+            ...prior,
+            id: pin.id,
+            anchor,
+            status: pin.status,
+            statusAt: statusChanged ? pin.updatedAt : prior?.statusAt ?? pin.updatedAt,
+            statusBy: statusChanged ? messages.at(-1)?.author === 'user' ? 'human' : 'agent' : prior?.statusBy,
+            messages: [
+                ...merged,
+                ...[
+                    ...byMessage.values()
+                ].map((message)=>encode(message))
+            ]
+        });
+    };
+    for (const raw of nativeThreads(previous)){
+        const parsed = NativeThreadSchema.safeParse(raw);
+        if (!parsed.success) {
+            if (raw && 'object' == typeof raw && 'messages' in raw) comments.push(raw);
+            continue;
+        }
+        const pin = byId.get(parsed.data.id);
+        if (pin) {
+            byId.delete(pin.id);
+            writeThread(pin, parsed.data);
+        } else comments.push(raw);
+    }
+    for (const pin of byId.values())writeThread(pin);
+    return {
+        comments,
+        state
+    };
+}
 const ARTIFACT_KINDS = [
     'document',
     'whiteboard',
@@ -2032,6 +2559,15 @@ const ARTIFACT_KINDS = [
     'artboard',
     'verify'
 ];
+const NATIVE_FILES = {
+    document: 'doc.xml',
+    slides: 'deck.xml',
+    html: 'index.html',
+    whiteboard: 'scene.excalidraw'
+};
+function isNativeKind(kind) {
+    return Object.hasOwn(NATIVE_FILES, kind);
+}
 function assertSafeSegment(id, label = 'id') {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)) throw new Error(`Invalid ${label} "${id}"`);
     return id;
@@ -2070,6 +2606,26 @@ function parseCommentsRaw(raw) {
     return [];
 }
 function assembleArtifact(meta, comments, payload) {
+    if ('document' === payload.kind) {
+        const ids = new Set(payload.blocks.map((block)=>block.blockId));
+        const aliases = new Map();
+        for (const id of ids){
+            const legacy = id.replace(/^[-_]+/, '');
+            if (legacy !== id) aliases.set(legacy, aliases.has(legacy) ? null : id);
+        }
+        comments = comments.map((comment)=>{
+            const { anchor } = comment;
+            if ('block' !== anchor.kind || ids.has(anchor.blockId)) return comment;
+            const blockId = aliases.get(anchor.blockId);
+            return blockId ? {
+                ...comment,
+                anchor: {
+                    ...anchor,
+                    blockId
+                }
+            } : comment;
+        });
+    }
     return ArtifactSchema.parse({
         id: meta.id,
         sessionId: meta.sessionId,
@@ -2115,33 +2671,49 @@ function readPayloadFromFiles(dir, meta, readText) {
         case 'html':
             {
                 const html = requireText(node_path.join(dir, 'index.html'));
+                const { controls } = parseTweaksFromHtml(html);
+                const previous = pm;
+                const tweakSchema = Object.keys(controls).length ? controls : previous.tweakSchema;
                 return {
                     kind: 'html',
                     ...pm,
-                    html
+                    html,
+                    tweakSchema,
+                    tweakValues: resolveTweakValues(tweakSchema, previous.tweakValues)
                 };
             }
         case 'whiteboard':
             {
-                const pagesMeta = JSON.parse(requireText(node_path.join(dir, 'pages.json')));
-                const pages = (pagesMeta.pages ?? []).map((p)=>{
-                    const safePid = assertSafeSegment(p.id, 'pageId');
-                    const scene = JSON.parse(requireText(node_path.join(dir, 'pages', `${safePid}.excalidraw`)));
+                const pagesMeta = JSON.parse(readText(node_path.join(dir, 'pages.json')) ?? '{}');
+                const main = readText(node_path.join(dir, 'scene.excalidraw'));
+                const pages = [
+                    ...pagesMeta.pages ?? []
+                ];
+                if (!pages.some((page)=>'main' === page.id)) pages.unshift({
+                    id: 'main',
+                    name: '主画布'
+                });
+                const loaded = pages.map(({ id, name })=>{
+                    const file = node_path.join(dir, 'pages', `${assertSafeSegment(id, 'pageId')}.excalidraw`);
+                    const legacyMain = 'main' === id && void 0 !== pagesMeta.activePageId ? readText(file) : void 0;
+                    const raw = 'main' === id ? legacyMain ?? main ?? readText(file) : readText(file);
+                    const scene = void 0 === raw ? {
+                        type: 'excalidraw',
+                        version: 2,
+                        elements: []
+                    } : JSON.parse(raw);
                     return {
-                        id: p.id,
-                        name: p.name,
+                        id,
+                        name,
                         scene
                     };
                 });
-                const sceneRaw = readText(node_path.join(dir, 'scene.excalidraw'));
-                const activeScene = sceneRaw ? JSON.parse(sceneRaw) : pages[0]?.scene;
+                const activePageId = pm.activePageId ?? pagesMeta.activePageId;
                 return {
                     kind: 'whiteboard',
-                    activePageId: pagesMeta.activePageId,
-                    pages,
-                    ...activeScene ? {
-                        scene: activeScene
-                    } : {}
+                    activePageId,
+                    pages: loaded,
+                    scene: loaded.find((page)=>'main' === page.id)?.scene
                 };
             }
         case 'slides':
@@ -2149,15 +2721,16 @@ function readPayloadFromFiles(dir, meta, readText) {
                 const xmlRaw = readText(node_path.join(dir, 'deck.xml'));
                 if (void 0 !== xmlRaw) {
                     const parsed = parseDeckXml(xmlRaw);
-                    const slides = Array.isArray(pm.slidesSnapshot) ? pm.slidesSnapshot : parsed.slides;
+                    const matchesSnapshot = void 0 === pm.deckDigest || pm.deckDigest === createHash('sha256').update(xmlRaw).digest('hex');
+                    const slides = matchesSnapshot && Array.isArray(pm.slidesSnapshot) ? pm.slidesSnapshot : parsed.slides;
                     return {
                         kind: 'slides',
                         xml: xmlRaw,
-                        aspectRatio: pm.aspectRatio ?? parsed.aspectRatio,
+                        aspectRatio: (matchesSnapshot ? pm.aspectRatio : void 0) ?? parsed.aspectRatio,
                         themePreset: parsed.themePreset,
                         theme: parsed.theme,
                         accentColor: parsed.accentColor,
-                        defaultTransition: pm.defaultTransition ?? 'view',
+                        defaultTransition: (matchesSnapshot ? pm.defaultTransition : void 0) ?? parsed.defaultTransition,
                         groups: parsed.groups,
                         slides
                     };
@@ -2237,14 +2810,46 @@ function readOptionalSync(filePath) {
         throw err;
     }
 }
+function nativeArtifactMeta(kind, artifactId, raw, updatedAt) {
+    const title = 'document' === kind ? parseDocXml(raw).blocks.find((block)=>'heading' === block.type)?.markdown : 'slides' === kind ? parseDeckXml(raw).title : 'html' === kind ? raw.match(/<title\b[^>]*>([^<]*)<\/title\s*>/i)?.[1]?.trim() : JSON.parse(raw).appState?.name;
+    return {
+        version: 1,
+        id: artifactId,
+        sessionId: 'standalone',
+        title: 'string' == typeof title && title.trim() ? title.trim() : artifactId,
+        kind,
+        rev: 1,
+        updatedAt,
+        lastEditedBy: 'user',
+        humanEditSeq: 0,
+        agentAckedSeq: 0,
+        pendingHumanChanges: [],
+        diagnostics: {
+            staticIssues: [],
+            runtimeIssues: [],
+            browserCheckedRev: 0
+        }
+    };
+}
+function readStoredComments(meta, raw) {
+    return isNativeKind(meta.kind) ? readArtifactComments(meta.kind, raw, meta.commentState ?? meta.documentCommentState) : parseCommentsRaw(raw);
+}
 function readArtifactSync(rootDir, artifactId) {
     assertSafeSegment(artifactId, 'artifactId');
     for (const kind of ARTIFACT_KINDS){
         const dir = artifactDirPath(rootDir, kind, artifactId);
         const metaRaw = readOptionalSync(node_path.join(dir, 'meta.json'));
-        if (void 0 !== metaRaw) try {
-            const meta = JSON.parse(metaRaw);
-            const comments = parseCommentsRaw(readOptionalSync(node_path.join(dir, 'comments.json')));
+        try {
+            let meta;
+            if (void 0 !== metaRaw) meta = JSON.parse(metaRaw);
+            else {
+                if (!isNativeKind(kind)) continue;
+                const file = node_path.join(dir, NATIVE_FILES[kind]);
+                const raw = readOptionalSync(file);
+                if (void 0 === raw) continue;
+                meta = nativeArtifactMeta(kind, artifactId, raw, node_fs.statSync(file).mtime.toISOString());
+            }
+            const comments = readStoredComments(meta, readOptionalSync(node_path.join(dir, 'comments.json')));
             const payload = readPayloadFromFiles(dir, meta, readOptionalSync);
             return assembleArtifact(meta, comments, payload);
         } catch  {
@@ -2261,10 +2866,9 @@ async function readArtifactAsync(rootDir, artifactId) {
         try {
             metaRaw = await promises.readFile(metaPath, 'utf8');
         } catch (err) {
-            if (err?.code === 'ENOENT') continue;
-            throw err;
+            if (err?.code !== 'ENOENT') throw err;
+            if (!isNativeKind(kind)) continue;
         }
-        const meta = JSON.parse(metaRaw);
         const fileMap = new Map();
         const loadOpt = async (p)=>{
             try {
@@ -2273,12 +2877,20 @@ async function readArtifactAsync(rootDir, artifactId) {
                 if (err?.code !== 'ENOENT') throw err;
             }
         };
+        let meta;
+        if (void 0 !== metaRaw) meta = JSON.parse(metaRaw);
+        else {
+            if (!isNativeKind(kind)) continue;
+            const file = node_path.join(dir, NATIVE_FILES[kind]);
+            await loadOpt(file);
+            const raw = fileMap.get(file);
+            if (void 0 === raw) continue;
+            meta = nativeArtifactMeta(kind, artifactId, raw, (await promises.stat(file)).mtime.toISOString());
+        }
         await loadOpt(node_path.join(dir, 'comments.json'));
-        if ('document' === meta.kind) await loadOpt(node_path.join(dir, 'doc.xml'));
-        else if ('html' === meta.kind) await loadOpt(node_path.join(dir, 'index.html'));
-        else if ('slides' === meta.kind) {
-            await loadOpt(node_path.join(dir, 'deck.xml'));
-            await loadOpt(node_path.join(dir, 'deck.json'));
+        if ('document' === meta.kind || 'html' === meta.kind || 'slides' === meta.kind) {
+            if (void 0 !== metaRaw) await loadOpt(node_path.join(dir, NATIVE_FILES[meta.kind]));
+            if ('slides' === meta.kind && !fileMap.has(node_path.join(dir, 'deck.xml'))) await loadOpt(node_path.join(dir, 'deck.json'));
         } else if ('verify' === meta.kind) {
             await loadOpt(node_path.join(dir, 'verify.xml'));
             await loadOpt(node_path.join(dir, 'verify.json'));
@@ -2293,7 +2905,7 @@ async function readArtifactAsync(rootDir, artifactId) {
             }
         } else if ('whiteboard' === meta.kind) {
             await loadOpt(node_path.join(dir, 'pages.json'));
-            await loadOpt(node_path.join(dir, 'scene.excalidraw'));
+            if (void 0 !== metaRaw) await loadOpt(node_path.join(dir, 'scene.excalidraw'));
             const pagesMetaRaw = fileMap.get(node_path.join(dir, 'pages.json'));
             if (pagesMetaRaw) {
                 const pm = JSON.parse(pagesMetaRaw);
@@ -2308,7 +2920,7 @@ async function readArtifactAsync(rootDir, artifactId) {
                 await Promise.all((cv.variants ?? []).map((v)=>loadOpt(node_path.join(dir, 'variants', `${assertSafeSegment(v.id, 'variantId')}.html`))));
             }
         }
-        const comments = parseCommentsRaw(fileMap.get(node_path.join(dir, 'comments.json')));
+        const comments = readStoredComments(meta, fileMap.get(node_path.join(dir, 'comments.json')));
         const payload = readPayloadFromFiles(dir, meta, (p)=>fileMap.get(p));
         return assembleArtifact(meta, comments, payload);
     }
@@ -2340,6 +2952,8 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
     await promises.mkdir(dir, {
         recursive: true
     });
+    const commentsPath = node_path.join(dir, 'comments.json');
+    const nativeComments = isNativeKind(normalized.payload.kind) ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath)) : void 0;
     let payloadMeta;
     switch(normalized.payload.kind){
         case 'document':
@@ -2360,23 +2974,33 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
                 const wb = normalized.payload;
                 const pagesDir = node_path.join(dir, 'pages');
                 const keepPages = new Set();
-                for (const pg of wb.pages){
-                    const safePid = assertSafeSegment(pg.id, 'pageId');
-                    const fileName = `${safePid}.excalidraw`;
-                    keepPages.add(fileName);
-                    await writeFileAtomic(node_path.join(pagesDir, fileName), `${JSON.stringify(pg.scene, null, 2)}\n`);
+                const pages = [
+                    ...wb.pages
+                ];
+                if (!pages.some((page)=>'main' === page.id)) pages.unshift({
+                    id: 'main',
+                    name: '主画布',
+                    scene: wb.scene ?? {
+                        type: 'excalidraw',
+                        version: 2,
+                        elements: []
+                    }
+                });
+                for (const pg of pages){
+                    const id = assertSafeSegment(pg.id, 'pageId');
+                    if ('main' !== id) keepPages.add(`${id}.excalidraw`);
+                    await writeFileAtomic('main' === id ? node_path.join(dir, 'scene.excalidraw') : node_path.join(pagesDir, `${id}.excalidraw`), `${JSON.stringify(pg.scene, null, 2)}\n`);
                 }
-                await pruneStaleFiles(pagesDir, keepPages, '.excalidraw');
-                const activePage = wb.pages.find((p)=>p.id === wb.activePageId) ?? wb.pages[0];
-                const mainScene = activePage?.scene ?? wb.scene;
-                if (mainScene) await writeFileAtomic(node_path.join(dir, 'scene.excalidraw'), `${JSON.stringify(mainScene, null, 2)}\n`);
                 await writeFileAtomic(node_path.join(dir, 'pages.json'), `${JSON.stringify({
-                    activePageId: wb.activePageId,
-                    pages: wb.pages.map((p)=>({
-                            id: p.id,
-                            name: p.name
+                    pages: pages.map(({ id, name })=>({
+                            id,
+                            name
                         }))
                 }, null, 2)}\n`);
+                await pruneStaleFiles(pagesDir, keepPages, '.excalidraw');
+                payloadMeta = {
+                    activePageId: wb.activePageId
+                };
                 break;
             }
         case 'slides':
@@ -2386,7 +3010,8 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
                 payloadMeta = {
                     aspectRatio: normalized.payload.aspectRatio,
                     defaultTransition: normalized.payload.defaultTransition,
-                    slidesSnapshot: normalized.payload.slides
+                    slidesSnapshot: normalized.payload.slides,
+                    deckDigest: createHash('sha256').update(deckXml).digest('hex')
                 };
                 break;
             }
@@ -2443,9 +3068,9 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
                 break;
             }
     }
-    await writeFileAtomic(node_path.join(dir, 'comments.json'), `${JSON.stringify({
+    await writeFileAtomic(commentsPath, `${JSON.stringify({
         version: 1,
-        threads: normalized.comments
+        threads: nativeComments?.comments ?? normalized.comments
     }, null, 2)}\n`);
     const meta = {
         version: 1,
@@ -2462,76 +3087,13 @@ async function writeArtifactSplitAtomic(rootDir, artifact) {
         diagnostics: normalized.diagnostics,
         ...payloadMeta ? {
             payloadMeta
+        } : {},
+        ...nativeComments ? {
+            commentState: nativeComments.state
         } : {}
     };
     await writeFileAtomic(node_path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
     return normalized;
-}
-const TweakManifestSchema = z.object({
-    version: z.literal(1).default(1),
-    controls: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/), TweakControlDefSchema)
-});
-const TWEAK_SCRIPT_REGEX = /<script\b[^>]*\bdata-craft-tweaks\b[^>]*>([\s\S]*?)<\/script>/i;
-function parseTweaksFromHtml(html) {
-    const match = TWEAK_SCRIPT_REGEX.exec(html);
-    if (!match) return {
-        controls: {},
-        errors: []
-    };
-    let rawJson;
-    try {
-        rawJson = JSON.parse(match[1].trim());
-    } catch (err) {
-        return {
-            controls: {},
-            errors: [
-                `Invalid JSON in data-craft-tweaks: ${err instanceof Error ? err.message : String(err)}`
-            ]
-        };
-    }
-    const parsed = TweakManifestSchema.safeParse(rawJson);
-    if (!parsed.success) return {
-        controls: {},
-        errors: parsed.error.issues.map((i)=>`${i.path.join('.')}: ${i.message}`)
-    };
-    const keys = Object.keys(parsed.data.controls);
-    if (keys.length > 32) return {
-        controls: {},
-        errors: [
-            `Too many tweak controls (${keys.length} > max 32)`
-        ]
-    };
-    return {
-        controls: parsed.data.controls,
-        errors: []
-    };
-}
-function resolveTweakValues(schema, existing) {
-    if (!schema) return existing ? {
-        ...existing
-    } : {};
-    const result = {};
-    for (const [key, def] of Object.entries(schema)){
-        const candidate = existing?.[key];
-        result[key] = isTweakValueValid(def, candidate) ? candidate : def.default;
-    }
-    return result;
-}
-function isTweakValueValid(def, val) {
-    switch(def.type){
-        case 'color':
-            return 'string' == typeof val && /^#[0-9a-fA-F]{6}$/.test(val);
-        case 'range':
-            return 'number' == typeof val && Number.isFinite(val) && val >= def.min && val <= def.max;
-        case 'number':
-            return 'number' == typeof val && Number.isFinite(val) && (void 0 === def.min || val >= def.min) && (void 0 === def.max || val <= def.max);
-        case 'boolean':
-            return 'boolean' == typeof val;
-        case 'enum':
-            return 'string' == typeof val && def.options.some((opt)=>'string' == typeof opt ? opt === val : opt.value === val);
-        case 'text':
-            return 'string' == typeof val && val.length <= 512;
-    }
 }
 function validateVerifyClaims(claims) {
     const issues = [];
@@ -2944,7 +3506,7 @@ class ArtifactStore {
     rootDir;
     cache = new Map();
     listeners = new Set();
-    documentWrites = new Map();
+    artifactWrites = new Map();
     constructor(workspaceRoot, artifactsSubdir = '.dsh-artifacts'){
         this.workspaceDir = node_path.resolve(workspaceRoot);
         this.rootDir = node_path.resolve(this.workspaceDir, artifactsSubdir);
@@ -2975,7 +3537,7 @@ class ArtifactStore {
         return parsed;
     };
     async read(artifactId) {
-        await this.documentWrites.get(artifactId);
+        await this.artifactWrites.get(artifactId);
         const parsed = await readArtifactAsync(this.rootDir, artifactId);
         if (parsed) this.cache.set(artifactId, parsed);
         return parsed;
@@ -2995,23 +3557,23 @@ class ArtifactStore {
             this.emitUpdate(normalized);
             return normalized;
         };
-        if ('document' !== artifact.payload.kind || void 0 === expectedRev) return save();
-        const queued = this.documentWrites.get(artifact.id) ?? Promise.resolve();
+        if (void 0 === expectedRev) return save();
+        const queued = this.artifactWrites.get(artifact.id) ?? Promise.resolve();
         const write = queued.then(async ()=>{
             const latest = await readArtifactAsync(this.rootDir, artifact.id);
-            if (null === expectedRev && latest) throw new Error(`Artifact "${artifact.id}" already exists. Update it with artifact_patch_doc.`);
+            if (null === expectedRev && latest) throw new Error(`Artifact "${artifact.id}" already exists.`);
             if (null !== expectedRev && latest?.rev !== expectedRev) {
                 if (!latest) throw new Error(`Artifact "${artifact.id}" no longer exists.`);
-                throw new ConflictError(`Document "${artifact.id}" changed. Expected revision ${expectedRev}, found ${latest.rev}.`, latest);
+                throw new ConflictError(`Artifact "${artifact.id}" changed. Expected revision ${expectedRev}, found ${latest.rev}.`, latest);
             }
             return save();
         });
         const done = write.then(()=>{}, ()=>{});
-        this.documentWrites.set(artifact.id, done);
+        this.artifactWrites.set(artifact.id, done);
         try {
             return await write;
         } finally{
-            if (this.documentWrites.get(artifact.id) === done) this.documentWrites.delete(artifact.id);
+            if (this.artifactWrites.get(artifact.id) === done) this.artifactWrites.delete(artifact.id);
         }
     }
     finalizeAgentArtifact(artifact) {
@@ -3025,6 +3587,8 @@ class ArtifactStore {
                     themePreset: parsed.themePreset,
                     theme: parsed.theme,
                     accentColor: parsed.accentColor,
+                    defaultTransition: parsed.defaultTransition,
+                    aspectRatio: parsed.aspectRatio,
                     groups: parsed.groups.length > 0 ? parsed.groups : sp.groups,
                     slides: parsed.slides
                 };
@@ -3297,7 +3861,7 @@ class ArtifactStore {
             comments: updatedComments
         });
         if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
-        const saved = await this.writeAtomic(next);
+        const saved = await this.writeAtomic(next, current.rev);
         return {
             artifact: saved,
             warnings: saved.diagnostics.staticIssues
@@ -3460,7 +4024,7 @@ class ArtifactStore {
             comments: updatedComments
         });
         if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
-        const saved = await this.writeAtomic(next);
+        const saved = await this.writeAtomic(next, current.rev);
         return {
             artifact: saved,
             warnings: saved.diagnostics.staticIssues
@@ -3652,6 +4216,8 @@ class ArtifactStore {
                 themePreset: parsed.themePreset,
                 theme: parsed.theme,
                 accentColor: parsed.accentColor,
+                defaultTransition: parsed.defaultTransition,
+                aspectRatio: parsed.aspectRatio,
                 groups: parsed.groups,
                 slides: parsed.slides
             };
@@ -3858,6 +4424,14 @@ class ArtifactStore {
             ...current,
             payload: nextPayload
         }, this.lookupSync);
+        if ('slides' === current.payload.kind && 'slides' === nextPayload.kind && current.payload.xml && ('slides_edit' === m.kind || 'slides_block_add' === m.kind || 'slides_block_edit' === m.kind)) {
+            const before = current.payload.slides.find((slide)=>slide.slideId === m.slideId);
+            const after = nextPayload.slides.find((slide)=>slide.slideId === m.slideId);
+            if (before && after) nextPayload = {
+                ...nextPayload,
+                xml: patchDeckSlideXml(current.payload.xml, before, after)
+            };
+        }
         const next = {
             ...current,
             rev: current.rev + 1,

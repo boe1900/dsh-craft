@@ -167,7 +167,7 @@ describe('ArtifactStore atomic persistence and optimistic locking', () => {
     expect(await fs.readFile(path.join(tmpDir, '.dsh-artifacts', 'artboard', 'ab-settings', 'variants', 'v1.html'), 'utf8')).toBe('<div>Tabs</div>');
 
     const wbFiles = (await fs.readdir(path.join(tmpDir, '.dsh-artifacts', 'whiteboard', 'wb-arch'))).sort();
-    expect(wbFiles).toEqual(['comments.json', 'meta.json', 'pages', 'pages.json', 'scene.excalidraw']);
+    expect(wbFiles).toEqual(['comments.json', 'meta.json', 'pages.json', 'scene.excalidraw']);
 
     // Re-open store from disk (fresh instance, cold cache) to verify full lossless round-trip
     const freshStore = new ArtifactStore(tmpDir);

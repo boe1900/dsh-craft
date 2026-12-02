@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type LexicalEditor,
   type SerializedEditorState,
@@ -172,7 +172,8 @@ function extractHeadingsAndAsks(
 export const HaklexDocumentApp: React.FC<{
   state: DocumentEmbedState;
   commentToLocate: Pick<EmbedCommentPin, 'id' | 'anchor'> | null;
-}> = ({ state, commentToLocate }) => {
+  onLocateComment: (comment: Pick<EmbedCommentPin, 'id' | 'anchor'>) => void;
+}> = ({ state, commentToLocate, onLocateComment }) => {
   const registry = useMemo(() => createDshLitexmlRegistry(), []);
 
   const initialEditorState = useMemo(() => {
@@ -204,6 +205,7 @@ export const HaklexDocumentApp: React.FC<{
 
   const editorRef = useRef<LexicalEditor | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLElement>(null);
   const lastCommittedXmlRef = useRef(state.xml);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const beforeEditXml = useRef<string | undefined>(undefined);
@@ -318,6 +320,58 @@ export const HaklexDocumentApp: React.FC<{
       CSS.highlights?.delete('craft-comment-focus');
     };
   }, [activeEditor, blockComments, editorRootReady, focusedComment]);
+
+  useLayoutEffect(() => {
+    const root = activeEditor?.getRootElement();
+    const rail = railRef.current;
+    if (!root || !rail) return;
+    const cards = [...rail.querySelectorAll<HTMLElement>('[data-thread-id]')];
+    const anchors = new Map(blockComments.map(({ id, anchor }) => [id, anchor]));
+    let frame = 0;
+    const layout = () => {
+      if (!rail.offsetWidth) return;
+      const origin = rail.getBoundingClientRect();
+      const positions = cards.flatMap((card) => {
+        const anchor = anchors.get(card.dataset.threadId!);
+        const target = anchor && findCommentTarget(root, anchor);
+        card.hidden = !target;
+        if (!target) return [];
+        const block = target.block.getBoundingClientRect();
+        const text = target.element?.getBoundingClientRect() ?? target.range?.getClientRects()[0];
+        const y = (text ? text.top + text.height / 2 : block.top + Math.min(14, block.height / 2)) - origin.top;
+        return [{ card, x: block.right + 4 - origin.left, y }];
+      }).sort((a, b) => a.y - b.y);
+
+      let nextTop = 0;
+      for (const { card, x, y } of positions) {
+        const top = Math.max(nextTop, y - 16);
+        const rise = top + 16 - y;
+        card.style.setProperty('--thread-top', `${top}px`);
+        card.style.setProperty('--thread-connector', `${x}px`);
+        card.style.setProperty('--thread-connector-top', `${y - top}px`);
+        card.style.setProperty('--thread-connector-length', `${Math.hypot(x, rise)}px`);
+        card.style.setProperty('--thread-connector-angle', `${Math.atan2(rise, -x)}rad`);
+        nextTop = top + card.offsetHeight + 8;
+      }
+      rail.style.setProperty('--threads-height', `${nextTop}px`);
+    };
+    const scheduleLayout = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(layout);
+    };
+    const sizes = new ResizeObserver(scheduleLayout);
+    sizes.observe(root);
+    sizes.observe(rail);
+    cards.forEach((card) => sizes.observe(card));
+    const edits = new MutationObserver(scheduleLayout);
+    edits.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-block-id'] });
+    layout();
+    return () => {
+      sizes.disconnect();
+      edits.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [activeEditor, blockComments, editorRootReady, state.commentPanelOpen]);
 
   useEffect(() => {
     if (!activeEditor) {
@@ -559,7 +613,29 @@ export const HaklexDocumentApp: React.FC<{
                   </button>
                 ))}
               </nav>
-
+              {blockComments.length > 0 && !state.commentPanelOpen && (
+                <aside ref={railRef} className="dsh-doc-rail" aria-label="文档批注">
+                  {blockComments.filter((comment) => !comment.orphan).map((comment) => {
+                    const quote = typeof comment.anchor.quote === 'string' ? comment.anchor.quote : '';
+                    const lastReply = comment.replies.at(-1);
+                    return (
+                      <div key={comment.id} className="dsh-doc-thread" data-thread-id={comment.id}
+                        data-focused={focusedComment?.id === comment.id}>
+                        <button type="button" className="dsh-comment-card"
+                          data-resolved={comment.status === 'resolved'}
+                          onClick={() => onLocateComment({ id: comment.id, anchor: comment.anchor })}>
+                          {comment.status === 'resolved' && <span className="dsh-comment-quote">已解决</span>}
+                          {quote && <span className="dsh-comment-quote">“{quote}”</span>}
+                          <span className="dsh-comment-body">{comment.body}</span>
+                          {comment.status === 'open' && lastReply && (
+                            <span className="dsh-comment-reply">{lastReply.author === 'agent' ? 'Agent' : '你'} {lastReply.body}</span>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </aside>
+              )}
             </RichEditor>
 
             {hoverBtn && !commentSelection && (

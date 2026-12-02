@@ -15,6 +15,7 @@ interface DocumentViewProps {
   artifact: Artifact;
   payload: DocumentPayload;
   standalone: boolean;
+  commentPanelOpen: boolean;
   frameRef: { current: HTMLIFrameElement | null };
   autoWhiteboards?: Record<string, unknown>;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
@@ -31,6 +32,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   artifact,
   payload,
   standalone,
+  commentPanelOpen,
   frameRef,
   autoWhiteboards,
   onCommitEdit,
@@ -80,6 +82,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       title: artifact.title,
       rev: artifact.rev,
       standalone,
+      commentPanelOpen,
       fragment,
       xml: payload.xml,
       comments: artifact.comments,
@@ -91,6 +94,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       artifact.title,
       artifact.rev,
       standalone,
+      commentPanelOpen,
       fragment,
       payload.xml,
       artifact.comments,

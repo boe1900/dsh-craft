@@ -12124,7 +12124,7 @@ const HaklexEmbedFrame = ({ mode, artifactId, title, state, frameRef, onEmbedMes
 
 
 
-const DocumentView = ({ artifact, payload, standalone, frameRef, autoWhiteboards, onCommitEdit, onRequestComment, onOpenComment, onDismissComments, onOpenReferencedArtifact })=>{
+const DocumentView = ({ artifact, payload, standalone, commentPanelOpen, frameRef, autoWhiteboards, onCommitEdit, onRequestComment, onOpenComment, onDismissComments, onOpenReferencedArtifact })=>{
     const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
             ...autoWhiteboards ?? {},
             ...payload.embeddedWhiteboards ?? {}
@@ -12159,6 +12159,7 @@ const DocumentView = ({ artifact, payload, standalone, frameRef, autoWhiteboards
             title: artifact.title,
             rev: artifact.rev,
             standalone,
+            commentPanelOpen,
             fragment,
             xml: payload.xml,
             comments: artifact.comments,
@@ -12169,6 +12170,7 @@ const DocumentView = ({ artifact, payload, standalone, frameRef, autoWhiteboards
         artifact.title,
         artifact.rev,
         standalone,
+        commentPanelOpen,
         fragment,
         payload.xml,
         artifact.comments,
@@ -23576,6 +23578,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
             case 'document':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(DocumentView, {
                     standalone: standalone,
+                    commentPanelOpen: drawerOpen && sidebarTab === 'comments',
                     artifact: art,
                     payload: art.payload,
                     frameRef: documentFrameRef,

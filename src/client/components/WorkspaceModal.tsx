@@ -250,6 +250,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         return (
           <DocumentView
             standalone={standalone}
+            commentPanelOpen={drawerOpen && sidebarTab === 'comments'}
             artifact={art}
             payload={art.payload}
             frameRef={documentFrameRef}

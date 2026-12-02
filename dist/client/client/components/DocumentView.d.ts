@@ -5,6 +5,7 @@ interface DocumentViewProps {
     artifact: Artifact;
     payload: DocumentPayload;
     standalone: boolean;
+    commentPanelOpen: boolean;
     frameRef: {
         current: HTMLIFrameElement | null;
     };

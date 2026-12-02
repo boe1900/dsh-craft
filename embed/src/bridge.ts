@@ -35,6 +35,7 @@ export interface DocumentEmbedState {
   title: string;
   rev: number;
   standalone?: boolean;
+  commentPanelOpen?: boolean;
   fragment?: string;
   xml: string;
   comments: EmbedCommentPin[];

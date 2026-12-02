@@ -148,5 +148,6 @@ export const App: React.FC = () => {
     return <HaklexWhiteboardApp state={embedState} />;
   }
 
-  return <HaklexDocumentApp key={embedState.artifactId} state={embedState} commentToLocate={commentToLocate} />;
+  return <HaklexDocumentApp key={embedState.artifactId} state={embedState}
+    commentToLocate={commentToLocate} onLocateComment={setCommentToLocate} />;
 };

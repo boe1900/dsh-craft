@@ -1,5 +1,5 @@
 import { EditorContent, useEditor } from '@tiptap/react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   extractMarkdownFromBlocks,
   parseDocXml,
@@ -13,6 +13,7 @@ import type {
   DocumentPayload,
 } from '../../shared/schema.js';
 import {
+  IconCheck,
   IconComment,
   IconDocument,
   IconDownload,
@@ -24,6 +25,7 @@ import {
 } from './doc/tiptapCodec.js';
 import {
   createArtideckExtensions,
+  docCommentBlocksKey,
   type DocEditorBridge,
 } from './doc/tiptapExtensions.js';
 
@@ -71,7 +73,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [expandedResolved, setExpandedResolved] = useState<Set<string>>(new Set());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [toolbarTick, setToolbarTick] = useState(0);
+  const [, setToolbarTick] = useState(0);
   const [selectionPop, setSelectionPop] = useState<{
     x: number;
     y: number;
@@ -82,9 +84,33 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const xmlFileInputRef = useRef<HTMLInputElement | null>(null);
   const wbFileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const currentXml = payload.xml;
+
+  useEffect(() => {
+    if (!showMoreMenu && !showOutline) return;
+    const close = () => {
+      setShowMoreMenu(false);
+      setShowOutline(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      menuRef.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+      close();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showMoreMenu, showOutline]);
 
   const blocks = useMemo(() => {
     if (payload.blocks && payload.blocks.length > 0) return payload.blocks;
@@ -99,11 +125,6 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const lastCommittedXmlRef = useRef(currentXml);
   const onCommitEditRef = useRef(onCommitEdit);
   onCommitEditRef.current = onCommitEdit;
-
-  const storedAsks = useMemo(
-    () => blocks.flatMap((b) => b.asks ?? []),
-    [blocks],
-  );
 
   const handleOpenRef = (ref: DocRef) => {
     if (
@@ -124,13 +145,14 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   };
 
   const handleJumpFootnote = (refNum: string) => {
-    const el = scrollRef.current?.querySelector(`#adk-fn-${refNum}`);
+    const el = scrollRef.current?.querySelector(`#adk-fn-${CSS.escape(refNum)}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
+  const storedAsks = useMemo(() => blocks.flatMap((block) => block.asks ?? []), [blocks]);
+
   const bridgeRef = useRef<DocEditorBridge>({
     getWhiteboards: () => mergedWhiteboards,
-    getAsks: () => storedAsks,
     onSelectAsk: () => {},
     onOpenRef: () => {},
     onJumpFootnote: () => {},
@@ -140,12 +162,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     getWhiteboards: () => mergedWhiteboards,
     getAsks: () => storedAsks,
     onSelectAsk: (blockId, askId, chosenValue) => {
-      void onCommitEditRef.current({
-        kind: 'doc_ask_select',
-        blockId,
-        askId,
-        chosenValue,
-      });
+      void onCommitEditRef.current({ kind: 'doc_ask_select', blockId, askId, chosenValue });
     },
     onOpenRef: handleOpenRef,
     onJumpFootnote: handleJumpFootnote,
@@ -164,6 +181,20 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     () => tiptapJsonToLiveHeadings(initialContent),
   );
 
+  const saveDocument = async (xml: string) => {
+    if (xml === lastCommittedXmlRef.current) return true;
+    const previousXml = lastCommittedXmlRef.current;
+    lastCommittedXmlRef.current = xml;
+    const saved = await onCommitEditRef.current({ kind: 'doc_xml_replace', xml });
+    if (saved?.payload.kind === 'document' && saved.payload.xml === xml) {
+      setStatusNotice(null);
+      return true;
+    }
+    if (lastCommittedXmlRef.current === xml) lastCommittedXmlRef.current = previousXml;
+    setStatusNotice('保存失败，请检查当前版本后重试。');
+    return false;
+  };
+
   const editor = useEditor({
     extensions,
     content: initialContent,
@@ -177,23 +208,15 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
-        const nextXml = tiptapJsonToDocXml(json);
-        if (nextXml !== lastCommittedXmlRef.current) {
-          lastCommittedXmlRef.current = nextXml;
-          void onCommitEditRef.current({ kind: 'doc_xml_replace', xml: nextXml });
-        }
+        saveTimerRef.current = null;
+        void saveDocument(tiptapJsonToDocXml(json));
       }, 600);
     },
     onBlur: ({ editor: ed }) => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      const nextXml = tiptapJsonToDocXml(ed.getJSON());
-      if (nextXml !== lastCommittedXmlRef.current) {
-        lastCommittedXmlRef.current = nextXml;
-        void onCommitEditRef.current({ kind: 'doc_xml_replace', xml: nextXml });
-      }
+      if (!saveTimerRef.current) return;
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      void saveDocument(tiptapJsonToDocXml(ed.getJSON()));
     },
   });
 
@@ -216,6 +239,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     editor.commands.setContent(nextDoc, false);
     setLiveHeadings(tiptapJsonToLiveHeadings(nextDoc));
     setSelectionPop(null);
+    setActiveHeadingId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifact.id]);
 
@@ -226,93 +250,153 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     [],
   );
 
-  // Mark blocks with open comments using DOM data-commented-block attribute for clean highlight
-  const openComments = useMemo(
-    () => artifact.comments.filter((c) => c.status === 'open'),
-    [artifact.comments],
-  );
-  const resolvedComments = useMemo(
-    () => artifact.comments.filter((c) => c.status === 'resolved'),
+  const comments = useMemo(
+    () => artifact.comments.filter((comment) => comment.anchor.kind === 'block'),
     [artifact.comments],
   );
 
   useEffect(() => {
-    const root = scrollRef.current;
-    if (!root) return;
-    root.querySelectorAll('[data-commented-block]').forEach((el) => {
-      el.removeAttribute('data-commented-block');
+    if (!editor) return;
+    const ids = new Set<string>();
+    for (const comment of comments) {
+      if (comment.status === 'open' && comment.anchor.kind === 'block') ids.add(comment.anchor.blockId);
+    }
+    editor.view.dispatch(editor.state.tr.setMeta(docCommentBlocksKey, ids));
+  }, [comments, editor]);
+
+  const orderedHeadings = liveHeadings.filter((heading, index) => index !== 0 || heading.level !== 1);
+  const headings = orderedHeadings.length > 0 ? orderedHeadings : liveHeadings;
+
+  const findBlock = (blockId: string) =>
+    scrollRef.current?.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`);
+
+  const updateActiveHeading = () => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const top = scroll.getBoundingClientRect().top + 96;
+    let active: string | null = headings[0]?.blockId ?? null;
+    for (const heading of headings) {
+      const block = findBlock(heading.blockId);
+      if (!block || block.getBoundingClientRect().top > top) break;
+      active = heading.blockId;
+    }
+    if (scroll.scrollHeight > scroll.clientHeight && scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2) {
+      active = headings.at(-1)?.blockId ?? null;
+    }
+    setActiveHeadingId(active);
+  };
+
+  useLayoutEffect(() => {
+    const paper = editor?.view.dom;
+    const rail = railRef.current;
+    if (!paper || !rail || mode !== 'editor') return;
+
+    const cards = [...rail.querySelectorAll<HTMLElement>('[data-comment-block]')];
+    const layout = () => {
+      const anchors = new Map<string, HTMLElement>();
+      for (const block of paper.querySelectorAll<HTMLElement>('[data-block-id]')) {
+        const id = block.dataset.blockId;
+        if (id && !anchors.has(id)) anchors.set(id, block);
+      }
+      if (!rail.clientWidth) return;
+      const top = rail.getBoundingClientRect().top;
+      const positions = cards.map((card) => {
+        const anchor = anchors.get(card.dataset.commentBlock ?? '');
+        return { card, y: anchor ? anchor.getBoundingClientRect().top - top : paper.offsetHeight };
+      }).sort((a, b) => a.y - b.y);
+      let bottom = 0;
+      for (const { card, y } of positions) {
+        const offset = Math.max(y, bottom);
+        card.style.top = `${offset}px`;
+        bottom = offset + card.offsetHeight + 8;
+      }
+      rail.style.height = `${bottom}px`;
+    };
+
+    layout();
+    const observer = new ResizeObserver(layout);
+    observer.observe(paper);
+    observer.observe(rail);
+    for (const card of cards) observer.observe(card);
+    const contentObserver = new MutationObserver(layout);
+    contentObserver.observe(paper, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      contentObserver.disconnect();
+    };
+  }, [comments, editor, liveHeadings, mode]);
+
+  const unansweredAsks = useMemo(
+    () => blocks.flatMap((block) => (block.asks ?? [])
+      .filter((ask) => !ask.chosenValue)
+      .map((ask) => ({ blockId: block.blockId, askId: ask.askId }))),
+    [blocks],
+  );
+
+  const scrollToBlock = (blockId: string, block: ScrollLogicalPosition = 'start') => {
+    findBlock(blockId)?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      block,
     });
-    for (const c of openComments) {
-      if (c.anchor.kind === 'block') {
-        const el = root.querySelector(`[data-block-id="${c.anchor.blockId}"]`);
-        el?.setAttribute('data-commented-block', 'true');
-      }
-    }
-  }, [openComments, mode, toolbarTick]);
-
-  const unansweredAsks = useMemo(() => {
-    const items: Array<{ blockId: string; askId: string }> = [];
-    for (const b of blocks) {
-      for (const a of b.asks ?? []) {
-        if (!a.chosenValue) items.push({ blockId: b.blockId, askId: a.askId });
-      }
-    }
-    return items;
-  }, [blocks]);
-
-  const effectiveActiveHeadingId =
-    activeHeadingId ??
-    liveHeadings.find((h) => h.level >= 2)?.blockId ??
-    liveHeadings[0]?.blockId ??
-    null;
-
-  const scrollToBlock = (blockId: string) => {
-    const el = scrollRef.current?.querySelector(`[data-block-id="${blockId}"]`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setActiveHeadingId(blockId);
     setShowOutline(false);
   };
 
-  const handleEditorMouseUp = () => {
-    if (mode !== 'editor') return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) {
-      setSelectionPop(null);
-      return;
-    }
-    const text = sel.toString().trim();
-    if (text.length < 2) {
-      setSelectionPop(null);
-      return;
-    }
-    const findBlockId = (node: Node | null): string | null => {
-      const el = node instanceof Element ? node : node?.parentElement;
-      return el?.closest('[data-block-id]')?.getAttribute('data-block-id') ?? null;
+  useEffect(() => {
+    if (!editor || mode !== 'editor') return;
+    const onSelectionChange = () => {
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) {
+        setSelectionPop(null);
+        return;
+      }
+
+      const range = selection.getRangeAt(0);
+      const findAnchor = (node: Node) => {
+        const element = node instanceof Element ? node : node.parentElement;
+        return element?.closest('[data-block-id]');
+      };
+      const anchor = findAnchor(range.startContainer);
+      const end = findAnchor(range.endContainer);
+      const blockId = anchor?.getAttribute('data-block-id');
+      const quote = selection.toString().trim();
+      if (!anchor || !end || !editor.view.dom.contains(anchor) || !editor.view.dom.contains(end) || !blockId || !quote) {
+        setSelectionPop(null);
+        return;
+      }
+
+      const rect = range.getClientRects()[0];
+      const bounds = scrollRef.current?.getBoundingClientRect();
+      if (!rect || !bounds || rect.top < bounds.top || rect.top >= bounds.bottom) {
+        setSelectionPop(null);
+        return;
+      }
+      setSelectionPop({
+        x: Math.min(bounds.right - 74, Math.max(bounds.left + 74, rect.left + rect.width / 2)),
+        y: Math.max(bounds.top + 4, rect.top - 36),
+        blockId,
+        quote: quote.slice(0, 220),
+      });
     };
-    const anchorBlockId = findBlockId(sel.anchorNode);
-    const focusBlockId = findBlockId(sel.focusNode);
-    if (!anchorBlockId && !focusBlockId) {
-      setSelectionPop(null);
-      return;
-    }
-    const crossBlock = Boolean(anchorBlockId && focusBlockId && anchorBlockId !== focusBlockId);
-    const primaryBlockId = anchorBlockId ?? focusBlockId!;
-    const rect = sel.getRangeAt(0).getBoundingClientRect();
-    setSelectionPop({
-      x: rect.left + rect.width / 2,
-      y: Math.max(48, rect.top - 36),
-      blockId: primaryBlockId,
-      quote: `${crossBlock ? '[跨段] ' : ''}${text}`.slice(0, 220),
-    });
-  };
+
+    const scroll = scrollRef.current;
+    document.addEventListener('selectionchange', onSelectionChange);
+    scroll?.addEventListener('scroll', onSelectionChange, { passive: true });
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange);
+      scroll?.removeEventListener('scroll', onSelectionChange);
+    };
+  }, [editor, mode]);
 
   const handleXmlUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     const xml = await file.text();
-    await onCommitEdit({ kind: 'doc_xml_replace', xml });
-    setStatusNotice(`已导入 ${file.name}`);
+    const saved = await onCommitEdit({ kind: 'doc_xml_replace', xml });
+    setStatusNotice(saved?.payload.kind === 'document' && saved.payload.xml === xml
+      ? `已导入 ${file.name}`
+      : '导入失败，请检查当前版本后重试。');
   };
 
   const handleWhiteboardUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -360,6 +444,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     const level = Number(val.slice(1)) as 1 | 2 | 3 | 4;
     editor.chain().focus().setHeading({ level }).run();
   };
+
+  const activeAlignment = editor?.getAttributes(editor.isActive('heading') ? 'heading' : 'paragraph').textAlign ?? 'left';
 
   const setTextAlign = (align: 'left' | 'center' | 'right') => {
     if (!editor) return;
@@ -437,11 +523,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
     const blockId = c.anchor.kind === 'block' ? c.anchor.blockId : undefined;
     return (
-      <div
-        key={c.id}
+      <button
+        type="button"
         className="adk-doc-inline-thread"
-        style={{ marginTop: 0, cursor: blockId ? 'pointer' : undefined }}
-        onClick={() => blockId && scrollToBlock(blockId)}
+        onClick={() => blockId && scrollToBlock(blockId, 'center')}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
           <span
@@ -457,7 +542,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
             {quote ? quote.slice(0, 30) : '段落批注'}
           </span>
           <span className={`adk-badge ${c.waitingOn === 'agent' ? 'adk-badge-accent' : 'adk-badge-warn'}`}>
-            {c.waitingOn === 'agent' ? '待 Agent' : 'Waiting on you'}
+            {c.status === 'resolved' ? '已解决' : c.waitingOn === 'agent' ? '待 Agent' : '待你回复'}
           </span>
         </div>
         {c.body && <div style={{ color: 'var(--adk-ink)', fontSize: 12 }}>{c.body}</div>}
@@ -467,7 +552,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
             {lastReply.body}
           </div>
         )}
-      </div>
+      </button>
     );
   };
 
@@ -476,7 +561,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       {/* Artideck Single-Row Icon Toolbar */}
       <div className="adk-doc-toolbar">
         {mode === 'editor' && editor ? (
-          <div className="adk-doc-toolbar-group" style={{ flexWrap: 'nowrap', flex: '1 1 auto', minWidth: 0 }}>
+          <div className="adk-doc-toolbar-group adk-doc-format" role="group" aria-label="文档格式">
             <select
               className="adk-tool-select"
               aria-label="段落类型"
@@ -640,6 +725,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               type="button"
               className="adk-tool-btn"
               title="左对齐"
+              data-active={activeAlignment === 'left'}
               onClick={() => setTextAlign('left')}
             >
               <ToolIcon>
@@ -650,6 +736,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               type="button"
               className="adk-tool-btn"
               title="居中"
+              data-active={activeAlignment === 'center'}
               onClick={() => setTextAlign('center')}
             >
               <ToolIcon>
@@ -660,6 +747,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               type="button"
               className="adk-tool-btn"
               title="右对齐"
+              data-active={activeAlignment === 'right'}
               onClick={() => setTextAlign('right')}
             >
               <ToolIcon>
@@ -667,35 +755,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               </ToolIcon>
             </button>
 
-            <span className="adk-tool-sep" />
-
-            <button type="button" className="adk-tool-btn" title="插入提示块 Note" onClick={() => insertBlock('docAlert')}>
-              + Note
-            </button>
-            <button type="button" className="adk-tool-btn" title="插入 Mermaid 图" onClick={() => insertBlock('docMermaid')}>
-              + Mermaid
-            </button>
-            <button type="button" className="adk-tool-btn" title="插入数据图表" onClick={() => insertBlock('docChart')}>
-              + Chart
-            </button>
-
-            {statusNotice && (
-              <span className="adk-badge adk-badge-accent" style={{ marginLeft: 4 }}>
-                {statusNotice}
-              </span>
-            )}
           </div>
-        ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--adk-ink-2)' }}>
-              Artideck LiteXML 源码编辑
-            </span>
-            {statusNotice && <span className="adk-badge adk-badge-accent">{statusNotice}</span>}
-          </div>
-        )}
+        ) : <span className="adk-doc-source-label">LiteXML</span>}
 
-        {/* Compact Right Actions: Overflow Menu + Mode Toggle */}
-        <div className="adk-doc-toolbar-group" style={{ position: 'relative', flexShrink: 0 }}>
+        <div className="adk-doc-toolbar-group adk-doc-actions" ref={menuRef}>
           <input
             ref={xmlFileInputRef}
             type="file"
@@ -711,93 +774,65 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
             onChange={(e) => void handleWhiteboardUpload(e)}
           />
 
+          {mode === 'editor' && headings.length > 0 && (
+            <button
+              type="button"
+              className="adk-tool-btn"
+              title="大纲"
+              aria-expanded={showOutline}
+              onClick={() => {
+                setShowMoreMenu(false);
+                setShowOutline((visible) => !visible);
+              }}
+            >
+              <IconDocument size={14} />
+            </button>
+          )}
           <button
             type="button"
             className={`adk-tool-btn ${showMoreMenu ? 'adk-btn-accent' : ''}`}
-            title="插入更多块、大纲与导入导出"
+            title="插入与导入导出"
+            aria-expanded={showMoreMenu}
             onClick={() => {
               setShowOutline(false);
               setShowMoreMenu((v) => !v);
             }}
           >
             <ToolIcon>
-              <circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
-              <circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none" />
-              <circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
+              <path d="M3 8h10M8 3v10" />
             </ToolIcon>
           </button>
 
           {showMoreMenu && (
-            <div
-              className="adk-doc-card"
-              style={{
-                position: 'absolute',
-                top: 32,
-                right: 78,
-                zIndex: 45,
-                padding: 4,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2,
-                minWidth: 162,
-              }}
-            >
+            <div className="adk-doc-card adk-doc-menu">
               {mode === 'editor' && editor && (
                 <>
-                  <button
-                    type="button"
-                    className="adk-btn adk-btn-ghost adk-btn-sm"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      setShowMoreMenu(false);
-                      insertBlock('docMathBlock');
-                    }}
-                  >
-                    + 公式块 (LaTeX)
-                  </button>
-                  <button
-                    type="button"
-                    className="adk-btn adk-btn-ghost adk-btn-sm"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      setShowMoreMenu(false);
-                      insertBlock('codeBlock');
-                    }}
-                  >
-                    + 代码块
-                  </button>
-                  <button
-                    type="button"
-                    className="adk-btn adk-btn-ghost adk-btn-sm"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      setShowMoreMenu(false);
-                      insertBlock('horizontalRule');
-                    }}
-                  >
-                    + 分割线
-                  </button>
-                  <div style={{ height: 1, background: 'var(--adk-line-soft)', margin: '2px 4px' }} />
+                  {([
+                    ['docAlert', '提示块'],
+                    ['docMermaid', 'Mermaid 图'],
+                    ['docChart', '数据图表'],
+                    ['docMathBlock', '公式块'],
+                    ['codeBlock', '代码块'],
+                    ['horizontalRule', '分割线'],
+                  ] as const).map(([type, label]) => (
+                    <button
+                      key={type}
+                      type="button"
+                      className="adk-btn adk-btn-ghost adk-btn-sm"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        insertBlock(type);
+                      }}
+                    >
+                      + {label}
+                    </button>
+                  ))}
+                  <hr />
                 </>
-              )}
-              {liveHeadings.length > 0 && mode === 'editor' && (
-                <button
-                  type="button"
-                  className="adk-btn adk-btn-ghost adk-btn-sm"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    setShowMoreMenu(false);
-                    setShowOutline((v) => !v);
-                  }}
-                >
-                  <IconDocument size={12} />
-                  大纲目录 ({liveHeadings.length})
-                </button>
               )}
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
-                style={{ justifyContent: 'flex-start' }}
                 onClick={() => {
                   setShowMoreMenu(false);
                   xmlFileInputRef.current?.click();
@@ -808,7 +843,6 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
-                style={{ justifyContent: 'flex-start' }}
                 onClick={() => {
                   setShowMoreMenu(false);
                   wbFileInputRef.current?.click();
@@ -816,11 +850,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               >
                 挂载白板 JSON
               </button>
-              <div style={{ height: 1, background: 'var(--adk-line-soft)', margin: '2px 4px' }} />
+              <hr />
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
-                style={{ justifyContent: 'flex-start' }}
                 onClick={() => {
                   setShowMoreMenu(false);
                   triggerDownload(
@@ -836,7 +869,6 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
-                style={{ justifyContent: 'flex-start' }}
                 onClick={() => {
                   setShowMoreMenu(false);
                   triggerDownload(
@@ -867,6 +899,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 onClick={() => {
                   setSelectionPop(null);
                   setShowMoreMenu(false);
+                  setShowOutline(false);
                   if (m === 'xml' && editor) {
                     const liveXml = tiptapJsonToDocXml(editor.getJSON());
                     setXmlDraft(liveXml);
@@ -880,23 +913,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           </div>
 
           {showOutline && (
-            <div
-              className="adk-doc-card"
-              style={{
-                position: 'absolute',
-                top: 34,
-                right: 0,
-                zIndex: 45,
-                width: 260,
-                maxHeight: 320,
-                overflowY: 'auto',
-                padding: 8,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2,
-              }}
-            >
-              {liveHeadings.map((h) => (
+            <nav className="adk-doc-card adk-doc-menu adk-doc-menu-outline" aria-label="文档大纲">
+              {headings.map((h) => (
                 <button
                   key={h.blockId}
                   type="button"
@@ -912,12 +930,13 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                   {h.text}
                 </button>
               ))}
-            </div>
+            </nav>
           )}
         </div>
       </div>
 
-      {/* Main Content */}
+      {statusNotice && <div className="adk-doc-status" role="status">{statusNotice}</div>}
+
       {mode === 'xml' ? (
         <div className="adk-doc-scroll" style={{ padding: 20 }}>
           <div style={{ maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -929,8 +948,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 type="button"
                 className="adk-btn adk-btn-primary adk-btn-sm"
                 onClick={async () => {
-                  lastCommittedXmlRef.current = xmlDraft;
-                  await onCommitEdit({ kind: 'doc_xml_replace', xml: xmlDraft });
+                  if (!await saveDocument(xmlDraft)) return;
                   if (editor) {
                     const nextDoc = docXmlToTiptapJson(xmlDraft);
                     editor.commands.setContent(nextDoc, false);
@@ -960,69 +978,67 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
         <div
           ref={scrollRef}
           className="adk-doc-scroll"
-          onMouseUp={handleEditorMouseUp}
+          onScroll={updateActiveHeading}
         >
-          <div className="adk-doc-reader-wrap">
-            {/* Left Sticky Live TOC */}
-            <aside className="adk-doc-toc">
-              {liveHeadings
-                .filter((h) => h.level >= 1 && h.level <= 4)
-                .map((h) => (
+          <div className="adk-doc-reader-wrap" data-has-comments={comments.length > 0}>
+            {headings.length > 0 && (
+              <nav className="adk-doc-toc" aria-label="目录">
+                {headings.map((h) => (
                   <button
                     key={h.blockId}
                     type="button"
                     className="adk-doc-toc-item"
-                    data-active={effectiveActiveHeadingId === h.blockId}
-                    style={{ paddingLeft: Math.max(0, h.level - 2) * 12 + 6 }}
+                    data-level={h.level}
+                    aria-current={(activeHeadingId ?? headings[0]?.blockId) === h.blockId ? 'location' : undefined}
                     onClick={() => scrollToBlock(h.blockId)}
-                    title={h.text}
                   >
-                    {h.text}
+                    <span>{h.text}</span>
                   </button>
                 ))}
-            </aside>
+              </nav>
+            )}
 
-            {/* Center Continuous Always-Editable Artideck Canvas */}
             <main className="adk-doc-paper adk-doc-prosemirror">
               <EditorContent editor={editor} />
             </main>
 
-            {/* Right Margin Comment Threads Rail */}
-            {(openComments.length > 0 || resolvedComments.length > 0) && (
-              <aside className="adk-doc-margin-rail">
-                {openComments.map((c) => renderCommentCard(c))}
-
-                {resolvedComments.map((c) => {
-                  const quote = 'quote' in c.anchor ? c.anchor.quote : undefined;
-                  const isOpen = expandedResolved.has(c.id);
-                  return (
-                    <div key={c.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <aside className="adk-doc-margin-rail" aria-label="段落批注" ref={railRef}>
+              {comments.map((comment) => {
+                if (comment.anchor.kind !== 'block') return null;
+                const resolved = comment.status === 'resolved';
+                const expanded = expandedResolved.has(comment.id);
+                return (
+                  <div
+                    key={comment.id}
+                    className="adk-doc-margin-comment"
+                    data-comment-block={comment.anchor.blockId}
+                  >
+                    {resolved && (
                       <button
                         type="button"
                         className="adk-doc-resolved-pill"
+                        aria-expanded={expanded}
                         onClick={() =>
                           setExpandedResolved((prev) => {
                             const next = new Set(prev);
-                            if (next.has(c.id)) next.delete(c.id);
-                            else next.add(c.id);
+                            if (expanded) next.delete(comment.id);
+                            else next.add(comment.id);
                             return next;
                           })
                         }
                       >
-                        <span style={{ color: '#16a34a' }}>✓</span>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          已解决 · {quote ? quote.slice(0, 24) : c.body?.slice(0, 24) || '批注'}
-                        </span>
+                        <IconCheck size={12} />
+                        <span>已解决 · {comment.anchor.quote || comment.body || '批注'}</span>
                       </button>
-                      {isOpen && renderCommentCard(c)}
-                    </div>
-                  );
-                })}
-              </aside>
-            )}
+                    )}
+                    {(!resolved || expanded) && renderCommentCard(comment)}
+                  </div>
+                );
+              })}
+            </aside>
           </div>
 
-          {unansweredAsks.length > 0 && (
+          {unansweredAsks[0] && (
             <div className="adk-doc-bottom-pill adk-tabular">
               <span style={{ color: 'var(--adk-ink-2)', fontWeight: 500 }}>
                 {unansweredAsks.length} 个问题
@@ -1030,7 +1046,14 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               <button
                 type="button"
                 className="adk-doc-bottom-pill-btn"
-                onClick={() => scrollToBlock(unansweredAsks[0]!.blockId)}
+                onClick={() => {
+                  const next = unansweredAsks[0];
+                  if (!next) return;
+                  scrollToBlock(next.blockId, 'center');
+                  findBlock(next.blockId)?.querySelector<HTMLButtonElement>(
+                    `[data-ask-id="${CSS.escape(next.askId)}"]`,
+                  )?.focus({ preventScroll: true });
+                }}
               >
                 前往选择
               </button>
@@ -1045,8 +1068,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           type="button"
           className="adk-doc-selection-popover"
           style={{ left: selectionPop.x, top: selectionPop.y, transform: 'translateX(-50%)' }}
-          onMouseDown={(e) => {
-            e.preventDefault();
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
             onRequestComment({
               kind: 'block',
               blockId: selectionPop.blockId,

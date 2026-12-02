@@ -2,17 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import { injectIframeBridge } from '../../shared/iframe-bridge.js';
 import type { UserEditOperation } from '../../shared/protocol.js';
 import type {
+  ArtboardGroup,
   ArtboardPayload,
   Artifact,
   CommentAnchor,
   DiagnosticItem,
 } from '../../shared/schema.js';
-import { IconCheck, IconDownload, IconExpand } from './CraftIcons.js';
+import { IconCheck, IconDownload, IconExpand, IconPin } from './CraftIcons.js';
 
 interface ArtboardViewProps {
   artifact: Artifact;
   payload: ArtboardPayload;
   pinMode: boolean;
+  onTogglePinMode: () => void;
+  onSubmitRound: () => Promise<void>;
+  submitting: boolean;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
   onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
@@ -22,6 +26,9 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
   artifact,
   payload,
   pinMode,
+  onTogglePinMode,
+  onSubmitRound,
+  submitting,
   onCommitEdit,
   onRequestComment,
   onReportDiagnostics,
@@ -37,6 +44,8 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
   const [showToolbarMenu, setShowToolbarMenu] = useState(false);
   const [tweakProp, setTweakProp] = useState('color');
   const [tweakVal, setTweakVal] = useState('');
+  const [handMode, setHandMode] = useState(false);
+  const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
   const runtimeIssuesRef = useRef<DiagnosticItem[]>([]);
 
@@ -57,7 +66,8 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
         type?: string;
         payload?: Record<string, unknown>;
       };
-      if (!msg || msg.source !== 'dsh-craft-iframe' || !msg.variantId) return;
+      if (!msg || msg.source !== 'dsh-craft-iframe' || !msg.variantId ||
+        e.source !== iframeRefs.current.get(msg.variantId)?.contentWindow) return;
 
       if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
         const selector = String(msg.payload.selector ?? 'body');
@@ -160,7 +170,14 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
     (e) => pageNodeIds.has(e.from) || pageNodeIds.has(e.to),
   );
   const isFlowCanvas = !expandedVariantId && pageEdges.length > 0 && pageVariants.length > 0;
-  const chosenCount = payload.selectedVariantId ? 1 : 0;
+  const chooseGroups = payload.groups.filter((group) => group.mode === 'choose');
+  const hadLegacyChoice = chooseGroups.length === 0 && payload.variants.some((variant) =>
+    !payload.groups.some((group) => group.variantIds.includes(variant.id)));
+  const choiceCount = chooseGroups.length || Number(hadLegacyChoice);
+  const chosenCount = chooseGroups.length
+    ? chooseGroups.filter((group) => group.selectedVariantId ||
+        group.variantIds.includes(payload.selectedVariantId ?? '')).length
+    : Number(Boolean(payload.selectedVariantId && hadLegacyChoice));
 
   const groupedVariantIds = new Set(payload.groups.flatMap((g) => g.variantIds));
   const activeGroups = payload.groups
@@ -171,8 +188,11 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
     .filter((entry) => entry.variants.length > 0);
   const ungroupedVariants = visibleVariants.filter((v) => !groupedVariantIds.has(v.id));
 
-  const renderVariantItem = (v: (typeof visibleVariants)[number]) => {
-    const isSelected = payload.selectedVariantId === v.id;
+  const renderVariantItem = (v: (typeof visibleVariants)[number], group?: ArtboardGroup) => {
+    const isChoice = !group || group.mode === 'choose';
+    const isSelected = isChoice && (group?.selectedVariantId ?? payload.selectedVariantId) === v.id;
+    const recommended = v.recommended || group?.recommendedVariantId === v.id;
+    const canChoose = isChoice && payload.roundStatus === 'draft';
     const isExpanded = expandedVariantId === v.id;
     const wrappedHtml = injectIframeBridge(v.html, {
       variantId: v.id,
@@ -187,23 +207,19 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
       <div key={v.id} className="adk-variant-outer">
         {/* Artideck clean radio header row OUTSIDE & ABOVE card */}
         <div className="adk-variant-radio-bar">
-          <button
-            type="button"
-            onClick={() => void onCommitEdit({ kind: 'artboard_select', variantId: v.id })}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              minWidth: 0,
-              background: 'transparent',
-              border: 0,
-              padding: 0,
-              cursor: 'pointer',
-              color: 'var(--adk-ink)',
-              textAlign: 'left',
-            }}
-          >
-            <span className="adk-radio-dot" data-checked={isSelected} />
+          <div className="adk-variant-title">
+            {isChoice && (
+              <button
+                type="button"
+                className="adk-variant-choice"
+                aria-label={`选择 ${v.title}`}
+                aria-pressed={isSelected}
+                disabled={!canChoose}
+                onClick={() => void onCommitEdit({ kind: 'artboard_select', variantId: v.id, groupId: group?.id })}
+              >
+                <span className="adk-radio-dot" data-checked={isSelected} />
+              </button>
+            )}
             <strong
               style={{
                 fontSize: 13,
@@ -215,10 +231,9 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
             >
               {v.title}
             </strong>
-            {v.recommended && <span className="adk-badge adk-badge-accent">推荐</span>}
-            {v.deviceFrame === 'phone' && <span className="adk-badge">iOS</span>}
+            {recommended && <span className="adk-badge adk-badge-accent">推荐</span>}
             {commentCount > 0 && <span className="adk-badge adk-badge-warn">{commentCount} 批注</span>}
-          </button>
+          </div>
 
           <button
             type="button"
@@ -245,14 +260,8 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
             </div>
           )}
 
-          <div
-            style={{
-              padding: v.deviceFrame === 'phone' ? 18 : 0,
-              display: 'flex',
-              justifyContent: 'center',
-              background: v.deviceFrame === 'phone' ? 'var(--adk-surface-subtle)' : '#ffffff',
-            }}
-          >
+          <div className="adk-artboard-preview" data-device={v.deviceFrame} style={{ maxWidth: v.w }}>
+
             <iframe
               ref={(el) => {
                 if (el) iframeRefs.current.set(v.id, el);
@@ -261,18 +270,10 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
               title={v.title}
               sandbox="allow-scripts"
               srcDoc={wrappedHtml}
-              style={{
-                width: v.deviceFrame === 'phone' ? 402 : '100%',
-                height:
-                  v.deviceFrame === 'phone'
-                    ? 560
-                    : isExpanded
-                      ? Math.min(Math.max(v.h, 460), 740)
-                      : Math.min(Math.max(v.h, 320), 580),
-                border: v.deviceFrame === 'phone' ? '8px solid #27272a' : '0',
-                borderRadius: v.deviceFrame === 'phone' ? 32 : 0,
-                background: '#ffffff',
-              }}
+              style={{ width: v.w, height: v.h, zoom: `min(1, calc(100cqw / ${v.w}px))` }}
+              onLoad={(event) => event.currentTarget.contentWindow?.postMessage(
+                { target: 'dsh-craft-iframe', type: 'SET_INSPECT_MODE', enabled: pinMode }, '*',
+              )}
             />
           </div>
         </div>
@@ -282,31 +283,54 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
 
   return (
     <div
-      className="adk-scroll-area adk-dot-canvas"
-      style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
+      className="adk-scroll-area adk-artboard-workspace"
+      data-hand={handMode}
+      onPointerDown={(event) => {
+        if (!handMode || event.button !== 0 || event.target instanceof Element &&
+          event.target.closest('button,select,input,.adk-artboard-float-bar')) return;
+        const canvas = event.currentTarget;
+        dragRef.current = { x: event.clientX, y: event.clientY, left: canvas.scrollLeft, top: canvas.scrollTop };
+        canvas.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const drag = dragRef.current;
+        if (!drag) return;
+        event.currentTarget.scrollLeft = drag.left + drag.x - event.clientX;
+        event.currentTarget.scrollTop = drag.top + drag.y - event.clientY;
+      }}
+      onLostPointerCapture={() => { dragRef.current = null; }}
     >
       {/* Artideck Floating Top Frosted Pill Bar */}
       <div className="adk-artboard-float-bar-wrap">
         <div className="adk-artboard-float-bar" style={{ position: 'relative' }}>
           {payload.pages && payload.pages.length > 0 && (
-            <div className="adk-seg">
-              {payload.pages.map((pg) => (
-                <button
-                  key={pg.id}
-                  type="button"
-                  className="adk-seg-btn"
-                  data-active={activePage === pg.id}
-                  onClick={() => void onCommitEdit({ kind: 'artboard_select_page', pageId: pg.id })}
-                >
-                  {pg.name}
-                </button>
-              ))}
-            </div>
+            <select
+              className="adk-tool-select"
+              aria-label="画板页面"
+              value={activePage}
+              onChange={(event) => {
+                setExpandedVariantId(null);
+                setPickedElement(null);
+                void onCommitEdit({ kind: 'artboard_select_page', pageId: event.target.value });
+              }}
+            >
+              {payload.pages.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
+            </select>
           )}
 
-          <span className={`adk-badge ${payload.roundStatus === 'submitted' ? 'adk-badge-ok' : ''}`}>
-            {payload.roundStatus === 'submitted' ? '已提交' : '方案选型中'}
-          </span>
+          <span className="adk-tool-sep" />
+          <button type="button" className="adk-tool-btn" aria-pressed={!handMode && !pinMode} data-active={!handMode && !pinMode} onClick={() => {
+            setHandMode(false);
+            if (pinMode) onTogglePinMode();
+          }}>选择</button>
+          <button type="button" className="adk-tool-btn" aria-pressed={handMode} data-active={handMode} onClick={() => {
+            setHandMode(true);
+            if (pinMode) onTogglePinMode();
+          }}>抓手</button>
+          <button type="button" className="adk-tool-btn" title="画板评论" aria-pressed={pinMode} data-active={pinMode} onClick={() => {
+            setHandMode(false);
+            onTogglePinMode();
+          }}><IconPin size={14} /></button>
 
           {payload.roundStatus === 'submitted' && (
             <button
@@ -414,12 +438,12 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
         </div>
       )}
 
-      {payload.edges.length > 0 && (
+      {pageEdges.length > 0 && (
         <div className="adk-note-callout" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <strong style={{ fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.75 }}>
             Flow
           </strong>
-          {payload.edges.map((e, i) => (
+          {pageEdges.map((e, i) => (
             <span key={i} className="adk-badge">
               {e.from} → {e.label ? `${e.label} → ` : ''}
               {e.to}
@@ -696,6 +720,16 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
             <div className="adk-artboard-group-head">
               <span className="adk-badge adk-badge-dark">{group.id}</span>
               <strong style={{ fontSize: 14, color: 'var(--adk-ink)' }}>{group.title}</strong>
+              {group.mode === 'choose' && group.recommendedVariantId && payload.roundStatus === 'draft' && (
+                <button
+                  type="button"
+                  className="adk-btn adk-btn-ghost adk-btn-sm"
+                  onClick={() => {
+                    const variantId = group.recommendedVariantId;
+                    if (variantId) void onCommitEdit({ kind: 'artboard_select', variantId, groupId: group.id });
+                  }}
+                >按推荐</button>
+              )}
               {group.verdict && (
                 <span className={`adk-badge ${group.verdict === 'pass' ? 'adk-badge-ok' : group.verdict === 'reject' ? 'adk-badge-warn' : ''}`}>
                   {group.verdict}
@@ -706,7 +740,7 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
               className="adk-artboard-grid"
               style={expandedVariantId ? { gridTemplateColumns: '1fr' } : undefined}
             >
-              {variants.map(renderVariantItem)}
+              {variants.map((variant) => renderVariantItem(variant, group))}
             </div>
           </section>
         ))}
@@ -716,36 +750,30 @@ export const ArtboardView: React.FC<ArtboardViewProps> = ({
             className="adk-artboard-grid"
             style={expandedVariantId ? { gridTemplateColumns: '1fr' } : undefined}
           >
-            {ungroupedVariants.map(renderVariantItem)}
+            {ungroupedVariants.map((variant) => renderVariantItem(variant))}
           </div>
         )}
       </div>
       )}
 
-      <div className="adk-floating-dock-wrap">
-        <div className="adk-floating-dock adk-tabular">
-          <span style={{ fontWeight: 600 }}>
-            {payload.variants.find((v) => v.id === payload.selectedVariantId)?.title ?? '未选择方案'}
-          </span>
-          <span style={{ color: 'var(--adk-muted)' }}>·</span>
-          <span style={{ color: chosenCount > 0 ? 'var(--adk-accent)' : 'var(--adk-muted)', fontWeight: 500 }}>
-            {chosenCount} / 1 chosen
-          </span>
-          {payload.variants.some((v) => v.recommended) && (
-            <button
-              type="button"
-              className="adk-btn adk-btn-sm"
-              style={{ borderRadius: 999, padding: '2px 10px' }}
-              onClick={() => {
-                const rec = payload.variants.find((v) => v.recommended);
-                if (rec) void onCommitEdit({ kind: 'artboard_select', variantId: rec.id });
-              }}
-            >
-              按推荐
-            </button>
-          )}
+        <div className="adk-floating-dock-wrap">
+          <div className="adk-floating-dock adk-tabular">
+            <span>{artifact.title}</span>
+            {choiceCount > 0 && <span>已选 {chosenCount}/{choiceCount}</span>}
+            {payload.roundStatus === 'submitted' ? (
+              <span>已提交</span>
+            ) : (
+              <button
+                type="button"
+                className="adk-btn adk-btn-primary adk-btn-sm"
+                disabled={submitting}
+                onClick={() => void onSubmitRound()}
+              >
+                {submitting ? '提交中…' : '提交'}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
     </div>
   );
 };

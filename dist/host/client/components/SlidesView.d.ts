@@ -5,6 +5,8 @@ interface SlidesViewProps {
     artifact: Artifact;
     payload: SlidesPayload;
     pinMode: boolean;
+    onTogglePinMode: () => void;
+    onToggleAdjustments: () => void;
     autoWhiteboards?: Record<string, unknown>;
     selectedSlideId: string | null;
     selectedBlockId: string | null;

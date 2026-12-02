@@ -149,6 +149,11 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             artifact={art}
             payload={art.payload}
             pinMode={pinMode}
+            onTogglePinMode={() => setPinMode((enabled) => !enabled)}
+            onToggleAdjustments={() => {
+              setDrawerOpen(sidebarTab !== 'tweaks' || !drawerOpen);
+              setSidebarTab('tweaks');
+            }}
             autoWhiteboards={autoWhiteboards}
             selectedSlideId={selectedSlideId ?? art.payload.slides[0]?.slideId ?? null}
             selectedBlockId={selectedBlockId}
@@ -172,6 +177,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
             onReportDiagnostics={reportDiagnostics}
+            onTogglePinMode={() => setPinMode((enabled) => !enabled)}
+            onSubmitRound={handleSubmitFeedback}
+            submitting={submitting}
           />
         );
       case 'html':
@@ -204,6 +212,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             pinMode={pinMode}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
+            onTogglePinMode={() => setPinMode((enabled) => !enabled)}
           />
         );
       case 'verify':
@@ -272,7 +281,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-          {artifact?.payload.kind !== 'document' && (
+          {artifact?.payload.kind === 'html' && (
             <button
               type="button"
               className={`adk-btn adk-btn-sm ${pinMode ? 'adk-btn-accent' : ''}`}
@@ -429,7 +438,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         )}
       </div>
 
-      <div className="adk-modal-footer">
+      {(artifact?.payload.kind !== 'artboard' || submitMessage) && <div className="adk-modal-footer">
         <div
           style={{
             fontSize: 12,
@@ -442,7 +451,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         >
           {submitMessage ?? '所有编辑与批注已即时保存；就绪后可提交给 Agent 处理。'}
         </div>
-        <button
+        {artifact?.payload.kind !== 'artboard' && <button
           type="button"
           className="adk-btn adk-btn-primary"
           disabled={!artifact || submitting}
@@ -450,8 +459,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         >
           <IconCheck size={12} />
           {submitting ? '提交中...' : '提交反馈'}
-        </button>
-      </div>
+        </button>}
+      </div>}
     </div>
   );
 };

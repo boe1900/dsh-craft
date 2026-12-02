@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import {
@@ -91,6 +92,7 @@ const BLOCK_ATTR_TYPES = [
 ];
 
 const dedupKey = new PluginKey('adkBlockIdDedup');
+export const docCommentBlocksKey = new PluginKey<ReadonlySet<string>>('adkDocCommentBlocks');
 
 export const ArtideckBlockAttrExtension = Extension.create({
   name: 'artideckBlockAttrs',
@@ -117,6 +119,26 @@ export const ArtideckBlockAttrExtension = Extension.create({
 
   addProseMirrorPlugins() {
     return [
+      new Plugin({
+        key: docCommentBlocksKey,
+        state: {
+          init: () => new Set<string>(),
+          apply: (transaction, ids) => transaction.getMeta(docCommentBlocksKey) ?? ids,
+        },
+        props: {
+          decorations(state) {
+            const ids = docCommentBlocksKey.getState(state);
+            if (!ids?.size) return null;
+            const decorations: Decoration[] = [];
+            state.doc.forEach((node, pos) => {
+              if (ids.has(node.attrs.blockId)) {
+                decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: 'adk-doc-commented' }));
+              }
+            });
+            return DecorationSet.create(state.doc, decorations);
+          },
+        },
+      }),
       new Plugin({
         key: dedupKey,
         appendTransaction(transactions, _oldState, newState) {
@@ -336,21 +358,12 @@ const DocRefView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
   );
 };
 
-const DocAskView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<DocEditorBridge> }> = ({
-  node,
-  editor,
-  getPos,
-  updateAttributes,
-  bridgeRef,
-  selected,
-}) => {
+const DocAskView: React.FC<NodeViewProps> = ({ node, updateAttributes, selected }) => {
   const askId = String(node.attrs.askId ?? 'ask');
   const prompt = String(node.attrs.prompt ?? '');
   const recommend = String(node.attrs.recommend ?? '');
-  const chosenAttr = String(node.attrs.chosen ?? '');
-  const stored = bridgeRef.current.getAsks?.()?.find((a) => a.askId === askId);
-  const chosen = stored?.chosenValue || chosenAttr;
-  const submitted = Boolean(stored?.submitted || node.attrs.submitted);
+  const chosen = String(node.attrs.chosen ?? '');
+  const submitted = Boolean(node.attrs.submitted);
 
   const options = useMemo(() => {
     try {
@@ -378,20 +391,6 @@ const DocAskView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
   const recommendedOpts = options.filter((o) => o.value === recommend);
   const otherOpts = options.filter((o) => o.value !== recommend);
 
-  const resolveBlockId = (): string => {
-    if (typeof getPos === 'function') {
-      const pos = getPos();
-      if (typeof pos === 'number') {
-        const $pos = editor.state.doc.resolve(pos);
-        for (let d = $pos.depth; d >= 1; d--) {
-          const bId = $pos.node(d).attrs?.blockId;
-          if (typeof bId === 'string' && bId) return bId;
-        }
-      }
-    }
-    return askId;
-  };
-
   return (
     <NodeViewWrapper
       as="span"
@@ -401,6 +400,8 @@ const DocAskView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
     >
       <button
         type="button"
+        data-ask-id={askId}
+        aria-expanded={open}
         className={`adk-ask-inline-pill ${chosen ? 'is-chosen' : ''} ${selected ? 'is-selected' : ''}`}
         onClick={(e) => {
           e.preventDefault();
@@ -434,8 +435,7 @@ const DocAskView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
                     type="button"
                     className={`adk-doc-ask-opt ${isSelected ? 'is-chosen' : ''}`}
                     onClick={() => {
-                      updateAttributes({ chosen: opt.value });
-                      bridgeRef.current.onSelectAsk(resolveBlockId(), askId, opt.value);
+                      if (!isSelected) updateAttributes({ chosen: opt.value, submitted: false });
                       setOpen(false);
                     }}
                   >
@@ -458,8 +458,7 @@ const DocAskView: React.FC<NodeViewProps & { bridgeRef: React.MutableRefObject<D
                     type="button"
                     className={`adk-doc-ask-opt ${isSelected ? 'is-chosen' : ''}`}
                     onClick={() => {
-                      updateAttributes({ chosen: opt.value });
-                      bridgeRef.current.onSelectAsk(resolveBlockId(), askId, opt.value);
+                      if (!isSelected) updateAttributes({ chosen: opt.value, submitted: false });
                       setOpen(false);
                     }}
                   >
@@ -999,7 +998,7 @@ export function createArtideckExtensions(bridgeRef: React.MutableRefObject<DocEd
       return ['span', mergeAttributes(HTMLAttributes, { class: 'adk-ask-inline-pill' }), String(HTMLAttributes.prompt || HTMLAttributes.askId || 'ask')];
     },
     addNodeView() {
-      return ReactNodeViewRenderer((props) => <DocAskView {...props} bridgeRef={bridgeRef} />);
+      return ReactNodeViewRenderer(DocAskView);
     },
   });
 

@@ -15,7 +15,9 @@ import { exportSlidesToPptx } from '../utils/exportPptx.js';
 import {
   IconChevronLeft,
   IconChevronRight,
-  IconComment,
+  IconDocument,
+  IconPin,
+  IconSliders,
   IconDownload,
   IconEyeOff,
   IconGrid,
@@ -29,6 +31,8 @@ interface SlidesViewProps {
   artifact: Artifact;
   payload: SlidesPayload;
   pinMode: boolean;
+  onTogglePinMode: () => void;
+  onToggleAdjustments: () => void;
   autoWhiteboards?: Record<string, unknown>;
   selectedSlideId: string | null;
   selectedBlockId: string | null;
@@ -44,6 +48,8 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   artifact,
   payload,
   pinMode,
+  onTogglePinMode,
+  onToggleAdjustments,
   autoWhiteboards,
   selectedSlideId,
   selectedBlockId,
@@ -72,6 +78,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   const [overflowSlides, setOverflowSlides] = useState<Set<string>>(new Set());
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const filmstripRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     blockId: string;
@@ -100,8 +107,8 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     const update = () => {
       const rect = el.getBoundingClientRect();
       const nextScale = Math.min(
-        Math.max((rect.width - 40) / 1280, 0.2),
-        Math.max((rect.height - 32) / 720, 0.2),
+        Math.max((rect.width - 40) / 1280, 0.05),
+        Math.max((rect.height - 48) / 720, 0.05),
         1.08,
       );
       setScale(Number.isFinite(nextScale) ? nextScale : 0.65);
@@ -111,6 +118,11 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, [viewMode, showNotes]);
+
+  useEffect(() => {
+    filmstripRef.current?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeIndex, viewMode]);
 
   // Keyboard slide navigation when not actively typing.
   useEffect(() => {
@@ -242,7 +254,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         <h1
           style={{
             margin: 0,
-            fontSize: block.style?.size ?? 48,
+            fontSize: block.style?.size ?? (activeSlide.layout === 'cover' ? 84 : 48),
             fontWeight: block.style?.weight ?? 700,
             letterSpacing: '-0.025em',
             lineHeight: 1.12,
@@ -254,7 +266,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     }
     if (block.type === 'subtitle') {
       return (
-        <p style={{ margin: 0, fontSize: block.style?.size ?? 23, opacity: 0.72, lineHeight: 1.45 }}>
+        <p style={{ margin: 0, fontSize: block.style?.size ?? (activeSlide.layout === 'cover' ? 30 : 23), opacity: 0.72, lineHeight: 1.45 }}>
           {block.content}
         </p>
       );
@@ -395,7 +407,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               onClick={() => setViewMode('editor')}
             >
               <IconSlides size={13} />
-              Slide
+              单页
             </button>
             <button
               type="button"
@@ -404,18 +416,27 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               onClick={() => setViewMode('grid')}
             >
               <IconGrid size={13} />
-              Grid
-            </button>
-            <button
-              type="button"
-              className="adk-seg-btn"
-              data-active={viewMode === 'xml'}
-              onClick={() => setViewMode('xml')}
-            >
-              XML
+              网格
             </button>
           </div>
 
+          <button type="button" className="adk-tool-btn" title="评论" aria-pressed={pinMode} data-active={pinMode} onClick={onTogglePinMode}>
+            <IconPin size={15} />
+          </button>
+          <button type="button" className="adk-tool-btn" title="调整面板" onClick={onToggleAdjustments}>
+            <IconSliders size={15} />
+          </button>
+          <button type="button" className="adk-tool-btn" title="演讲者备注" aria-pressed={showNotes} data-active={showNotes} onClick={() => setShowNotes((visible) => !visible)}>
+            <IconDocument size={15} />
+          </button>
+
+          {overflowSlides.has(activeSlide.slideId) && (
+            <span className="adk-badge adk-badge-warn">内容溢出 1280×720</span>
+          )}
+          {activeSlide.free && <span className="adk-badge">Free layout</span>}
+        </div>
+
+        <div className="adk-slides-actions">
           <div
             style={{
               display: 'inline-flex',
@@ -451,13 +472,6 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             </button>
           </div>
 
-          {overflowSlides.has(activeSlide.slideId) && (
-            <span className="adk-badge adk-badge-warn">内容溢出 1280×720</span>
-          )}
-          {activeSlide.free && <span className="adk-badge">Free layout</span>}
-        </div>
-
-        <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'nowrap', position: 'relative', flexShrink: 0 }}>
           <input
             ref={xmlInputRef}
             type="file"
@@ -473,16 +487,30 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
           />
           <button
             type="button"
-            className={`adk-btn adk-btn-sm ${showNotes || activeSlide.notes ? 'adk-btn-accent' : ''}`}
-            onClick={() => setShowNotes((v) => !v)}
-            title="演讲者备注"
+            className={`adk-btn adk-btn-sm ${showExportMenu ? 'adk-btn-accent' : ''}`}
+            onClick={() => setShowExportMenu((v) => !v)}
+            title="导出与导入"
+            aria-expanded={showExportMenu}
           >
-            <IconComment size={12} />
-            备注
+            <IconDownload size={12} />
+            导出 ▾
           </button>
+
+          {showExportMenu && (
+            <div className="adk-doc-card adk-doc-menu">
+              <button
+                type="button"
+                className="adk-btn adk-btn-ghost adk-btn-sm"
+                onClick={() => {
+                  setShowExportMenu(false);
+                  setViewMode(viewMode === 'xml' ? 'editor' : 'xml');
+                }}
+              >
+                {viewMode === 'xml' ? '返回单页' : '查看 deck.xml'}
+              </button>
           <button
             type="button"
-            className="adk-btn adk-btn-sm"
+            className="adk-btn adk-btn-ghost adk-btn-sm"
             onClick={() =>
               void onCommitEdit({
                 kind: 'slides_edit',
@@ -496,31 +524,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             {activeSlide.hidden ? '显示' : '隐藏'}
           </button>
 
-          <button
-            type="button"
-            className={`adk-btn adk-btn-sm ${showExportMenu ? 'adk-btn-accent' : ''}`}
-            onClick={() => setShowExportMenu((v) => !v)}
-            title="导出与导入"
-          >
-            <IconDownload size={12} />
-            导出 ▾
-          </button>
-
-          {showExportMenu && (
-            <div
-              className="adk-doc-card"
-              style={{
-                position: 'absolute',
-                top: 32,
-                right: 152,
-                zIndex: 45,
-                padding: 4,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2,
-                minWidth: 164,
-              }}
-            >
+              <hr />
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
@@ -584,7 +588,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             onClick={openDualPresenter}
             title="双屏演讲者模式"
           >
-            Presenter
+            演讲者模式
           </button>
           <button
             type="button"
@@ -592,7 +596,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             onClick={() => setPresenterMode('audience')}
           >
             <IconPlay size={11} />
-            Present
+            放映
           </button>
         </div>
       </div>
@@ -914,6 +918,9 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                   }
                   return activeSlide.blocks.map((b, i) => renderEditableBlock(b, i));
                 })()}
+                <span className="adk-slide-page-number" aria-hidden="true">
+                  <strong style={{ color: payload.accentColor }}>{activeIndex + 1}</strong> / {payload.slides.length}
+                </span>
               </div>
             </div>
 
@@ -949,7 +956,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               </div>
             )}
 
-            <div className="adk-filmstrip">
+            <div className="adk-filmstrip" ref={filmstripRef} role="group" aria-label="幻灯片胶片带">
               {payload.slides.map((s, idx) => {
                 const prevGroupId = idx > 0 ? payload.slides[idx - 1]?.groupId : undefined;
                 const showGroupDivider =
@@ -966,8 +973,11 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                         <span>{grpTitle}</span>
                       </div>
                     )}
-                    <div
+                    <button
+                      type="button"
                       className="adk-film-item"
+                      aria-label={`第 ${idx + 1} 页${s.title ? `：${s.title}` : ''}`}
+                      aria-current={s.slideId === activeSlide.slideId ? 'page' : undefined}
                       data-active={s.slideId === activeSlide.slideId}
                       data-hidden={s.hidden}
                       onClick={() => onSelectSlide(s.slideId)}
@@ -985,7 +995,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                       </div>
                       <div className="adk-film-label adk-tabular">
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {idx + 1} · {s.title || s.slideId}
+                          {idx + 1}
                         </span>
                         {overflowSlides.has(s.slideId) && (
                           <span
@@ -1000,7 +1010,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                           />
                         )}
                       </div>
-                    </div>
+                    </button>
                   </React.Fragment>
                 );
               })}

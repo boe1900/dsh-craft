@@ -118,8 +118,8 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
     humanClaims.filter((c) => c.userVerdict === 'pending').length;
 
   return (
-    <div className="adk-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ maxWidth: 820, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div className="adk-scroll-area adk-verify-scroll">
+      <div className="adk-verify-report">
         <div
           style={{
             display: 'flex',
@@ -127,15 +127,17 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
             alignItems: 'center',
             flexWrap: 'wrap',
             gap: 10,
-            paddingBottom: 10,
-            borderBottom: '1px solid var(--adk-border)',
+
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <h2 style={{ margin: 0, fontSize: 21, fontWeight: 700, letterSpacing: '-0.015em' }}>
+            <h2 className="adk-verify-title">
               {artifact.title}
             </h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5, color: 'var(--adk-muted)' }}>
+            {viewMode === 'report' && payload.summaryXml && (
+              <VerifyRichDetail xml={payload.summaryXml} onOpenRef={handleOpenRef} />
+            )}
+            <div className="adk-verify-status">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: payload.overallVerdict === 'pass' ? '#16a34a' : payload.overallVerdict === 'reject' ? '#dc2626' : '#d97706' }}>
                 <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'currentColor', display: 'inline-block' }} />
                 {payload.overallVerdict === 'pass' ? '已通过' : payload.overallVerdict === 'reject' ? '已驳回' : '未完成'}
@@ -143,7 +145,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
               <span>·</span>
               <span>{payload.gaps.filter((g) => !g.waived).length} 项未验证</span>
               <span>·</span>
-              <span>{humanClaims.length} 项等你</span>
+              <span>{humanClaims.filter((claim) => claim.userVerdict === 'pending').length} 项等你</span>
               <span>·</span>
               <span>{agentClaims.length} 项由 agent 核对</span>
               {(payload.refs ?? []).map((r, i) => (
@@ -154,7 +156,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                   style={{ padding: '0 4px', textDecoration: 'underline', fontSize: 12 }}
                   onClick={() => handleOpenRef(r)}
                 >
-                  {r.label ?? `${r.artifactId} 在画板看`}
+                  {r.label ?? `${r.artifactId} · ${r.targetKind === 'artboard' ? '在画板看' : '打开引用'}`}
                 </button>
               ))}
             </div>
@@ -186,7 +188,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                 >
                   {v === 'pass' && <IconCheck size={12} />}
                   {v === 'reject' && <IconClose size={12} />}
-                  {v === 'pending' ? 'Pending' : v === 'pass' ? 'Pass' : 'Reject'}
+                  {v === 'pending' ? '待验收' : v === 'pass' ? '通过整份报告' : '打回整份报告'}
                 </button>
               ))}
             </div>
@@ -290,30 +292,6 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
         </div>
       ) : (
         <>
-          {payload.summaryXml && (
-            <div className="adk-note-callout">
-              <VerifyRichDetail xml={payload.summaryXml} onOpenRef={handleOpenRef} />
-            </div>
-          )}
-
-          {payload.refs && payload.refs.length > 0 && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span style={{ fontSize: 11.5, color: 'var(--adk-muted)' }}>关联产物：</span>
-              {payload.refs.map((r, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="adk-ref-chip"
-                  onClick={() => handleOpenRef(r)}
-                >
-                  <IconArrowUpRight size={11} />
-                  <span>{r.label ?? `${r.targetKind}/${r.artifactId}`}</span>
-                  {r.group && <span className="adk-ref-tag">{r.group}</span>}
-                </button>
-              ))}
-            </div>
-          )}
-
       {hasVisualCompare && (
         <div
           style={{
@@ -350,7 +328,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
           </div>
 
           {compareMode === 'side-by-side' ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+            <div className="adk-verify-compare">
               <div
                 style={{
                   border: '1px solid var(--adk-border)',
@@ -420,6 +398,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
               <input
                 type="range"
                 className="adk-slider"
+                aria-label="通过滑块对比设计稿和构建结果"
                 min={0}
                 max={100}
                 value={sliderPct}
@@ -437,7 +416,8 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                 <iframe
                   title="Built Layer"
                   sandbox="allow-scripts"
-                  srcDoc={payload.builtUrlOrHtml ?? ''}
+                  src={payload.builtUrlOrHtml?.startsWith('http') ? payload.builtUrlOrHtml : undefined}
+                  srcDoc={payload.builtUrlOrHtml?.startsWith('http') ? undefined : payload.builtUrlOrHtml ?? ''}
                   style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, background: '#fff' }}
                 />
                 <div
@@ -453,7 +433,7 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                     title="Approved Layer"
                     sandbox="allow-scripts"
                     srcDoc={payload.approvedVariantHtml ?? ''}
-                    style={{ width: 800, height: '100%', border: 0, background: '#fff' }}
+                    style={{ width: '100%', height: '100%', border: 0, background: '#fff' }}
                   />
                 </div>
               </div>
@@ -559,6 +539,11 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
                     来自 {claim.from ?? 'human review'} {claim.capturedAt ? `· ${claim.capturedAt}` : ''}
                   </div>
                 )}
+                <button
+                  type="button"
+                  className="adk-verify-note-action"
+                  onClick={() => onRequestComment({ kind: 'verify_item', itemId: claim.id })}
+                >添加验收备注</button>
               </div>
             ))}
           </div>
@@ -570,78 +555,32 @@ export const VerifyView: React.FC<VerifyViewProps> = ({
           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--adk-ink-2)' }}>
             命令已判定 <span className="adk-tabular" style={{ color: 'var(--adk-muted)' }}>{agentClaims.length}</span>
           </div>
-          {agentClaims[0]?.from && (
-            <div style={{ fontSize: 12, color: 'var(--adk-muted)' }}>
-              {agentClaims[0].from}
-            </div>
-          )}
-          <div
-            style={{
-              borderRadius: 12,
-              border: '1px solid var(--adk-border)',
-              background: 'var(--adk-surface)',
-              overflow: 'hidden',
-            }}
-          >
+          <div>
             {agentClaims.map((claim, idx) => {
               const isOpen = expandedClaims.has(claim.id);
               const unanchored = unanchoredClaims.has(claim.id);
+              const failed = claim.userVerdict === 'reject' || claim.status === 'failed';
+              const previous = agentClaims[idx - 1];
+              const showSource = claim.from && (!previous || previous.from !== claim.from || previous.capturedAt !== claim.capturedAt);
               return (
-                <div
-                  key={claim.id}
-                  style={{
-                    borderTop: idx > 0 ? '1px solid var(--adk-border)' : undefined,
-                  }}
-                >
-                  <div
-                    role="button"
-                    tabIndex={0}
+                <div key={claim.id}>
+                  {showSource && <div className="adk-verify-source">{claim.from}{claim.capturedAt && <time>{claim.capturedAt}</time>}</div>}
+                  <button
+                    type="button"
+                    className="adk-verify-evidence"
+                    aria-expanded={isOpen}
                     onClick={() => toggleClaim(claim.id)}
-                    onKeyDown={(e) => e.key === 'Enter' && toggleClaim(claim.id)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      padding: '10px 14px',
-                      cursor: 'pointer',
-                      fontSize: 13,
-                    }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <span
-                        style={{
-                          color:
-                            claim.userVerdict === 'reject' || claim.status === 'failed'
-                              ? '#dc2626'
-                              : claim.status === 'verified'
-                                ? '#16a34a'
-                                : '#d97706',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {claim.userVerdict === 'reject' || claim.status === 'failed'
-                          ? '✕'
-                          : claim.status === 'verified'
-                            ? '✓'
-                            : '•'}
+                    <span className="adk-verify-evidence-name">
+                      <span style={{ color: failed ? 'var(--adk-err)' : claim.status === 'verified' ? 'var(--adk-ok)' : 'var(--adk-warn)' }}>
+                        {failed ? '✕' : claim.status === 'verified' ? '✓' : '•'}
                       </span>
-                      <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {claim.claim}
-                      </span>
-                      {claim.resultSummary && (
-                        <code style={{ fontSize: 11.5, background: 'var(--adk-code-bg)', padding: '1px 6px', borderRadius: 5, flexShrink: 0 }}>
-                          {claim.resultSummary}
-                        </code>
-                      )}
-                      {unanchored && (
-                        <span className="adk-badge adk-badge-warn">未锚定</span>
-                      )}
-                    </div>
-                    <span style={{ fontSize: 11.5, color: 'var(--adk-muted)', fontFamily: 'ui-monospace, monospace', flexShrink: 0 }}>
-                      {claim.outputSrc ?? `${claim.id}.txt`} {isOpen ? '▾' : '▸'}
+                      <span>{claim.claim}</span>
+                      {unanchored && <span className="adk-badge adk-badge-warn">未锚定</span>}
                     </span>
-                  </div>
+                    <code>{claim.resultSummary}</code>
+                    <span className="adk-verify-evidence-file">{claim.outputSrc?.split('/').at(-1) ?? (claim.rawOutput ? `${claim.id}.txt` : '')}</span>
+                  </button>
 
                   {isOpen && (
                     <div

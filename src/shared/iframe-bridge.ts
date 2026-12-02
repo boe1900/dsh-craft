@@ -29,10 +29,12 @@ export function buildIframeBridgeSource(options: {
 
   var VARIANT_ID = ${safeJson(options.variantId ?? 'main')};
   window.__CRAFT_PROPS__ = ${safeJson(options.props ?? {})};
+  window.ryugiProps = window.__CRAFT_PROPS__;
   window.__CRAFT_TWEAKS__ = ${safeJson(options.initialTweaks ?? {})};
 
   var inspectMode = false;
   var hoverBox = null;
+  var restoring = false;
 
   function applyTweaks(tweaks) {
     if (!tweaks || typeof tweaks !== 'object') return;
@@ -51,6 +53,7 @@ export function buildIframeBridgeSource(options: {
 
   function restoreControlState(state) {
     if (!state || typeof state !== 'object') return;
+    restoring = true;
     for (var id in state) {
       if (!Object.prototype.hasOwnProperty.call(state, id)) continue;
       var el = document.getElementById(id);
@@ -64,6 +67,7 @@ export function buildIframeBridgeSource(options: {
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     }
+    restoring = false;
   }
 
   function collectControlState() {
@@ -141,10 +145,10 @@ export function buildIframeBridgeSource(options: {
   }
 
   document.addEventListener('input', function () {
-    post('STATE_CHANGE', { controlState: collectControlState() });
+    if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
   }, true);
   document.addEventListener('change', function () {
-    post('STATE_CHANGE', { controlState: collectControlState() });
+    if (!restoring) post('STATE_CHANGE', { controlState: collectControlState() });
   }, true);
 
   document.addEventListener('mousemove', function (e) {
@@ -237,11 +241,13 @@ export function injectIframeBridge(
   options: Parameters<typeof buildIframeBridgeSource>[0],
 ): string {
   const snippet = buildIframeBridgeSource(options);
-  if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `${snippet}\n</body>`);
+  const section = /<(?:head|body)\b[^>]*>/i;
+  if (section.test(html)) {
+    return html.replace(section, (opening) => `${opening}\n${snippet}`);
   }
-  if (/<\/html>/i.test(html)) {
-    return html.replace(/<\/html>/i, `${snippet}\n</html>`);
+  const doctype = /^\s*<!doctype\s[^>]*>/i;
+  if (doctype.test(html)) {
+    return html.replace(doctype, (opening) => `${opening}\n${snippet}`);
   }
-  return `${html}\n${snippet}`;
+  return `${snippet}\n${html}`;
 }

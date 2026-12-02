@@ -122,13 +122,15 @@ function inlineXmlToTiptapNodes(
 function xmlBlockToTiptapNode(node: XmlNode, fallbackIdx: number): JSONContent {
   const tag = node.tag;
   const blockId = node.attrs.id || `${tag}_${fallbackIdx + 1}`;
+  const align = node.attrs.align;
+  const textAlign = align === 'left' || align === 'center' || align === 'right' || align === 'justify' ? align : null;
 
   if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
     const level = Number(tag.slice(1));
     const content = inlineXmlToTiptapNodes(node.children);
     return {
       type: 'heading',
-      attrs: { level, blockId },
+      attrs: { level, blockId, textAlign },
       ...(content.length > 0 ? { content } : {}),
     };
   }
@@ -137,7 +139,7 @@ function xmlBlockToTiptapNode(node: XmlNode, fallbackIdx: number): JSONContent {
     const content = inlineXmlToTiptapNodes(node.children);
     return {
       type: 'paragraph',
-      attrs: { blockId },
+      attrs: { blockId, textAlign },
       ...(content.length > 0 ? { content } : {}),
     };
   }
@@ -148,11 +150,7 @@ function xmlBlockToTiptapNode(node: XmlNode, fallbackIdx: number): JSONContent {
       innerEls.length > 0
         ? innerEls.map((ch, idx) =>
             ch.tag === 'p'
-              ? {
-                  type: 'paragraph',
-                  attrs: { blockId: ch.attrs.id || `${blockId}_p${idx}` },
-                  content: inlineXmlToTiptapNodes(ch.children),
-                }
+              ? xmlBlockToTiptapNode({ ...ch, attrs: { ...ch.attrs, id: ch.attrs.id || `${blockId}_p${idx}` } }, idx)
               : xmlBlockToTiptapNode(ch, idx),
           )
         : [
@@ -412,13 +410,18 @@ function serializeTiptapBlock(node: JSONContent): string {
   const id = String(node.attrs?.blockId || newStableId('b'));
   const idAttr = ` id="${escapeXmlAttr(id)}"`;
 
+  const align = node.attrs?.textAlign;
+  const alignAttr = align === 'left' || align === 'center' || align === 'right' || align === 'justify'
+    ? ` align="${align}"`
+    : '';
+
   switch (node.type) {
     case 'heading': {
       const lvl = Math.min(Math.max(Number(node.attrs?.level ?? 2), 1), 4);
-      return `  <h${lvl}${idAttr}>${serializeTiptapInline(node.content)}</h${lvl}>`;
+      return `  <h${lvl}${idAttr}${alignAttr}>${serializeTiptapInline(node.content)}</h${lvl}>`;
     }
     case 'paragraph':
-      return `  <p${idAttr}>${serializeTiptapInline(node.content)}</p>`;
+      return `  <p${idAttr}${alignAttr}>${serializeTiptapInline(node.content)}</p>`;
     case 'docAlert': {
       const typeAttr = ` type="${escapeXmlAttr(String(node.attrs?.alertType ?? 'note'))}"`;
       const inner = (node.content ?? []).map((c) => serializeTiptapBlock(c).trim()).join('');

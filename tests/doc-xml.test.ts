@@ -115,6 +115,14 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
     expect(md).toContain('```mermaid');
   });
 
+  it('keeps paragraph and heading alignment when the visual editor saves LiteXML', () => {
+    const xml = '<doc><h1 id="title" align="center">标题</h1><p id="body" align="right">正文</p></doc>';
+    const doc = docXmlToTiptapJson(xml);
+    expect(doc.content?.map((node) => node.attrs?.textAlign)).toEqual(['center', 'right']);
+    expect(tiptapJsonToDocXml(doc)).toContain('<h1 id="title" align="center">标题</h1>');
+    expect(tiptapJsonToDocXml(doc)).toContain('<p id="body" align="right">正文</p>');
+  });
+
   it('persists xml-only document creation and applies ask selection + whiteboard attach', async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-docxml-'));
     dirs.push(tmp);

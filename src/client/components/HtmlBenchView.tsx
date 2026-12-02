@@ -26,6 +26,8 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
   onReportDiagnostics,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const commitRef = useRef(onCommitEdit);
+  commitRef.current = onCommitEdit;
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const wrappedHtml = useMemo(
@@ -64,13 +66,14 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
         type?: string;
         payload?: Record<string, unknown>;
       };
-      if (!msg || msg.source !== 'dsh-craft-iframe' || msg.variantId !== 'html-bench') return;
+      if (e.source !== iframeRef.current?.contentWindow || !msg || msg.source !== 'dsh-craft-iframe' || msg.variantId !== 'html-bench') return;
 
       if (msg.type === 'STATE_CHANGE' && msg.payload?.controlState) {
         const nextState = msg.payload.controlState as Record<string, string | number | boolean>;
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
         saveTimerRef.current = setTimeout(() => {
-          void onCommitEdit({ kind: 'html_control_state', controlState: nextState });
+          saveTimerRef.current = null;
+          void commitRef.current({ kind: 'html_control_state', controlState: nextState });
         }, 350);
       } else if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
         onRequestComment({
@@ -99,9 +102,12 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
     window.addEventListener('message', onMessage);
     return () => {
       window.removeEventListener('message', onMessage);
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [onCommitEdit, onRequestComment, onReportDiagnostics]);
+  }, [onRequestComment, onReportDiagnostics]);
+
+  useEffect(() => () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+  }, []);
 
   return (
     <div className="adk-html-workbench">
@@ -127,6 +133,10 @@ export const HtmlBenchView: React.FC<HtmlBenchViewProps> = ({
           srcDoc={wrappedHtml}
           className="adk-html-frame"
           onLoad={() => {
+            iframeRef.current?.contentWindow?.postMessage(
+              { target: 'dsh-craft-iframe', type: 'SET_INSPECT_MODE', enabled: pinMode },
+              '*',
+            );
             iframeRef.current?.contentWindow?.postMessage(
               {
                 target: 'dsh-craft-iframe',

@@ -35,6 +35,7 @@ export interface ExcalidrawElementLike {
       }>;
     };
   };
+  content?: ExcalidrawElementLike['richText'];
 }
 
 export function extractExcalidrawElements(
@@ -302,8 +303,9 @@ export const ExcalidrawSvgLayers: React.FC<{
         );
       }
 
-      if (el.type === 'richtext' && el.richText) {
-        const blocks = (el.richText.root?.children ?? []) as LexicalBlockNode[];
+      const richText = el.richText ?? el.content;
+      if (el.type === 'richtext' && Array.isArray(richText?.root?.children)) {
+        const blocks: LexicalBlockNode[] = richText.root.children;
         return wrapHandlers(
           <>
             <rect

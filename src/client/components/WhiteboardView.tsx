@@ -6,7 +6,7 @@ import type {
   WhiteboardPage,
   WhiteboardPayload,
 } from '../../shared/schema.js';
-import { IconClose, IconDownload, IconPin } from './CraftIcons.js';
+import { IconClose, IconDownload, IconPin, IconWhiteboard } from './CraftIcons.js';
 import {
   computeExcalidrawBounds,
   ExcalidrawSvgLayers,
@@ -18,11 +18,23 @@ interface WhiteboardViewProps {
   artifact: Artifact;
   payload: WhiteboardPayload;
   pinMode: boolean;
+  onTogglePinMode: () => void;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
 }
 
 type ToolKind = 'select' | 'hand' | 'rectangle' | 'ellipse' | 'diamond' | 'arrow' | 'frame' | 'text';
+
+const DRAW_TOOLS = [
+  { id: 'select', label: '选择', shortcut: 'V', path: 'M3 2.5 13 7l-4.7 1.4L6.5 13 3 2.5Z' },
+  { id: 'hand', label: '平移', shortcut: 'H', path: 'M5.5 8V4.5a1 1 0 0 1 2 0V7 3.5a1 1 0 0 1 2 0V7 5a1 1 0 0 1 2 0v3-1a1 1 0 0 1 2 0v3a4 4 0 0 1-4 4H8a3 3 0 0 1-2.6-1.4L3.5 9.8A1.1 1.1 0 0 1 5 8.2l.5.5' },
+  { id: 'rectangle', label: '矩形', shortcut: 'R', path: 'M2.5 2.5h11v11h-11z' },
+  { id: 'ellipse', label: '椭圆', shortcut: 'O', path: 'M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z' },
+  { id: 'diamond', label: '菱形', shortcut: 'D', path: 'm8 2 6 6-6 6-6-6z' },
+  { id: 'arrow', label: '箭头', shortcut: 'A', path: 'm3 13 10-10M8 3h5v5' },
+  { id: 'text', label: '文字', shortcut: 'T', path: 'M3 5V3h10v2M8 3v10m-2 0h4' },
+  { id: 'frame', label: '框选', shortcut: 'F', path: 'M5 2v12m6-12v12M2 5h12M2 11h12' },
+] as const satisfies ReadonlyArray<{ id: ToolKind; label: string; shortcut: string; path: string }>;
 
 const SWATCHES: Array<{ label: string; stroke: string; fill: string }> = [
   { label: 'Teal', stroke: '#0f766e', fill: '#ccfbf1' },
@@ -36,6 +48,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   artifact,
   payload,
   pinMode,
+  onTogglePinMode,
   onCommitEdit,
   onRequestComment,
 }) => {
@@ -88,10 +101,15 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
     | null
   >(null);
 
-  const baseBounds = useMemo(
-    () => computeExcalidrawBounds(localElements),
-    [localElements],
-  );
+  const [baseBounds, setBaseBounds] = useState(() => computeExcalidrawBounds(serverElements));
+  const fittedPageRef = useRef(activePage.id);
+  useEffect(() => {
+    if (fittedPageRef.current === activePage.id) return;
+    fittedPageRef.current = activePage.id;
+    setBaseBounds(computeExcalidrawBounds(serverElements));
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+  }, [activePage.id, serverElements]);
 
   const viewBox = useMemo(() => {
     const w = baseBounds.vbW / zoom;
@@ -104,12 +122,9 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   const clientToScene = (clientX: number, clientY: number): { x: number; y: number } => {
     const svg = svgRef.current;
     if (!svg) return { x: 0, y: 0 };
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width || !rect.height) return { x: 0, y: 0 };
-    return {
-      x: viewBox.x + ((clientX - rect.left) / rect.width) * viewBox.w,
-      y: viewBox.y + ((clientY - rect.top) / rect.height) * viewBox.h,
-    };
+    const transform = svg.getScreenCTM();
+    if (!transform) return { x: 0, y: 0 };
+    return new DOMPoint(clientX, clientY).matrixTransform(transform.inverse());
   };
 
   const persistElements = async (nextEls: ExcalidrawElementLike[]) => {
@@ -143,7 +158,13 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (editingTextId) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const nextTool = DRAW_TOOLS.find((item) => item.shortcut === e.key.toUpperCase());
+      if (nextTool) {
+        setTool(nextTool.id);
+        if (pinMode) onTogglePinMode();
+      }
+      if (e.key.toUpperCase() === 'C') onTogglePinMode();
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         e.preventDefault();
         deleteSelected();
@@ -348,9 +369,10 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
     if (act.kind === 'pan') {
       const svg = svgRef.current;
       if (!svg) return;
-      const rect = svg.getBoundingClientRect();
-      const dx = ((e.clientX - act.startX) / rect.width) * viewBox.w;
-      const dy = ((e.clientY - act.startY) / rect.height) * viewBox.h;
+      const transform = svg.getScreenCTM();
+      if (!transform?.a || !transform.d) return;
+      const dx = (e.clientX - act.startX) / transform.a;
+      const dy = (e.clientY - act.startY) / transform.d;
       setPan({ x: act.origPanX + dx, y: act.origPanY + dy });
       return;
     }
@@ -458,195 +480,99 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
 
   return (
     <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        flex: 1,
-        minHeight: 0,
-        position: 'relative',
-        background: 'var(--adk-canvas)',
-      }}
+      className="adk-whiteboard adk-dot-canvas"
+      style={{ cursor: pinMode ? 'crosshair' : tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }}
     >
-      <div className="adk-slides-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <div className="adk-seg">
-            {pages.map((pg) => (
-              <button
-                key={pg.id}
-                type="button"
-                className="adk-seg-btn"
-                data-active={pg.id === activePage.id}
-                onClick={() => {
-                  setSelectedId(null);
-                  setPan({ x: 0, y: 0 });
-                  setZoom(1);
-                  void onCommitEdit({ kind: 'whiteboard_select_page', pageId: pg.id });
-                }}
-              >
-                {pg.name}
-              </button>
-            ))}
-          </div>
+      <div className="adk-whiteboard-chrome">
+        <div className="adk-canvas-toolbar">
+          <IconWhiteboard size={15} />
+          <select
+            className="adk-tool-select"
+            aria-label="白板页面"
+            value={activePage.id}
+            onChange={(event) => {
+              setSelectedId(null);
+              void onCommitEdit({ kind: 'whiteboard_select_page', pageId: event.target.value });
+            }}
+          >
+            {pages.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
+          </select>
           <button
             type="button"
-            className="adk-btn adk-btn-ghost adk-btn-sm"
-            onClick={() =>
-              void onCommitEdit({
-                kind: 'whiteboard_add_page',
-                pageId: `page-${pages.length + 1}`,
-                name: `画布 ${pages.length + 1}`,
-              })
-            }
-          >
-            + 新页
-          </button>
-          {toast && <span className="adk-badge adk-badge-accent">{toast}</span>}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div className="adk-seg adk-tabular">
+            className="adk-tool-btn"
+            title="新增白板页面"
+            onClick={() => void onCommitEdit({
+              kind: 'whiteboard_add_page',
+              pageId: `page-${pages.length + 1}`,
+              name: `画布 ${pages.length + 1}`,
+            })}
+          >+</button>
+          <span className="adk-tool-sep" />
+          {DRAW_TOOLS.map((item) => (
             <button
+              key={item.id}
               type="button"
-              className="adk-seg-btn"
-              onClick={() => setZoom((z) => Math.max(0.3, Number((z - 0.15).toFixed(2))))}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              className="adk-seg-btn"
+              className="adk-tool-btn"
+              title={`${item.label} (${item.shortcut})`}
+              aria-pressed={!pinMode && tool === item.id}
+              data-active={!pinMode && tool === item.id}
               onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
+                setTool(item.id);
+                if (pinMode) onTogglePinMode();
               }}
             >
-              {Math.round(zoom * 100)}%
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d={item.path} />
+              </svg>
             </button>
-            <button
-              type="button"
-              className="adk-seg-btn"
-              onClick={() => setZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))))}
-            >
-              +
-            </button>
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".excalidraw,.json,application/json"
-            style={{ display: 'none' }}
-            onChange={(e) => void handleImportFiles(e)}
-          />
-          <button
-            type="button"
-            className="adk-btn adk-btn-sm"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            导入 .excalidraw
+          ))}
+          <span className="adk-tool-sep" />
+          <button type="button" className="adk-tool-btn" title="评论 (C)" aria-pressed={pinMode} data-active={pinMode} onClick={onTogglePinMode}>
+            <IconPin size={15} />
           </button>
-          <button type="button" className="adk-btn adk-btn-sm" onClick={exportCurrentExcalidraw}>
-            <IconDownload size={12} />
-            导出
-          </button>
+        </div>
+        <div className="adk-canvas-toolbar adk-tabular">
+          <button type="button" className="adk-tool-btn" title="缩小" onClick={() => setZoom((value) => Math.max(0.25, value / 1.2))}>−</button>
+          <button type="button" className="adk-tool-btn" title="适应画布" onClick={() => {
+            setBaseBounds(computeExcalidrawBounds(localElements));
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}>{Math.round(zoom * 100)}%</button>
+          <button type="button" className="adk-tool-btn" title="放大" onClick={() => setZoom((value) => Math.min(3, value * 1.2))}>+</button>
+          <input ref={fileInputRef} type="file" multiple accept=".excalidraw,.json,application/json" hidden onChange={(event) => void handleImportFiles(event)} />
+          <button type="button" className="adk-tool-btn" title="导入 .excalidraw" onClick={() => fileInputRef.current?.click()}>导入</button>
+          <button type="button" className="adk-tool-btn" title="导出 .excalidraw" onClick={exportCurrentExcalidraw}><IconDownload size={14} /></button>
         </div>
       </div>
-
-      <div
-        className="adk-dot-canvas"
-        style={{
-          flex: 1,
-          minHeight: 0,
-          position: 'relative',
-          overflow: 'hidden',
-          cursor: pinMode ? 'crosshair' : tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair',
-        }}
-      >
-        {/* Artideck Floating Top Draw Toolbar */}
-        <div
-          style={{
-            position: 'absolute',
-            top: 12,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 15,
-          }}
-        >
-          <div className="adk-floating-dock" style={{ padding: '4px 10px', gap: 6 }}>
-            <div className="adk-seg">
-              {(
-                [
-                  ['select', '选择'],
-                  ['hand', '抓手'],
-                  ['rectangle', '矩形'],
-                  ['ellipse', '椭圆'],
-                  ['diamond', '菱形'],
-                  ['arrow', '箭头'],
-                  ['text', '文字'],
-                  ['frame', '框选'],
-                ] as const
-              ).map(([t, label]) => (
-                <button
-                  key={t}
-                  type="button"
-                  className="adk-seg-btn"
-                  data-active={!pinMode && tool === t}
-                  style={{ height: 22, fontSize: 11, padding: '0 7px' }}
-                  onClick={() => setTool(t)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              {SWATCHES.map((s, idx) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  title={s.label}
-                  onClick={() => {
-                    setSwatchIdx(idx);
-                    if (selectedId) {
-                      const next = localElements.map((el) =>
-                        el.id === selectedId
-                          ? {
-                              ...el,
-                              strokeColor: s.stroke,
-                              backgroundColor: el.type === 'frame' || el.type === 'arrow' ? 'transparent' : s.fill,
-                            }
-                          : el,
-                      );
-                      setLocalElements(next);
-                      void persistElements(next);
-                    }
-                  }}
-                  style={{
-                    width: 14,
-                    height: 14,
-                    borderRadius: '50%',
-                    border: idx === swatchIdx ? '2px solid var(--adk-ink)' : '1px solid var(--adk-border-strong)',
-                    background: s.fill,
-                    cursor: 'pointer',
-                    padding: 0,
-                  }}
-                />
-              ))}
-            </div>
-
-            {selectedId && (
-              <button
-                type="button"
-                className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
-                title="删除选中图形 (Delete)"
-                onClick={deleteSelected}
-              >
-                <IconClose size={12} />
-              </button>
-            )}
-          </div>
-        </div>
+      <div className="adk-canvas-toolbar adk-whiteboard-colors" aria-label="白板颜色">
+        {SWATCHES.map((swatch, index) => (
+          <button
+            key={swatch.label}
+            type="button"
+            className="adk-whiteboard-swatch"
+            title={swatch.label}
+            aria-pressed={index === swatchIdx}
+            style={{ background: swatch.fill }}
+            onClick={() => {
+              setSwatchIdx(index);
+              if (!selectedId) return;
+              const next = localElements.map((element) => element.id !== selectedId ? element : {
+                ...element,
+                strokeColor: swatch.stroke,
+                backgroundColor: element.type === 'frame' || element.type === 'arrow' ? 'transparent' : swatch.fill,
+              });
+              setLocalElements(next);
+              void persistElements(next);
+            }}
+          />
+        ))}
+        {selectedId && (
+          <button type="button" className="adk-tool-btn" title="删除选中图形 (Delete)" onClick={deleteSelected}>
+            <IconClose size={13} />
+          </button>
+        )}
+        {toast && <span role="status">{toast}</span>}
+      </div>
 
         <svg
           ref={svgRef}
@@ -725,7 +651,6 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
             批注模式：点击任意节点或画布位置添加批注
           </div>
         )}
-      </div>
     </div>
   );
 };

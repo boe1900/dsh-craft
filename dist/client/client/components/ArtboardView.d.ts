@@ -5,6 +5,9 @@ interface ArtboardViewProps {
     artifact: Artifact;
     payload: ArtboardPayload;
     pinMode: boolean;
+    onTogglePinMode: () => void;
+    onSubmitRound: () => Promise<void>;
+    submitting: boolean;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
     onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;

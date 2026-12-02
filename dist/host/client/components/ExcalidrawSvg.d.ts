@@ -35,6 +35,7 @@ export interface ExcalidrawElementLike {
             }>;
         };
     };
+    content?: ExcalidrawElementLike['richText'];
 }
 export declare function extractExcalidrawElements(scene: Record<string, unknown> | undefined, frameId?: string): ExcalidrawElementLike[];
 export declare function computeExcalidrawBounds(elements: ExcalidrawElementLike[]): {

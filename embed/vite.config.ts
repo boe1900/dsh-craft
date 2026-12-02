@@ -5,6 +5,7 @@ import path from 'node:path';
 
 export default defineConfig({
   plugins: [react(), viteSingleFile()],
+  resolve: { dedupe: ['pele', 'dompurify'] },
   build: {
     outDir: path.resolve(__dirname, '../dist/embed'),
     emptyOutDir: true,

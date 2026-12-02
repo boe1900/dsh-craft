@@ -130,6 +130,16 @@ function isPlausibleOpenTag(inner: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
 }
 
+function readRawXmlText(raw: string): string {
+  let text = '';
+  let offset = 0;
+  for (const match of raw.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)) {
+    text += decodeXmlEntities(raw.slice(offset, match.index)) + match[1];
+    offset = match.index + match[0].length;
+  }
+  return text + decodeXmlEntities(raw.slice(offset));
+}
+
 /**
  * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
  * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.
@@ -263,16 +273,17 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
     // For raw-text tags (<math>, <mermaid>, <codeblock>), scan directly for their matching `</tag>`
     // so expressions like `<math>a < b && c > d</math>` don't parse `< b` as markup.
     if (RAW_TEXT_TAGS.has(tagName)) {
-      const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
+      const closeRe = new RegExp(`<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|</${tagName}\\s*>`, 'gi');
       const rest = xml.slice(gt + 1);
-      const closeHit = closeRe.exec(rest);
+      let closeHit = closeRe.exec(rest);
+      while (closeHit?.[0].startsWith('<![CDATA[')) closeHit = closeRe.exec(rest);
       if (closeHit) {
         const rawInner = rest.slice(0, closeHit.index);
         const endPos = gt + 1 + closeHit.index + closeHit[0].length;
         pushNode({
           tag: tagName,
           attrs,
-          children: [decodeXmlEntities(rawInner)],
+          children: [readRawXmlText(rawInner)],
           rawInner,
           rawOuter: xml.slice(lt, endPos),
           offset: lt,
@@ -485,7 +496,7 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
       blocks.push({
         blockId,
         type: 'mermaid',
-        markdown: decodeXmlEntities(node.rawInner).trim(),
+        markdown: readRawXmlText(node.rawInner).trim(),
         rawOuterXml: node.rawOuter,
       });
       return;

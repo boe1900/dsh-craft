@@ -32,7 +32,7 @@ import { AlertEditRenderer } from '@haklex/rich-renderer-alert';
 import { CodeBlockEditRenderer } from '@haklex/rich-renderer-codeblock';
 import { ImageEditRenderer } from '@haklex/rich-renderer-image';
 import { HaklexMermaidDiagram } from './HaklexMermaidDiagram';
-import { preserveUneditedDocXml } from '../../src/shared/doc-xml.js';
+import { escapeXmlText, parseXmlFragment, preserveUneditedDocXml, type XmlNode } from '../../src/shared/doc-xml.js';
 import type { MermaidRendererProps } from '@haklex/rich-editor/renderers';
 import { Info, MessageSquare, MessageSquarePlus } from 'lucide-react';
 import {
@@ -62,8 +62,29 @@ interface AskSummaryItem {
 }
 
 function normalizeXmlForLitexml(xml: string): string {
-  const trimmed = xml.trim();
+  let trimmed = xml.trim();
   if (!trimmed) return '<doc><p></p></doc>';
+  if (trimmed.includes('<![CDATA[') && /<mermaid[\s>]/i.test(trimmed)) {
+    // Haklex's Mermaid reader scans markup within a raw body, including CDATA.
+    const diagrams: XmlNode[] = [];
+    const collect = (nodes: (XmlNode | string)[]) => {
+      for (const node of nodes) {
+        if (typeof node === 'string') continue;
+        if (node.tag === 'mermaid') {
+          if (node.rawInner.includes('<![CDATA[')) diagrams.push(node);
+        } else {
+          collect(node.children);
+        }
+      }
+    };
+    collect(parseXmlFragment(trimmed));
+    for (const node of diagrams.reverse()) {
+      const close = node.rawOuter.lastIndexOf('</');
+      const start = node.offset + close - node.rawInner.length;
+      const code = node.children.filter((part) => typeof part === 'string').join('');
+      trimmed = trimmed.slice(0, start) + escapeXmlText(code) + trimmed.slice(node.offset + close);
+    }
+  }
   if (/^<doc[\s>]/i.test(trimmed)) return trimmed;
   return `<doc>\n${trimmed}\n</doc>`;
 }

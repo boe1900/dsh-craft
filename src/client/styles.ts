@@ -1634,6 +1634,11 @@ html.dark {
   right: auto;
 }
 
+.adk-mermaid-image { overflow: auto; }
+.adk-mermaid-image > svg { display: block; margin: 0 auto; max-width: 100%; height: auto; max-height: 380px; }
+.adk-mermaid-image[data-expanded='true'] > svg { max-height: 620px; }
+.adk-mermaid-image .pele-marker:not([fill='none']) { fill: var(--adk-accent); }
+
 .adk-diagram-target { cursor: crosshair; }
 .adk-diagram-target:hover,
 .adk-diagram-target:focus-visible,

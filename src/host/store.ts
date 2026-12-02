@@ -348,9 +348,19 @@ export class ArtifactStore {
     };
   }
 
+  private assertSourceRevision(current: Artifact, snapshotRev?: number): void {
+    if (snapshotRev !== current.rev) {
+      throw new ConflictError(
+        `Artifact "${current.id}" changed. Review revision ${current.rev} and merge it into the draft before publishing.`,
+        current,
+      );
+    }
+  }
+
   async patchSlides(input: {
     artifactId: string;
-    ops: SlidePatchOp[];
+    ops?: SlidePatchOp[];
+    xml?: string;
     replyToComments?: CommentReplyInput[];
     snapshotRev?: number;
     overwriteReason?: string;
@@ -359,6 +369,8 @@ export class ArtifactStore {
     if (current.payload.kind !== 'slides') {
       throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not slides.`);
     }
+
+    if (input.xml !== undefined) this.assertSourceRevision(current, input.snapshotRev);
 
     const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
     if (unconsumed.length > 0 && !input.overwriteReason) {
@@ -369,7 +381,17 @@ export class ArtifactStore {
     let nextPayload = { ...current.payload };
     const overwriteWarnings: DiagnosticItem[] = [];
 
-    for (const op of input.ops) {
+    if (input.xml !== undefined) {
+      const { title: _title, ...deck } = parseDeckXml(input.xml);
+      slides = deck.slides;
+      nextPayload = { ...nextPayload, ...deck };
+      const byId = new Map(slides.map((slide) => [slide.slideId, slide]));
+      for (const slide of current.payload.slides) {
+        overwriteWarnings.push(...detectSlideHumanOverwrites(current.pendingHumanChanges, slide.slideId, byId.get(slide.slideId) ?? null));
+      }
+    }
+
+    for (const op of input.ops ?? []) {
       switch (op.op) {
         case 'replaceSlide': {
           const idx = slides.findIndex((s) => s.slideId === op.slide.slideId);
@@ -465,7 +487,7 @@ export class ArtifactStore {
       updatedAt: new Date().toISOString(),
       payload: {
         ...updatedSlidesPayload,
-        xml: serializeSlidesToXml(updatedSlidesPayload, current.title),
+        xml: input.xml ?? serializeSlidesToXml(updatedSlidesPayload, current.title),
       },
       comments: updatedComments,
     });
@@ -486,6 +508,7 @@ export class ArtifactStore {
     snapshotRev?: number;
   }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
     const current = await this.require(input.artifactId);
+    if (input.snapshotRev !== undefined) this.assertSourceRevision(current, input.snapshotRev);
     let nextPayload: ArtifactPayload;
 
     if (current.payload.kind === 'html') {
@@ -525,7 +548,7 @@ export class ArtifactStore {
       payload: nextPayload,
       comments: updatedComments,
     });
-    const saved = await this.writeAtomic(next);
+    const saved = await this.writeAtomic(next, current.rev);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
   }
 
@@ -646,6 +669,7 @@ export class ArtifactStore {
 
   async patchWhiteboard(input: {
     artifactId: string;
+    sceneFromFile?: { id: string; scene: Record<string, unknown> };
     upsertPages?: Array<{ id: string; name: string; scene: Record<string, unknown> }>;
     deletePageIds?: string[];
     activePageId?: string;
@@ -658,6 +682,8 @@ export class ArtifactStore {
       throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not whiteboard.`);
     }
 
+    if (input.sceneFromFile) this.assertSourceRevision(current, input.snapshotRev);
+
     const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
     if (unconsumed.length > 0 && !input.overwriteReason) {
       throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
@@ -669,7 +695,13 @@ export class ArtifactStore {
     for (const delId of input.deletePageIds ?? []) {
       pagesMap.delete(delId);
     }
-    for (const pg of input.upsertPages ?? []) {
+    const upserts = [...(input.upsertPages ?? [])];
+    if (input.sceneFromFile) {
+      const { id, scene } = input.sceneFromFile;
+      const name = pagesMap.get(id)?.name ?? id;
+      upserts.push({ id, scene, name });
+    }
+    for (const pg of upserts) {
       const humanEdited = current.pendingHumanChanges.find(
         (c) => c.targetType === 'whiteboard_scene' && c.targetId === pg.id,
       );

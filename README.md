@@ -27,6 +27,10 @@ Then restart your DSH profile.
 * **Whiteboard**: Haklex editor with multi-page Excalidraw scenes, anchored comments, and SVG or Excalidraw export.
 * **Human-Edit Protection & Unread Guard**: `pendingHumanChanges` ledger (`E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN`) and comment snapshot guard (`E_REJECT_OPEN`).
 
+## Author with native files
+
+For HTML, whiteboards, and slides, call `artifact_create` with a title and `payload.kind` to open a draft card and get the format guide. Write to the returned `draftPath` with the host's file tools. Publish with the corresponding update tool using `sourceFile` and `snapshotRev`. An existing `index.html`, `scene.excalidraw`, or `deck.xml` can be passed as `sourceFile` when creating the artifact.
+
 ## Development
 
 ```bash

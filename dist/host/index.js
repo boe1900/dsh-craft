@@ -6,6 +6,7 @@ import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createHash, randomUUID } from "node:crypto";
 import node_fs, { constants } from "node:fs";
 import { z } from "zod";
+import { parse } from "pele";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SaxesParser } from "saxes";
 const CRAFT_RPC_CHANNEL = '/dsh-craft';
@@ -181,7 +182,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式 Artifact 规范\n\n当用户需要评审设计文档（`document`）、共同勾勒拓扑草图（`whiteboard`）、交互式调参组件（`html`）、演示文稿（`slides`）时，优先调用 `artifact_create` 渲染交互页面，而不是输出大段 Markdown 文字墙。\n\n### 选型速判\n- **`document`**：架构设计、RFC、技术评审、故障复盘、深度拆解或讲解已有结构。\n- **`whiteboard`**：模块/数据流尚在推演中需要一起拖拽画框连线；定稿后在 `document` 中用 `<p><ref whiteboard="slug" frame="f1" embed="true" /></p>` 嵌入展示。\n- **`html`**：单页可交互调试面板、滑块/动效或实时模拟器。\n- **`slides`**：面向受众的演示文稿与演讲备注。\n\n### 1. Document\n- 普通文档直接出稿。只读回答所需的入口和证据。白板、全面审计和多轮讨论按用户目标选用。\n- 长文档先调用 `artifact_create`，传 `title`、`payload: { kind: "document" }` 和短 `outline`，让用户先看到标题、章节与待补占位。\n- 用宿主文件工具在返回的 `draftXmlPath` 写 LiteXML，参考 `xmlPath` 的原文与块 ID。每完成一组可读内容，用 `artifact_patch_doc({artifactId, xmlFile, snapshotRev})` 发布，并用该调用返回的 `rev` 继续。已有完整文件可直接用 `artifact_create` 的 `xmlFile`。\n- 短文可直接传 `payload.xml`。高级节点按需调用 `artifact_doc_guide` 的 `nodes` 或 `charts`。正文使用 LiteXML 标签，保留稳定 ID，发布后根据返回的诊断处理实际问题。\n\n### 2. Slides（推荐直接用 Artideck `deck.xml`）\n- **结构与节奏**：遵循 `cover` → `fact`（`<big>` + `<fact>`）→ `two-cols`（左痛点/右方案或左叙事/右 `<embed whiteboard="..." frame="..."/>`）→ `code`（`<magic><step><![CDATA[...]]></step></magic>`）→ `quote` → `end`；每列不超过 4 条要点，每条简洁有力，口播词写入 `<notes>`。\n- **标准模板**：\n  ```xml\n  <deck title="方案评审" lang="zh"><theme name="paper" appearance="light" accent="#0f766e" transition="view"/>\n    <slide id="cover" layout="cover"><kicker>ARCHITECTURE</kicker><h1>核心标题</h1><subtitle>一句话副标题</subtitle><notes>开场词</notes></slide>\n    <group id="core" title="核心对比">\n      <slide id="metrics" layout="fact"><big value="148 ms" unit="P99 实测延迟"/><fact value="-52%" label="误报率"/><fact value="99.98%" label="送达率"/></slide>\n      <slide id="split" layout="two-cols"><h2>架构演进</h2><col><h3>旧方案</h3><ul steps="true"><li>单点轮询</li><li>误报率高</li></ul></col><col><embed whiteboard="arch-map" frame="f-main"/></col></slide>\n    </group>\n  </deck>\n  ```\n- 后续局部更新调用 `artifact_patch_slides`，保留 `slideId`、`blockId` 与用户拖拽产生的 `free` / `style`；若收到 `W_SLIDE_OVERFLOW` 告警，立即精简文案或拆页。\n\n### 3. Whiteboard（Excalidraw 多页白板）\n- 使用 `payload: { kind: "whiteboard", pages: [{ id: "main", name: "核心流程", scene: { type: "excalidraw", version: 2, elements: [...] } }] }`。\n- **防重叠坐标守则（务必遵守）**：\n  - 先用 `frame` 分区（如 `id: "f-main"`, `x: 40, y: 40, width: 920, height: 320, name: "主流程"`）；\n  - 内部节点盒子统一尺寸 `width: 180, height: 84`，水平步进 `x += 250`（留足 70px 箭头通道），纵向间隔 `y += 140`，禁止节点重叠！\n  - 每个矩形节点内部放居中的 `text` 元素（`x: box.x + 16, y: box.y + 24, width: 148, containerId: box.id`），节点间用 `type: "arrow"`（`points: [[0,0],[70,0]]`，配 `startBinding`/`endBinding`）连接；\n  - 推荐高对比配色：主节点 `backgroundColor: "#d1fae5", strokeColor: "#0f766e"`、告警/判定菱形 `type: "diamond", backgroundColor: "#fef3c7", strokeColor: "#d97706"`、异常终端 `backgroundColor: "#fee2e2", strokeColor: "#dc2626"`。\n\n### 4. HTML Bench\n- **HTML Bench**：完整可交互单页 `index.html`，通过 `<script type="application/json" data-craft-tweaks>` 或 `tweakSchema` 声明实时滑块/开关/配色调参控件，交互容器标注 `data-art-id="..."`。\n\n### 5. 人类编辑保护与批注闭环\n- 文档收到批注后，先调用 `artifact_get({artifactId, view:"feedback"})` 获取对应原文块、版本号和待处理事项。明确的小改动直接按块修改，在同一次 `artifact_patch_doc` 中附批注回复。需要核实事实时按需读取相关原文或证据。\n- 其他产物收到反馈或遇到版本冲突时，先调用 `artifact_get` 获取最新状态与 `snapshotRev`，再用对应工具局部更新并回复批注。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- HTML、白板、幻灯片先调用 `artifact_create`，只传标题和 `payload.kind`，先打开卡片并拿到该类型的格式提示及 `draftPath`。用宿主文件工具写草稿，用创建结果指定的工具传 `sourceFile` 和当前 `snapshotRev` 发布。继续修改时只编辑对应文件，用最新返回的 `rev`。若已有完整文件，创建时直接传 `sourceFile`。\n- 长文档先用 `artifact_create` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -246,6 +247,15 @@ function findTagClose(xml, openLt) {
 }
 function isPlausibleOpenTag(inner) {
     return /^[A-Za-z_][A-Za-z0-9_:-]*(?:\s+[\s\S]*)?$/.test(inner);
+}
+function readRawXmlText(raw) {
+    let text = '';
+    let offset = 0;
+    for (const match of raw.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)){
+        text += decodeXmlEntities(raw.slice(offset, match.index)) + match[1];
+        offset = match.index + match[0].length;
+    }
+    return text + decodeXmlEntities(raw.slice(offset));
 }
 function parseXmlFragment(xml) {
     const root = [];
@@ -346,9 +356,10 @@ function parseXmlFragment(xml) {
             continue;
         }
         if (RAW_TEXT_TAGS.has(tagName)) {
-            const closeRe = new RegExp(`</${tagName}\\s*>`, 'i');
+            const closeRe = new RegExp(`<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|</${tagName}\\s*>`, 'gi');
             const rest = xml.slice(gt + 1);
-            const closeHit = closeRe.exec(rest);
+            let closeHit = closeRe.exec(rest);
+            while(closeHit?.[0].startsWith('<![CDATA['))closeHit = closeRe.exec(rest);
             if (closeHit) {
                 const rawInner = rest.slice(0, closeHit.index);
                 const endPos = gt + 1 + closeHit.index + closeHit[0].length;
@@ -356,7 +367,7 @@ function parseXmlFragment(xml) {
                     tag: tagName,
                     attrs,
                     children: [
-                        decodeXmlEntities(rawInner)
+                        readRawXmlText(rawInner)
                     ],
                     rawInner,
                     rawOuter: xml.slice(lt, endPos),
@@ -529,7 +540,7 @@ function parseDocXml(xml) {
         if ('mermaid' === tag) return void blocks.push({
             blockId,
             type: 'mermaid',
-            markdown: decodeXmlEntities(node.rawInner).trim(),
+            markdown: readRawXmlText(node.rawInner).trim(),
             rawOuterXml: node.rawOuter
         });
         if ('math' === tag) return void blocks.push({
@@ -1735,6 +1746,16 @@ function parseSlideElement(el, slideIdx, groupId, sources) {
                 });
                 continue;
             }
+            if ('mermaid' === tag) {
+                const content = child.children.filter((line)=>'string' == typeof line).join('').trim();
+                blocks.push({
+                    blockId: nextId('diagram'),
+                    type: 'mermaid',
+                    content,
+                    slot
+                });
+                continue;
+            }
             if ('code' === tag || 'codeblock' === tag || 'pre' === tag) {
                 blocks.push({
                     blockId: nextId('cod'),
@@ -1923,6 +1944,9 @@ function serializeSlideBlocksToXml(slide) {
                     lines.push(`${pad}</magic>`);
                     break;
                 }
+            case 'mermaid':
+                lines.push(`${pad}<mermaid>${escapeXmlText(b.content)}</mermaid>`);
+                break;
             case 'code':
                 lines.push(`${pad}<codeblock lang="${escapeXmlAttr(b.codeLang ?? 'ts')}"><![CDATA[${b.content}]]></codeblock>`);
                 break;
@@ -3136,6 +3160,20 @@ function validateVerifyClaims(claims) {
         issues
     };
 }
+function checkMermaid(source, location, issues) {
+    try {
+        parse(source.trim());
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        issues.push({
+            code: 'E_MERMAID_PARSE',
+            severity: 'error',
+            source: 'static',
+            location,
+            message: message.slice(0, 350)
+        });
+    }
+}
 function runStaticDiagnostics(artifact, lookup) {
     const issues = [];
     const p = artifact.payload;
@@ -3160,6 +3198,7 @@ function runStaticDiagnostics(artifact, lookup) {
             });
             const blockIds = new Set();
             for (const block of slide.blocks){
+                if ('mermaid' === block.type) checkMermaid(block.content, `${slide.slideId}:${block.blockId}`, issues);
                 if (blockIds.has(block.blockId)) issues.push({
                     code: 'E_DUPLICATE_ID',
                     severity: 'error',
@@ -3240,6 +3279,7 @@ function runStaticDiagnostics(artifact, lookup) {
         }
         const blockIds = new Set();
         for (const block of p.blocks){
+            if ('mermaid' === block.type) checkMermaid(block.markdown, block.blockId, issues);
             if ('chart' === block.type && block.chartSpec) validateDocChartSpec(block.blockId, block.chartSpec, issues);
             if ('image' === block.type && block.imageSrc && !sanitizeSafeImageSrc(block.imageSrc)) issues.push({
                 code: 'W_UNSAFE_IMAGE_SRC',
@@ -3748,9 +3788,13 @@ class ArtifactStore {
             unconsumedHumanChanges
         };
     }
+    assertSourceRevision(current, snapshotRev) {
+        if (snapshotRev !== current.rev) throw new ConflictError(`Artifact "${current.id}" changed. Review revision ${current.rev} and merge it into the draft before publishing.`, current);
+    }
     async patchSlides(input) {
         const current = await this.require(input.artifactId);
         if ('slides' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not slides.`);
+        if (void 0 !== input.xml) this.assertSourceRevision(current, input.snapshotRev);
         const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
         if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
         let slides = [
@@ -3760,7 +3804,20 @@ class ArtifactStore {
             ...current.payload
         };
         const overwriteWarnings = [];
-        for (const op of input.ops)switch(op.op){
+        if (void 0 !== input.xml) {
+            const { title: _title, ...deck } = parseDeckXml(input.xml);
+            slides = deck.slides;
+            nextPayload = {
+                ...nextPayload,
+                ...deck
+            };
+            const byId = new Map(slides.map((slide)=>[
+                    slide.slideId,
+                    slide
+                ]));
+            for (const slide of current.payload.slides)overwriteWarnings.push(...detectSlideHumanOverwrites(current.pendingHumanChanges, slide.slideId, byId.get(slide.slideId) ?? null));
+        }
+        for (const op of input.ops ?? [])switch(op.op){
             case 'replaceSlide':
                 {
                     const idx = slides.findIndex((s)=>s.slideId === op.slide.slideId);
@@ -3857,7 +3914,7 @@ class ArtifactStore {
             updatedAt: new Date().toISOString(),
             payload: {
                 ...updatedSlidesPayload,
-                xml: serializeSlidesToXml(updatedSlidesPayload, current.title)
+                xml: input.xml ?? serializeSlidesToXml(updatedSlidesPayload, current.title)
             },
             comments: updatedComments
         });
@@ -3870,6 +3927,7 @@ class ArtifactStore {
     }
     async updateHtml(input) {
         const current = await this.require(input.artifactId);
+        if (void 0 !== input.snapshotRev) this.assertSourceRevision(current, input.snapshotRev);
         let nextPayload;
         if ('html' === current.payload.kind) nextPayload = {
             ...current.payload,
@@ -3900,7 +3958,7 @@ class ArtifactStore {
             payload: nextPayload,
             comments: updatedComments
         });
-        const saved = await this.writeAtomic(next);
+        const saved = await this.writeAtomic(next, current.rev);
         return {
             artifact: saved,
             warnings: saved.diagnostics.staticIssues
@@ -3987,6 +4045,7 @@ class ArtifactStore {
     async patchWhiteboard(input) {
         const current = await this.require(input.artifactId);
         if ('whiteboard' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not whiteboard.`);
+        if (input.sceneFromFile) this.assertSourceRevision(current, input.snapshotRev);
         const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
         if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
         const pagesMap = new Map(current.payload.pages.map((p)=>[
@@ -3995,7 +4054,19 @@ class ArtifactStore {
             ]));
         const overwriteWarnings = [];
         for (const delId of input.deletePageIds ?? [])pagesMap.delete(delId);
-        for (const pg of input.upsertPages ?? []){
+        const upserts = [
+            ...input.upsertPages ?? []
+        ];
+        if (input.sceneFromFile) {
+            const { id, scene } = input.sceneFromFile;
+            const name = pagesMap.get(id)?.name ?? id;
+            upserts.push({
+                id,
+                scene,
+                name
+            });
+        }
+        for (const pg of upserts){
             const humanEdited = current.pendingHumanChanges.find((c)=>'whiteboard_scene' === c.targetType && c.targetId === pg.id);
             if (humanEdited) overwriteWarnings.push({
                 code: 'W_HUMAN_EDIT_OVERWRITTEN',
@@ -4660,7 +4731,7 @@ function markOrphanedComments(artifact) {
     });
 }
 const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`（结构稳定后，用 `document` 嵌入引用：`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>`）\n   - 单个交互组件调参 → `html`；演示演讲 → `slides`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>` → 顶置 `<alert type="note">` 或 `<banner type="info">`（放跨产物 `<ref>` 与关键决策摘要）\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或嵌入式白板 `<ref whiteboard="..." frame="..." embed="true" />`（**禁止**用代码块画 ASCII 框图）\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **纯文本转义**：正文中出现 `<` / `&` 需转义为 `&lt;` / `&amp;`；代码与 JSON（`<codeblock>`、`<chart>`、`<mermaid>`）优先使用 `<![CDATA[...]]>`。';
-const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts"><![CDATA[...]]></codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>`\n- `<mermaid><![CDATA[flowchart LR ...]]></mermaid>`\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>`\n- `<banner type="info|success|warning|note"><p>...</p></banner>`\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
+const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts"><![CDATA[...]]></codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>`\n- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。CDATA 内直接写箭头和标签，标签中的换行可写 `<br/>`。发布返回 `E_MERMAID_PARSE` 时按块 ID 修图。\n  ```xml\n  <mermaid id="retry-flow"><![CDATA[\n  flowchart LR\n    A["收到请求<br/>校验参数"] --\x3e B{"通过？"}\n    B --\x3e|通过| C["处理请求"]\n    B --\x3e|拒绝| D["返回错误"]\n  ]]></mermaid>\n  ```\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>`\n- `<banner type="info|success|warning|note"><p>...</p></banner>`\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
 const CHARTS_GUIDE = '# <chart> ChartSpec 完整规范（注意使用 series[].key！）\n\n```xml\n<chart><![CDATA[{\n  "version": 1,\n  "type": "bar",\n  "title": "各区域 P99 延迟对比",\n  "subtitle": "采样窗口：最近 7 天",\n  "x": "region",\n  "xLabel": "边缘区域",\n  "series": [\n    { "key": "before", "label": "改造前" },\n    { "key": "after", "label": "改造后" }\n  ],\n  "highlight": "after",\n  "format": { "unit": "ms", "compact": true, "decimals": 0 },\n  "y": { "min": 0, "max": 450 },\n  "refs": [{ "y": 280, "label": "SLA 红线" }],\n  "data": [\n    { "region": "Tokyo", "before": 312, "after": 148 },\n    { "region": "Virginia", "before": 390, "after": 214 }\n  ],\n  "source": "PulseWatch 灰度观测"\n}]]></chart>\n```\n\n硬约束：\n1. `series` 每项必须写 **`"key"`**（严禁写成 `"field"`），最多 6 个系列。\n2. `type` 支持 `bar` / `line` / `area` / `pie` / `scatter`；`pie` 最多 6 行且数值非负。\n3. `data` 每行必须包含 `x` 字段与所有 `series[].key`，数值必须为纯数字或 `null`（单位放 `format.unit`）。\n4. `highlight` 必须是某个 `series[].key`（或饼图切片名），不能填 `data` 里的分类值。';
 const WORKFLOW_GUIDE = '# 文档增量修改与协同闭环工作流\n\n1. **从文件起稿和发布**\n   - 新长文调用 `artifact_create`，传标题、`payload: { kind: "document" }` 和短 `outline`。\n   - 用宿主文件工具把正文写到 `draftXmlPath`，从 `xmlPath` 读取已发布正文与块 ID。\n   - 用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布一组可读内容。用返回的 `rev` 继续。收到版本冲突时先读取并合并最新版本。\n2. **Block ID 守则**\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 收到用户反馈时，调用 `artifact_get({artifactId, view:"feedback"})` 获取 `snapshotRev`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 `artifact_patch_doc` 的 `ops`。需要额外上下文时按块 ID 从 `xmlPath` 读取。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n3. **问询（Ask）与批注闭环**\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，将 `replyToComments: [{commentId, reply}]` 放在同一次 `artifact_patch_doc` 调用中。已落实的选择用 `noteAsks: [{blockId, askId}]` 记录。只需答复时调用 `artifact_resolve_comments`。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。';
 function getDocumentGuide(topic = 'all') {
@@ -4683,7 +4754,7 @@ function getDocumentGuide(topic = 'all') {
             ].join('\n\n---\n\n');
     }
 }
-const MAX_XML_BYTES = 8388608;
+const MAX_SOURCE_BYTES = 8388608;
 function makeDocumentOutline(title, outline) {
     const blocks = outline.flatMap((heading, index)=>[
             `  <h2 id="section-${index + 1}">${escapeXmlText(heading)}</h2>`,
@@ -4701,20 +4772,20 @@ function contains(root, file) {
     const relative = node_path.relative(root, file);
     return Boolean(relative) && '..' !== relative && !relative.startsWith(`..${node_path.sep}`) && !node_path.isAbsolute(relative);
 }
-async function readDocumentXml(xmlFile, workspaceDir, artifactsDir) {
-    const source = node_path.resolve(workspaceDir, xmlFile);
+async function readArtifactSource(filename, workspaceDir, artifactsDir, extensions, argument = 'sourceFile') {
+    const source = node_path.resolve(workspaceDir, filename);
     const roots = [
         workspaceDir,
         artifactsDir
     ].filter((dir)=>contains(dir, source));
-    if ('.xml' !== node_path.extname(source).toLowerCase() || 0 === roots.length) throw new Error('xmlFile must be an XML file inside the current workspace or its Craft artifact directory.');
+    if (!extensions.includes(node_path.extname(source).toLowerCase()) || 0 === roots.length) throw new Error(`${argument} must be a ${extensions.join(' or ')} file inside the current workspace or its Craft artifact directory.`);
     const resolved = await promises.realpath(source);
     const realRoots = await Promise.all(roots.map((dir)=>promises.realpath(dir)));
-    if (!realRoots.some((dir)=>contains(dir, resolved))) throw new Error('xmlFile resolves outside the current workspace and its Craft artifact directory.');
+    if (!realRoots.some((dir)=>contains(dir, resolved))) throw new Error(`${argument} resolves outside the current workspace and its Craft artifact directory.`);
     const file = await promises.open(resolved, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
         const stat = await file.stat();
-        if (!stat.isFile() || stat.size > MAX_XML_BYTES) throw new Error('xmlFile must be a regular file of at most 8 MiB.');
+        if (!stat.isFile() || stat.size > MAX_SOURCE_BYTES) throw new Error(`${argument} must be a regular file of at most 8 MiB.`);
         const bytes = Buffer.alloc(stat.size + 1);
         let length = 0;
         while(length < bytes.length){
@@ -4723,28 +4794,36 @@ async function readDocumentXml(xmlFile, workspaceDir, artifactsDir) {
             length += bytesRead;
         }
         const after = await file.stat();
-        if (length !== stat.size || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new Error('xmlFile changed while it was being read. Retry after the file has been saved.');
-        const xml = new TextDecoder('utf-8', {
+        if (length !== stat.size || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new Error(`${argument} changed while it was being read. Retry after the file has been saved.`);
+        return new TextDecoder('utf-8', {
             fatal: true
         }).decode(bytes.subarray(0, length));
-        let root;
-        const parser = new SaxesParser();
-        parser.on('opentag', (tag)=>{
-            root ??= tag.name;
-        });
-        parser.on('doctype', ()=>{
-            throw new Error('DOCTYPE is not supported in documents.');
-        });
-        try {
-            parser.write(xml).close();
-            if ('doc' !== root) throw new Error('Expected one <doc> root element.');
-        } catch (error) {
-            throw new Error(`Invalid XML in ${xmlFile}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-        return xml;
     } finally{
         await file.close();
     }
+}
+function validateArtifactXml(xml, filename, rootTag) {
+    let root;
+    const parser = new SaxesParser();
+    parser.on('opentag', (tag)=>{
+        root ??= tag.name;
+    });
+    parser.on('doctype', ()=>{
+        throw new Error('DOCTYPE is not supported.');
+    });
+    try {
+        parser.write(xml).close();
+        if (root !== rootTag) throw new Error(`Expected one <${rootTag}> root element.`);
+    } catch (error) {
+        throw new Error(`Invalid XML in ${filename}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return xml;
+}
+async function readDocumentXml(xmlFile, workspaceDir, artifactsDir) {
+    const xml = await readArtifactSource(xmlFile, workspaceDir, artifactsDir, [
+        '.xml'
+    ], 'xmlFile');
+    return validateArtifactXml(xml, xmlFile, 'doc');
 }
 const COMMENT_REPLY_ITEM = {
     type: 'object',
@@ -4835,29 +4914,86 @@ function formatWarningsText(warnings) {
     if (0 === warnings.length) return '';
     return '\n[Diagnostics]\n' + warnings.map((w)=>`- [${w.severity.toUpperCase()} ${w.code}] ${w.location ?? ''}: ${w.message}`).join('\n');
 }
+const sourceKinds = {
+    html: {
+        name: 'index.html',
+        draft: 'draft.html',
+        extensions: [
+            '.html',
+            '.htm'
+        ],
+        tool: 'artifact_update_html',
+        guide: 'Write a self-contained HTML page with inline CSS/JS. Use stable IDs on controls and data-art-id on significant elements. Optional controls use data-craft-tweaks.'
+    },
+    whiteboard: {
+        name: 'scene.excalidraw',
+        draft: 'draft.excalidraw',
+        extensions: [
+            '.excalidraw',
+            '.json'
+        ],
+        tool: 'artifact_patch_whiteboard',
+        guide: 'Write an Excalidraw scene with type:"excalidraw", version:2, and elements. Use short stable IDs and skeletons. Place nodes with type, x, y, width, height, and label:{text}; connect arrows with start:{id} and end:{id}. Add only pages needed for this task.'
+    },
+    slides: {
+        name: 'deck.xml',
+        draft: 'draft.deck.xml',
+        extensions: [
+            '.xml'
+        ],
+        tool: 'artifact_patch_slides',
+        guide: 'Write <deck> with stable <slide id="..." layout="..."> IDs and <notes> for speaker notes. Use cover, fact, two-cols, code, quote or end as needed. Keep each slide focused. Use <col> for two-cols and CDATA for Mermaid or code.'
+    }
+};
+function isSourceKind(kind) {
+    return Object.hasOwn(sourceKinds, kind);
+}
+function sourcePaths(store, kind, artifactId) {
+    const dir = artifactDirPath(store.baseDir, kind, artifactId);
+    return {
+        sourcePath: node_path.join(dir, sourceKinds[kind].name),
+        draftPath: node_path.join(dir, sourceKinds[kind].draft)
+    };
+}
+async function readSource(store, kind, filename) {
+    const source = await readArtifactSource(filename, store.workspaceDir, store.baseDir, sourceKinds[kind].extensions);
+    if (!source.trim()) throw new Error('sourceFile is empty.');
+    return 'slides' === kind ? validateArtifactXml(source, filename, 'deck') : source;
+}
+function sceneFromSource(source) {
+    const scene = JSON.parse(source);
+    return z.object({
+        elements: z.array(z.object({
+            type: z.string().min(1)
+        }).passthrough())
+    }).passthrough().parse(scene);
+}
 const CreateArgsSchema = z.object({
     id: z.string().optional(),
     title: z.string().min(1),
     payload: z.object({
         kind: z.string()
     }).passthrough(),
+    sourceFile: z.string().min(1).optional(),
     outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
     xmlFile: z.string().min(1).optional()
 });
 const ActivePayloadSchema = ArtifactPayloadSchema.refine((payload)=>isActiveArtifactKind(payload.kind), 'Artifact kind is paused.');
 const PatchSlidesArgsSchema = z.object({
     artifactId: z.string().min(1),
-    ops: z.array(SlidePatchOpSchema).min(1),
+    ops: z.array(SlidePatchOpSchema).min(1).optional(),
+    sourceFile: z.string().min(1).optional(),
     replyToComments: z.array(CommentReplyInputSchema).optional(),
     snapshotRev: z.number().int().optional(),
     overwriteReason: z.string().optional()
-});
+}).refine((input)=>Boolean(input.ops) !== Boolean(input.sourceFile), 'Provide either ops or sourceFile.').refine((input)=>!input.sourceFile || void 0 !== input.snapshotRev, 'sourceFile requires snapshotRev.');
 const UpdateHtmlArgsSchema = z.object({
     artifactId: z.string().min(1),
-    html: z.string().min(1),
+    html: z.string().min(1).optional(),
+    sourceFile: z.string().min(1).optional(),
     replyToComments: z.array(CommentReplyInputSchema).optional(),
     snapshotRev: z.number().int().optional()
-});
+}).refine((input)=>Boolean(input.html) !== Boolean(input.sourceFile), 'Provide either html or sourceFile.').refine((input)=>!input.sourceFile || void 0 !== input.snapshotRev, 'sourceFile requires snapshotRev.');
 const PatchDocArgsSchema = z.object({
     artifactId: z.string().min(1),
     ops: z.array(DocPatchOpSchema).min(1).optional(),
@@ -4872,6 +5008,8 @@ const PatchDocArgsSchema = z.object({
 }).refine((input)=>Boolean(input.ops) !== Boolean(input.xmlFile), 'Provide either ops or xmlFile.').refine((input)=>!input.xmlFile || void 0 !== input.snapshotRev, 'xmlFile requires snapshotRev.');
 const PatchWhiteboardArgsSchema = z.object({
     artifactId: z.string().min(1),
+    sourceFile: z.string().min(1).optional(),
+    pageId: z.string().min(1).optional(),
     upsertPages: z.array(z.object({
         id: z.string().min(1),
         name: z.string().min(1),
@@ -4882,7 +5020,7 @@ const PatchWhiteboardArgsSchema = z.object({
     replyToComments: z.array(CommentReplyInputSchema).optional(),
     snapshotRev: z.number().int().optional(),
     overwriteReason: z.string().optional()
-});
+}).refine((input)=>!input.sourceFile || void 0 !== input.snapshotRev, 'sourceFile requires snapshotRev.').refine((input)=>!input.sourceFile || !input.upsertPages, 'Provide either sourceFile or upsertPages.').refine((input)=>!input.pageId || input.sourceFile, 'pageId requires sourceFile.');
 const ResolveCommentsArgsSchema = z.object({
     artifactId: z.string().min(1),
     snapshotRev: z.number().int().optional(),
@@ -4911,7 +5049,11 @@ function registerCraftTools(ctx, resolveStore) {
                 payload: {
                     type: 'json',
                     required: true,
-                    description: 'Typed payload with kind: "slides" | "html" | "document" | "whiteboard". For fast Document creation use {"kind":"document"} with outline or xmlFile.'
+                    description: 'Use only {"kind":"slides"|"html"|"whiteboard"} with title to open a draft card, or add sourceFile for a complete native file. Documents use outline or xmlFile.'
+                },
+                sourceFile: {
+                    type: 'string',
+                    description: 'A saved index.html, scene.excalidraw, or deck.xml inside the workspace. Supply this when the native source already exists.'
                 },
                 outline: {
                     type: 'array',
@@ -4932,11 +5074,11 @@ function registerCraftTools(ctx, resolveStore) {
                 },
                 render: (_args, value)=>{
                     const v = value;
-                    const paths = v.xmlPath ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.` : '';
+                    const paths = v.xmlPath ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.` : v.sourcePath && isSourceKind(v.kind) ? `\nPublished source: ${v.sourcePath}\nWrite using native file tools at: ${v.draftPath}\nPublish with ${sourceKinds[v.kind].tool} using sourceFile and snapshotRev ${v.rev}.` : '';
                     return [
                         {
                             type: 'text',
-                            text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${formatWarningsText(v.warnings ?? [])}`
+                            text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${v.guide ? '\n' + v.guide : ''}${formatWarningsText(v.warnings ?? [])}`
                         }
                     ];
                 },
@@ -4952,6 +5094,26 @@ function registerCraftTools(ctx, resolveStore) {
                     if ('document' !== input.kind || void 0 !== input.xml || parsed.outline && parsed.xmlFile) throw new Error('Provide a Document payload with exactly one of outline, xmlFile, or payload.xml.');
                     input.xml = parsed.xmlFile ? await readDocumentXml(parsed.xmlFile, store.workspaceDir, store.baseDir) : makeDocumentOutline(parsed.title, parsed.outline ?? []);
                 }
+                const kind = 'string' == typeof input.kind && isSourceKind(input.kind) ? input.kind : void 0;
+                if (parsed.sourceFile && !kind) throw new Error('Use xmlFile for documents. sourceFile is for HTML, whiteboard, and slides.');
+                let starter = false;
+                if (kind) {
+                    const content = 'slides' === kind ? input.xml ?? input.slides : 'html' === kind ? input.html : input.scene ?? input.pages;
+                    if (parsed.sourceFile && void 0 !== content) throw new Error('Provide either sourceFile or inline content.');
+                    if (parsed.sourceFile) {
+                        const source = await readSource(store, kind, parsed.sourceFile);
+                        if ('slides' === kind) input.xml = source;
+                        else if ('html' === kind) input.html = source;
+                        else input.scene = sceneFromSource(source);
+                    } else if (void 0 === content) {
+                        starter = true;
+                        if ('slides' === kind) input.xml = `<deck title="${escapeXmlAttr(parsed.title)}"><slide id="cover" layout="cover"><h1>${escapeXmlText(parsed.title)}</h1></slide></deck>`;
+                        else if ('html' === kind) {
+                            const title = escapeXmlText(parsed.title);
+                            input.html = `<!doctype html><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1></main>`;
+                        }
+                    }
+                }
                 const sessionId = exec.agent?.id ?? 'default';
                 const { artifact, warnings } = await store.create({
                     id: parsed.id,
@@ -4962,13 +5124,17 @@ function registerCraftTools(ctx, resolveStore) {
                 return {
                     ...summarizeArtifactMeta(artifact, warnings),
                     ...'document' === artifact.payload.kind ? store.documentPaths(artifact.id) : {},
+                    ...kind ? sourcePaths(store, kind, artifact.id) : {},
+                    ...kind && starter ? {
+                        guide: sourceKinds[kind].guide
+                    } : {},
                     warnings
                 };
             }
         }),
         defineTool({
             name: 'artifact_get',
-            description: 'Read the latest Artifact state and snapshotRev. For a Document feedback turn use view: "feedback" for pending threads, user edits, choices and the relevant XML blocks.',
+            description: 'Read Artifact state and snapshotRev. Use view: "feedback" for pending comments, user edits, native source paths, and relevant document blocks.',
             parameters: {
                 artifactId: {
                     type: 'string',
@@ -4981,7 +5147,7 @@ function registerCraftTools(ctx, resolveStore) {
                         'full',
                         'feedback'
                     ],
-                    description: 'Use feedback to process Document comments. Full returns the entire artifact.'
+                    description: 'Use feedback for comments and source paths. Full returns the entire artifact.'
                 },
                 ackHumanChanges: {
                     type: 'boolean',
@@ -5015,24 +5181,38 @@ function registerCraftTools(ctx, resolveStore) {
                 const store = await resolveStore(exec);
                 const { payload } = await store.require(artifactId);
                 if (!isActiveArtifactKind(payload.kind)) throw new Error('Artifact kind is paused.');
-                if ('feedback' === args.view && 'document' !== payload.kind) throw new Error('The feedback view is for Documents.');
                 const res = await store.getForAgent(artifactId, ack);
+                const kind = res.artifact.payload.kind;
+                const paths = 'document' === kind ? store.documentPaths(artifactId) : isSourceKind(kind) ? sourcePaths(store, kind, artifactId) : {};
                 if ('feedback' === args.view) return JSON.parse(JSON.stringify({
                     ...summarizeArtifactMeta(res.artifact),
                     snapshotRev: res.snapshotRev,
                     unconsumedHumanChanges: res.unconsumedHumanChanges,
-                    ...store.documentPaths(artifactId),
-                    ...getDocumentFeedback(res.artifact, res.unconsumedHumanChanges)
+                    ...paths,
+                    ...'document' === kind ? getDocumentFeedback(res.artifact, res.unconsumedHumanChanges) : {
+                        comments: res.artifact.comments.filter((c)=>'open' === c.status && 'agent' === c.waitingOn),
+                        diagnostics: [
+                            ...res.artifact.diagnostics.staticIssues,
+                            ...res.artifact.diagnostics.runtimeIssues
+                        ],
+                        ...'whiteboard' === res.artifact.payload.kind ? {
+                            pages: res.artifact.payload.pages.map(({ id, name })=>({
+                                    id,
+                                    name,
+                                    sourcePath: 'main' === id ? sourcePaths(store, 'whiteboard', artifactId).sourcePath : node_path.join(artifactDirPath(store.baseDir, 'whiteboard', artifactId), 'pages', `${assertSafeSegment(id, 'pageId')}.excalidraw`)
+                                }))
+                        } : {}
+                    }
                 }));
                 return JSON.parse(JSON.stringify({
                     ...res,
-                    ...'document' === res.artifact.payload.kind ? store.documentPaths(artifactId) : {}
+                    ...paths
                 }));
             }
         }),
         defineTool({
             name: 'artifact_patch_slides',
-            description: 'Incrementally update a Slides deck (replaceSlide, insertSlideAfter, deleteSlide, reorderSlides, patchBlock, setTheme) while preserving untouched slides, user edits, and comments.',
+            description: 'Publish a saved deck.xml by sourceFile and snapshotRev, or use ops for a small incremental slide edit.',
             parameters: {
                 artifactId: {
                     type: 'string',
@@ -5040,10 +5220,13 @@ function registerCraftTools(ctx, resolveStore) {
                 },
                 ops: {
                     type: 'array',
-                    required: true,
                     items: {
                         type: 'json'
                     }
+                },
+                sourceFile: {
+                    type: 'string',
+                    description: 'Saved deck.xml or draft.deck.xml. Requires snapshotRev.'
                 },
                 replyToComments: COMMENT_REPLIES,
                 snapshotRev: {
@@ -5074,7 +5257,12 @@ function registerCraftTools(ctx, resolveStore) {
             async execute (args, exec) {
                 const parsed = PatchSlidesArgsSchema.parse(args);
                 const store = await resolveStore(exec);
-                const { artifact, warnings } = await store.patchSlides(parsed);
+                const { sourceFile, ...patch } = parsed;
+                const xml = sourceFile ? await readSource(store, 'slides', sourceFile) : void 0;
+                const { artifact, warnings } = await store.patchSlides({
+                    ...patch,
+                    xml
+                });
                 return {
                     ...summarizeArtifactMeta(artifact, warnings),
                     warnings
@@ -5091,7 +5279,11 @@ function registerCraftTools(ctx, resolveStore) {
                 },
                 html: {
                     type: 'string',
-                    required: true
+                    description: 'Inline HTML for small pages.'
+                },
+                sourceFile: {
+                    type: 'string',
+                    description: 'Saved index.html or draft.html. Requires snapshotRev.'
                 },
                 replyToComments: COMMENT_REPLIES,
                 snapshotRev: {
@@ -5118,7 +5310,12 @@ function registerCraftTools(ctx, resolveStore) {
                 const parsed = UpdateHtmlArgsSchema.parse(args);
                 const store = await resolveStore(exec);
                 if ('html' !== (await store.require(parsed.artifactId)).payload.kind) throw new Error('Expected an HTML Bench artifact.');
-                const { artifact, warnings } = await store.updateHtml(parsed);
+                const { sourceFile, ...patch } = parsed;
+                const html = sourceFile ? await readSource(store, 'html', sourceFile) : patch.html;
+                const { artifact, warnings } = await store.updateHtml({
+                    ...patch,
+                    html
+                });
                 return {
                     ...summarizeArtifactMeta(artifact, warnings),
                     warnings
@@ -5203,11 +5400,19 @@ function registerCraftTools(ctx, resolveStore) {
         }),
         defineTool({
             name: 'artifact_patch_whiteboard',
-            description: 'Incrementally update a multi-page Excalidraw Whiteboard (upsertPages, deletePageIds, activePageId) while preserving human canvas edits and comments.',
+            description: 'Publish a saved Excalidraw scene for one whiteboard page by sourceFile and snapshotRev, or patch pages inline.',
             parameters: {
                 artifactId: {
                     type: 'string',
                     required: true
+                },
+                sourceFile: {
+                    type: 'string',
+                    description: 'Saved .excalidraw or .json scene. Requires snapshotRev.'
+                },
+                pageId: {
+                    type: 'string',
+                    description: 'Target page for sourceFile. Defaults to main.'
                 },
                 upsertPages: {
                     type: 'array',
@@ -5251,7 +5456,15 @@ function registerCraftTools(ctx, resolveStore) {
             async execute (args, exec) {
                 const parsed = PatchWhiteboardArgsSchema.parse(args);
                 const store = await resolveStore(exec);
-                const { artifact, warnings } = await store.patchWhiteboard(parsed);
+                const { sourceFile, pageId, ...patch } = parsed;
+                const sceneFromFile = sourceFile ? {
+                    id: assertSafeSegment(pageId ?? 'main', 'pageId'),
+                    scene: sceneFromSource(await readSource(store, 'whiteboard', sourceFile))
+                } : void 0;
+                const { artifact, warnings } = await store.patchWhiteboard({
+                    ...patch,
+                    sceneFromFile
+                });
                 return {
                     ...summarizeArtifactMeta(artifact, warnings),
                     warnings

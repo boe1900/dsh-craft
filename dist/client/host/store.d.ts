@@ -51,9 +51,11 @@ export declare class ArtifactStore {
         snapshotRev: number;
         unconsumedHumanChanges: HumanChangeEntry[];
     }>;
+    private assertSourceRevision;
     patchSlides(input: {
         artifactId: string;
-        ops: SlidePatchOp[];
+        ops?: SlidePatchOp[];
+        xml?: string;
         replyToComments?: CommentReplyInput[];
         snapshotRev?: number;
         overwriteReason?: string;
@@ -89,6 +91,10 @@ export declare class ArtifactStore {
     }>;
     patchWhiteboard(input: {
         artifactId: string;
+        sceneFromFile?: {
+            id: string;
+            scene: Record<string, unknown>;
+        };
         upsertPages?: Array<{
             id: string;
             name: string;

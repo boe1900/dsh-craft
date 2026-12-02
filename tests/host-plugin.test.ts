@@ -196,6 +196,61 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     const fromFile = await create({ id: 'file-doc', title: 'From file', payload: { kind: 'document' }, xmlFile: 'complete.xml' }, exec) as { xmlPath: string };
     expect(await fs.readFile(fromFile.xmlPath, 'utf8')).toBe(draft);
 
+    const mermaidSource = 'flowchart LR\n  A["收到<br/>确认 & 转发"] --> B["完成"]';
+    const diagramFile = path.join(tmpDir, 'diagram.xml');
+    await fs.writeFile(diagramFile, `<doc><mermaid id="diagram"><![CDATA[${mermaidSource}]]></mermaid><mermaid id="broken">not a diagram</mermaid></doc>`);
+    const diagramDoc = await create({ id: 'diagram-doc', title: 'Diagram', payload: { kind: 'document' }, xmlFile: diagramFile }, exec);
+    expect(diagramDoc).toMatchObject({ warnings: [{ code: 'E_MERMAID_PARSE', location: 'broken' }] });
+    expect(await store.require('diagram-doc')).toMatchObject({ payload: { blocks: [
+      expect.objectContaining({ blockId: 'diagram', markdown: mermaidSource }),
+      expect.objectContaining({ blockId: 'broken' }),
+    ] } });
+
+    const nativeCases = [
+      {
+        kind: 'html', filename: 'index.html', tool: 'artifact_update_html',
+        source: '<!doctype html><main id="counter"><button>Next</button></main>',
+      },
+      {
+        kind: 'slides', filename: 'deck.xml', tool: 'artifact_patch_slides',
+        source: `<deck title="Native deck"><slide id="cover" layout="cover"><h1>Actual cover</h1><mermaid id="diagram"><![CDATA[${mermaidSource}]]></mermaid></slide></deck>`,
+      },
+      {
+        kind: 'whiteboard', filename: 'scene.excalidraw', tool: 'artifact_patch_whiteboard',
+        source: JSON.stringify({ type: 'excalidraw', version: 2, elements: [
+          { id: 'A', type: 'rectangle', x: 10, y: 20, width: 100, height: 60, label: { text: 'Start' } },
+        ] }),
+      },
+    ];
+    for (const { kind, filename, tool, source } of nativeCases) {
+      const draft = await create({ id: `file-${kind}`, title: 'Starter', payload: { kind } }, exec) as {
+        artifactId: string; rev: number; sourcePath: string; draftPath: string; guide: string;
+      };
+      expect(path.basename(draft.sourcePath)).toBe(filename);
+      expect(draft.guide.length).toBeGreaterThan(0);
+      expect(await fs.readFile(draft.sourcePath, 'utf8')).not.toBe(source);
+      await fs.writeFile(draft.draftPath, source);
+      const publishSource = registeredTools.get(tool)!.execute;
+      await expect(publishSource({ artifactId: draft.artifactId, sourceFile: draft.draftPath }, exec)).rejects.toThrow('requires snapshotRev');
+      const args = { artifactId: draft.artifactId, sourceFile: draft.draftPath, snapshotRev: draft.rev };
+      expect(await publishSource(args, exec)).toMatchObject({ rev: draft.rev + 1, warnings: [] });
+      await expect(publishSource(args, exec)).rejects.toThrow('changed');
+      const written = await fs.readFile(draft.sourcePath, 'utf8');
+      if (kind === 'whiteboard') expect(JSON.parse(written)).toEqual(JSON.parse(source));
+      else expect(written).toBe(source);
+      const feedback = await registeredTools.get('artifact_get')!.execute({ artifactId: draft.artifactId, view: 'feedback' }, exec);
+      expect(feedback).toMatchObject({ snapshotRev: draft.rev + 1, sourcePath: draft.sourcePath, comments: [] });
+      expect(feedback).not.toHaveProperty('artifact');
+      const fromNative = await create({ id: `existing-${kind}`, title: 'From native file', payload: { kind }, sourceFile: draft.draftPath }, exec);
+      expect(fromNative).toMatchObject({ kind, warnings: [] });
+      expect(fromNative).not.toHaveProperty('guide');
+    }
+    const fromDeck = await store.require('file-slides');
+    expect(fromDeck).toMatchObject({ payload: { slides: [{ blocks: [
+      expect.objectContaining({ content: 'Actual cover' }),
+      expect.objectContaining({ content: mermaidSource, type: 'mermaid' }),
+    ] }] } });
+
     const otherText = 'Unrelated write-up. '.repeat(3_000);
     const review = '<p id="review">The date is <b>December 2</b>.</p>';
     const choice = '<p id="choice"><ask id="strategy" chosen="weighted"><option value="weighted">Weighted</option><option value="simple">Simple</option></ask></p>';

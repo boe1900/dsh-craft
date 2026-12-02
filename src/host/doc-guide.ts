@@ -33,7 +33,15 @@ const NODES_GUIDE = `# LiteXML 节点速查表
 ## 扩展块级标签
 - \`<codeblock lang="ts"><![CDATA[...]]></codeblock>\`（注意标签名是 \`codeblock\`，不是 \`code-block\`）
 - \`<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>\`
-- \`<mermaid><![CDATA[flowchart LR ...]]></mermaid>\`
+- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。CDATA 内直接写箭头和标签，标签中的换行可写 \`<br/>\`。发布返回 \`E_MERMAID_PARSE\` 时按块 ID 修图。
+  \`\`\`xml
+  <mermaid id="retry-flow"><![CDATA[
+  flowchart LR
+    A["收到请求<br/>校验参数"] --> B{"通过？"}
+    B -->|通过| C["处理请求"]
+    B -->|拒绝| D["返回错误"]
+  ]]></mermaid>
+  \`\`\`
 - \`<math display="block">\\int_0^1 x^2 dx</math>\`
 - \`<alert type="note|tip|important|warning|caution"><p>...</p></alert>\`
 - \`<banner type="info|success|warning|note"><p>...</p></banner>\`

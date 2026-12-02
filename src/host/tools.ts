@@ -2,6 +2,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
 import { z } from 'zod';
+import path from 'node:path';
 import {
   ArtifactPayloadSchema,
   CommentReplyInputSchema,
@@ -11,11 +12,12 @@ import {
   type DiagnosticItem,
   type HumanChangeEntry,
 } from '../shared/schema.js';
-import { serializeDocToXml } from '../shared/doc-xml.js';
+import { escapeXmlAttr, escapeXmlText, serializeDocToXml } from '../shared/doc-xml.js';
 import { isActiveArtifactKind } from '../shared/protocol.js';
 import { getDocumentGuide, type DocGuideTopic } from './doc-guide.js';
-import { makeDocumentOutline, readDocumentXml } from './document-file.js';
+import { makeDocumentOutline, readArtifactSource, readDocumentXml, validateArtifactXml } from './document-file.js';
 import { getPendingDocumentAsks } from './feedback.js';
+import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
 import type { ArtifactStore } from './store.js';
 
 export type StoreResolver = (exec: { agent?: { id?: string } }) => Promise<ArtifactStore>;
@@ -100,10 +102,43 @@ function formatWarningsText(warnings: DiagnosticItem[]): string {
   );
 }
 
+const sourceKinds = {
+  html: { name: 'index.html', draft: 'draft.html', extensions: ['.html', '.htm'], tool: 'artifact_update_html',
+    guide: 'Write a self-contained HTML page with inline CSS/JS. Use stable IDs on controls and data-art-id on significant elements. Optional controls use data-craft-tweaks.' },
+  whiteboard: { name: 'scene.excalidraw', draft: 'draft.excalidraw', extensions: ['.excalidraw', '.json'], tool: 'artifact_patch_whiteboard',
+    guide: 'Write an Excalidraw scene with type:"excalidraw", version:2, and elements. Use short stable IDs and skeletons. Place nodes with type, x, y, width, height, and label:{text}; connect arrows with start:{id} and end:{id}. Add only pages needed for this task.' },
+  slides: { name: 'deck.xml', draft: 'draft.deck.xml', extensions: ['.xml'], tool: 'artifact_patch_slides',
+    guide: 'Write <deck> with stable <slide id="..." layout="..."> IDs and <notes> for speaker notes. Use cover, fact, two-cols, code, quote or end as needed. Keep each slide focused. Use <col> for two-cols and CDATA for Mermaid or code.' },
+} as const;
+type SourceKind = keyof typeof sourceKinds;
+
+function isSourceKind(kind: string): kind is SourceKind {
+  return Object.hasOwn(sourceKinds, kind);
+}
+
+function sourcePaths(store: ArtifactStore, kind: SourceKind, artifactId: string) {
+  const dir = artifactDirPath(store.baseDir, kind, artifactId);
+  return { sourcePath: path.join(dir, sourceKinds[kind].name), draftPath: path.join(dir, sourceKinds[kind].draft) };
+}
+
+async function readSource(store: ArtifactStore, kind: SourceKind, filename: string): Promise<string> {
+  const source = await readArtifactSource(filename, store.workspaceDir, store.baseDir, sourceKinds[kind].extensions);
+  if (!source.trim()) throw new Error('sourceFile is empty.');
+  return kind === 'slides' ? validateArtifactXml(source, filename, 'deck') : source;
+}
+
+function sceneFromSource(source: string): Record<string, unknown> {
+  const scene = JSON.parse(source);
+  return z.object({
+    elements: z.array(z.object({ type: z.string().min(1) }).passthrough()),
+  }).passthrough().parse(scene);
+}
+
 const CreateArgsSchema = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
   payload: z.object({ kind: z.string() }).passthrough(),
+  sourceFile: z.string().min(1).optional(),
   outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
   xmlFile: z.string().min(1).optional(),
 });
@@ -114,18 +149,22 @@ const ActivePayloadSchema = ArtifactPayloadSchema.refine(
 
 const PatchSlidesArgsSchema = z.object({
   artifactId: z.string().min(1),
-  ops: z.array(SlidePatchOpSchema).min(1),
+  ops: z.array(SlidePatchOpSchema).min(1).optional(),
+  sourceFile: z.string().min(1).optional(),
   replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
   overwriteReason: z.string().optional(),
-});
+}).refine((input) => Boolean(input.ops) !== Boolean(input.sourceFile), 'Provide either ops or sourceFile.')
+  .refine((input) => !input.sourceFile || input.snapshotRev !== undefined, 'sourceFile requires snapshotRev.');
 
 const UpdateHtmlArgsSchema = z.object({
   artifactId: z.string().min(1),
-  html: z.string().min(1),
+  html: z.string().min(1).optional(),
+  sourceFile: z.string().min(1).optional(),
   replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
-});
+}).refine((input) => Boolean(input.html) !== Boolean(input.sourceFile), 'Provide either html or sourceFile.')
+  .refine((input) => !input.sourceFile || input.snapshotRev !== undefined, 'sourceFile requires snapshotRev.');
 
 const PatchDocArgsSchema = z.object({
   artifactId: z.string().min(1),
@@ -142,6 +181,8 @@ const PatchDocArgsSchema = z.object({
 
 const PatchWhiteboardArgsSchema = z.object({
   artifactId: z.string().min(1),
+  sourceFile: z.string().min(1).optional(),
+  pageId: z.string().min(1).optional(),
   upsertPages: z
     .array(
       z.object({
@@ -156,7 +197,9 @@ const PatchWhiteboardArgsSchema = z.object({
   replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
   overwriteReason: z.string().optional(),
-});
+}).refine((input) => !input.sourceFile || input.snapshotRev !== undefined, 'sourceFile requires snapshotRev.')
+  .refine((input) => !input.sourceFile || !input.upsertPages, 'Provide either sourceFile or upsertPages.')
+  .refine((input) => !input.pageId || input.sourceFile, 'pageId requires sourceFile.');
 
 const ResolveCommentsArgsSchema = z.object({
   artifactId: z.string().min(1),
@@ -184,8 +227,9 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           type: 'json',
           required: true,
           description:
-            'Typed payload with kind: "slides" | "html" | "document" | "whiteboard". For fast Document creation use {"kind":"document"} with outline or xmlFile.',
+            'Use only {"kind":"slides"|"html"|"whiteboard"} with title to open a draft card, or add sourceFile for a complete native file. Documents use outline or xmlFile.',
         },
+        sourceFile: { type: 'string', description: 'A saved index.html, scene.excalidraw, or deck.xml inside the workspace. Supply this when the native source already exists.' },
         outline: { type: 'array', items: { type: 'string' }, description: 'Document section headings to publish immediately as a draft with pending sections.' },
         xmlFile: { type: 'string', description: 'Local .xml source for a document, relative to the workspace or an absolute path within it. Use this for existing full text.' },
       },
@@ -194,15 +238,17 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         render: (_args, value) => {
           const v = value as {
             artifactId: string; kind: string; title: string; rev: number; warnings?: DiagnosticItem[];
-            xmlPath?: string; draftXmlPath?: string;
+            xmlPath?: string; draftXmlPath?: string; sourcePath?: string; draftPath?: string; guide?: string;
           };
           const paths = v.xmlPath
             ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.`
-            : '';
+            : v.sourcePath && isSourceKind(v.kind)
+              ? `\nPublished source: ${v.sourcePath}\nWrite using native file tools at: ${v.draftPath}\nPublish with ${sourceKinds[v.kind].tool} using sourceFile and snapshotRev ${v.rev}.`
+              : '';
           return [
             {
               type: 'text',
-              text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${formatWarningsText(v.warnings ?? [])}`,
+              text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${v.guide ? '\n' + v.guide : ''}${formatWarningsText(v.warnings ?? [])}`,
             },
           ];
         },
@@ -220,6 +266,27 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
             ? await readDocumentXml(parsed.xmlFile, store.workspaceDir, store.baseDir)
             : makeDocumentOutline(parsed.title, parsed.outline ?? []);
         }
+        const kind = typeof input.kind === 'string' && isSourceKind(input.kind) ? input.kind : undefined;
+        if (parsed.sourceFile && !kind) throw new Error('Use xmlFile for documents. sourceFile is for HTML, whiteboard, and slides.');
+        let starter = false;
+        if (kind) {
+          const content = kind === 'slides' ? input.xml ?? input.slides : kind === 'html' ? input.html : input.scene ?? input.pages;
+          if (parsed.sourceFile && content !== undefined) throw new Error('Provide either sourceFile or inline content.');
+          if (parsed.sourceFile) {
+            const source = await readSource(store, kind, parsed.sourceFile);
+            if (kind === 'slides') input.xml = source;
+            else if (kind === 'html') input.html = source;
+            else input.scene = sceneFromSource(source);
+          } else if (content === undefined) {
+            starter = true;
+            if (kind === 'slides') {
+              input.xml = `<deck title="${escapeXmlAttr(parsed.title)}"><slide id="cover" layout="cover"><h1>${escapeXmlText(parsed.title)}</h1></slide></deck>`;
+            } else if (kind === 'html') {
+              const title = escapeXmlText(parsed.title);
+              input.html = `<!doctype html><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1></main>`;
+            }
+          }
+        }
         const sessionId = exec.agent?.id ?? 'default';
         const { artifact, warnings } = await store.create({
           id: parsed.id,
@@ -230,6 +297,8 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
           ...(artifact.payload.kind === 'document' ? store.documentPaths(artifact.id) : {}),
+          ...(kind ? sourcePaths(store, kind, artifact.id) : {}),
+          ...(kind && starter ? { guide: sourceKinds[kind].guide } : {}),
           warnings,
         };
       },
@@ -238,10 +307,10 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_get',
       description:
-        'Read the latest Artifact state and snapshotRev. For a Document feedback turn use view: "feedback" for pending threads, user edits, choices and the relevant XML blocks.',
+        'Read Artifact state and snapshotRev. Use view: "feedback" for pending comments, user edits, native source paths, and relevant document blocks.',
       parameters: {
         artifactId: { type: 'string', required: true, description: 'Artifact ID to inspect' },
-        view: { type: 'string', enum: ['full', 'feedback'], description: 'Use feedback to process Document comments. Full returns the entire artifact.' },
+        view: { type: 'string', enum: ['full', 'feedback'], description: 'Use feedback for comments and source paths. Full returns the entire artifact.' },
         ackHumanChanges: {
           type: 'boolean',
           description: 'Mark unread human edits and comments as read (default true)',
@@ -268,31 +337,39 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const store = await resolveStore(exec);
         const { payload } = await store.require(artifactId);
         if (!isActiveArtifactKind(payload.kind)) throw new Error('Artifact kind is paused.');
-        if (args.view === 'feedback' && payload.kind !== 'document') throw new Error('The feedback view is for Documents.');
         const res = await store.getForAgent(artifactId, ack);
+        const kind = res.artifact.payload.kind;
+        const paths = kind === 'document' ? store.documentPaths(artifactId)
+          : isSourceKind(kind) ? sourcePaths(store, kind, artifactId) : {};
         if (args.view === 'feedback') {
           return JSON.parse(JSON.stringify({
             ...summarizeArtifactMeta(res.artifact),
             snapshotRev: res.snapshotRev,
             unconsumedHumanChanges: res.unconsumedHumanChanges,
-            ...store.documentPaths(artifactId),
-            ...getDocumentFeedback(res.artifact, res.unconsumedHumanChanges),
+            ...paths,
+            ...(kind === 'document' ? getDocumentFeedback(res.artifact, res.unconsumedHumanChanges) : {
+              comments: res.artifact.comments.filter((c) => c.status === 'open' && c.waitingOn === 'agent'),
+              diagnostics: [...res.artifact.diagnostics.staticIssues, ...res.artifact.diagnostics.runtimeIssues],
+              ...(res.artifact.payload.kind === 'whiteboard'
+                ? { pages: res.artifact.payload.pages.map(({ id, name }) => ({
+                  id, name, sourcePath: id === 'main' ? sourcePaths(store, 'whiteboard', artifactId).sourcePath
+                    : path.join(artifactDirPath(store.baseDir, 'whiteboard', artifactId), 'pages', `${assertSafeSegment(id, 'pageId')}.excalidraw`),
+                })) } : {}),
+            }),
           })) as Record<string, JsonValue>;
         }
-        return JSON.parse(JSON.stringify({
-          ...res,
-          ...(res.artifact.payload.kind === 'document' ? store.documentPaths(artifactId) : {}),
-        })) as Record<string, JsonValue>;
+        return JSON.parse(JSON.stringify({ ...res, ...paths })) as Record<string, JsonValue>;
       },
     }),
 
     defineTool({
       name: 'artifact_patch_slides',
       description:
-        'Incrementally update a Slides deck (replaceSlide, insertSlideAfter, deleteSlide, reorderSlides, patchBlock, setTheme) while preserving untouched slides, user edits, and comments.',
+        'Publish a saved deck.xml by sourceFile and snapshotRev, or use ops for a small incremental slide edit.',
       parameters: {
         artifactId: { type: 'string', required: true },
-        ops: { type: 'array', required: true, items: { type: 'json' } },
+        ops: { type: 'array', items: { type: 'json' } },
+        sourceFile: { type: 'string', description: 'Saved deck.xml or draft.deck.xml. Requires snapshotRev.' },
         replyToComments: COMMENT_REPLIES,
         snapshotRev: { type: 'integer', description: 'snapshotRev obtained from artifact_get' },
         overwriteReason: { type: 'string', description: 'Explicit reason if overwriting unconsumed human edits' },
@@ -313,7 +390,9 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       async execute(args, exec) {
         const parsed = PatchSlidesArgsSchema.parse(args);
         const store = await resolveStore(exec);
-        const { artifact, warnings } = await store.patchSlides(parsed);
+        const { sourceFile, ...patch } = parsed;
+        const xml = sourceFile ? await readSource(store, 'slides', sourceFile) : undefined;
+        const { artifact, warnings } = await store.patchSlides({ ...patch, xml });
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
           warnings,
@@ -327,7 +406,8 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         'Update an HTML Bench while preserving comments, controlState, and valid tweakValues.',
       parameters: {
         artifactId: { type: 'string', required: true },
-        html: { type: 'string', required: true },
+        html: { type: 'string', description: 'Inline HTML for small pages.' },
+        sourceFile: { type: 'string', description: 'Saved index.html or draft.html. Requires snapshotRev.' },
         replyToComments: COMMENT_REPLIES,
         snapshotRev: { type: 'integer' },
       },
@@ -348,7 +428,9 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const parsed = UpdateHtmlArgsSchema.parse(args);
         const store = await resolveStore(exec);
         if ((await store.require(parsed.artifactId)).payload.kind !== 'html') throw new Error('Expected an HTML Bench artifact.');
-        const { artifact, warnings } = await store.updateHtml(parsed);
+        const { sourceFile, ...patch } = parsed;
+        const html = sourceFile ? await readSource(store, 'html', sourceFile) : patch.html!;
+        const { artifact, warnings } = await store.updateHtml({ ...patch, html });
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
           warnings,
@@ -409,9 +491,11 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_patch_whiteboard',
       description:
-        'Incrementally update a multi-page Excalidraw Whiteboard (upsertPages, deletePageIds, activePageId) while preserving human canvas edits and comments.',
+        'Publish a saved Excalidraw scene for one whiteboard page by sourceFile and snapshotRev, or patch pages inline.',
       parameters: {
         artifactId: { type: 'string', required: true },
+        sourceFile: { type: 'string', description: 'Saved .excalidraw or .json scene. Requires snapshotRev.' },
+        pageId: { type: 'string', description: 'Target page for sourceFile. Defaults to main.' },
         upsertPages: { type: 'array', items: { type: 'json' } },
         deletePageIds: { type: 'array', items: { type: 'string' } },
         activePageId: { type: 'string' },
@@ -435,7 +519,11 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       async execute(args, exec) {
         const parsed = PatchWhiteboardArgsSchema.parse(args);
         const store = await resolveStore(exec);
-        const { artifact, warnings } = await store.patchWhiteboard(parsed);
+        const { sourceFile, pageId, ...patch } = parsed;
+        const sceneFromFile = sourceFile
+          ? { id: assertSafeSegment(pageId ?? 'main', 'pageId'), scene: sceneFromSource(await readSource(store, 'whiteboard', sourceFile)) }
+          : undefined;
+        const { artifact, warnings } = await store.patchWhiteboard({ ...patch, sceneFromFile });
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
           warnings,

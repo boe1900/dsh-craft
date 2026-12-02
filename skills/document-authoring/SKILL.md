@@ -59,7 +59,7 @@ Do not write a wall of paragraphs. Match each piece of information to the highes
 3. **`<chart>` uses `series[].key` (NOT `field`)**:
    - Always validate: `version: 1`, `type`, `x`, `series: [{ key, label? }]` (<= 6 series), `data` rows containing `x` and each `series[].key` with bare numeric/null values (units in `format.unit`), and `highlight` equal to a `series.key` (never a row category value).
 4. **CDATA & XML escaping**:
-   - Use `<![CDATA[...]]>` for `<chart>` JSON, `<excalidraw>` JSON, `<codeblock>`, and `<code-snippet><file>` bodies containing `<`, `>`, or `&`.
+   - Use `<![CDATA[...]]>` for `<mermaid>` source, `<chart>` JSON, `<excalidraw>` JSON, `<codeblock>`, and `<code-snippet><file>` bodies containing `<`, `>`, or `&`.
    - In prose (`<p>`, `<h1>`, `<li>`, `<td>`), escape `&amp;`, `&lt;`, `&gt;`, `&quot;` instead of CDATA.
 5. **Preserve IDs, human edits, and close comment threads**:
    - Omit `id="..."` when authoring brand-new blocks (the server/editor assigns stable IDs); **preserve** existing `id="..."` when patching (`artifact_patch_doc`) so comments and `<ref block="..."/>` links stay attached.

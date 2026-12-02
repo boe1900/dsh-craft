@@ -75,10 +75,19 @@
 - `highlight` MUST be a `series.key` (e.g. `"after"`), NEVER a category row value (e.g. `"Tokyo"`).
 
 ### `<mermaid>` — Diagrams
+
+Write raw Mermaid in CDATA. Put the diagram type on its own line, followed by one statement per line. Use a stable block ID. Pele handles rendering in Haklex. Fix errors reported as `E_MERMAID_PARSE` on the indicated block.
+
 ```xml
-<mermaid><![CDATA[flowchart LR
-  Edge[边缘探针] --> Ingest[接入网关] --> Eval[阈值引擎] --> Notify[告警路由]]]></mermaid>
+<mermaid id="request-flow"><![CDATA[
+flowchart LR
+  A["收到请求<br/>校验参数"] --> B{"通过？"}
+  B -->|通过| C["处理请求"]
+  B -->|拒绝| D["返回错误"]
+]]></mermaid>
 ```
+
+For sequence diagrams, start with `sequenceDiagram` and use lines such as `Client->>API: 发起请求`. For state diagrams, start with `stateDiagram-v2` and use lines such as `[*] --> Idle`. Put the source directly inside the block without a Markdown fence.
 
 ### `<codeblock>` & `<code-snippet>`
 ```xml

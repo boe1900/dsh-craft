@@ -190,6 +190,11 @@ function parseSlideElement(
         }
         continue;
       }
+      if (tag === 'mermaid') {
+        const content = child.children.filter((line) => typeof line === 'string').join('').trim();
+        blocks.push({ blockId: nextId('diagram'), type: 'mermaid', content, slot });
+        continue;
+      }
       if (tag === 'code' || tag === 'codeblock' || tag === 'pre') {
         blocks.push({
           blockId: nextId('cod'),
@@ -389,6 +394,9 @@ function serializeSlideBlocksToXml(slide: Slide): string {
         lines.push(`${pad}</magic>`);
         break;
       }
+      case 'mermaid':
+        lines.push(`${pad}<mermaid>${escapeXmlText(b.content)}</mermaid>`);
+        break;
       case 'code':
         lines.push(
           `${pad}<codeblock lang="${escapeXmlAttr(b.codeLang ?? 'ts')}"><![CDATA[${b.content}]]></codeblock>`,

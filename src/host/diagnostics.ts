@@ -1,3 +1,4 @@
+import { parse as parseMermaid } from 'pele';
 import { parseDocXml, parseXmlFragment, sanitizeSafeImageSrc, type XmlNode } from '../shared/doc-xml.js';
 import { parseTweaksFromHtml } from '../shared/tweaks.js';
 import type {
@@ -68,6 +69,15 @@ export function validateVerifyClaims(claims: VerifyClaim[]): {
   return { normalizedClaims, issues };
 }
 
+function checkMermaid(source: string, location: string, issues: DiagnosticItem[]): void {
+  try {
+    parseMermaid(source.trim());
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    issues.push({ code: 'E_MERMAID_PARSE', severity: 'error', source: 'static', location, message: message.slice(0, 350) });
+  }
+}
+
 /**
  * Run synchronous static validation across any Artifact payload.
  * Runtime browser checks (slide overflow, iframe errors) are merged separately
@@ -108,6 +118,7 @@ export function runStaticDiagnostics(
 
       const blockIds = new Set<string>();
       for (const block of slide.blocks) {
+        if (block.type === 'mermaid') checkMermaid(block.content, `${slide.slideId}:${block.blockId}`, issues);
         if (blockIds.has(block.blockId)) {
           issues.push({
             code: 'E_DUPLICATE_ID',
@@ -209,6 +220,7 @@ export function runStaticDiagnostics(
     }
     const blockIds = new Set<string>();
     for (const block of p.blocks) {
+      if (block.type === 'mermaid') checkMermaid(block.markdown, block.blockId, issues);
       if (block.type === 'chart' && block.chartSpec) {
         validateDocChartSpec(block.blockId, block.chartSpec, issues);
       }

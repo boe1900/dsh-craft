@@ -1,15 +1,15 @@
-import type { Artifact, CommentAnchor, DiagnosticItem, InspectorTweak } from './schema.js';
+import type { Artifact, CommentAnchor, DiagnosticItem, InspectorTweak, SlideBlock } from './schema.js';
 export declare const CRAFT_RPC_CHANNEL = "/dsh-craft";
 export declare const CRAFT_EMBED_API_ROUTE = "/dsh-craft/embed";
 export declare const CRAFT_EMBED_WEB_PATH = "/dsh-craft-embed";
 export declare const CRAFT_DOCUMENT_WEB_PATH = "/document";
 export declare const CRAFT_WHITEBOARD_WEB_PATH = "/whiteboard";
 export declare const CRAFT_SLIDES_WEB_PATH = "/slides";
-export declare const CRAFT_ARTBOARD_WEB_PATH = "/artboard";
 export declare const CRAFT_HTML_WEB_PATH = "/html";
-export declare const CRAFT_VERIFY_WEB_PATH = "/verify";
-export declare const CRAFT_ARTIFACT_WEB_PATHS: readonly ["/document", "/whiteboard", "/slides", "/artboard", "/html", "/verify"];
-export declare const CRAFT_TOOLS: readonly ["artifact_create", "artifact_get", "artifact_patch_slides", "artifact_update_html", "artifact_patch_doc", "artifact_patch_whiteboard", "artifact_patch_verify", "artifact_resolve_comments"];
+export declare const CRAFT_ARTIFACT_WEB_PATHS: readonly ["/document", "/whiteboard", "/slides", "/html"];
+export declare const ACTIVE_ARTIFACT_KINDS: readonly ["slides", "html", "document", "whiteboard"];
+export declare function isActiveArtifactKind(kind: string): boolean;
+export declare const CRAFT_TOOLS: readonly ["artifact_create", "artifact_get", "artifact_patch_slides", "artifact_update_html", "artifact_patch_doc", "artifact_patch_whiteboard", "artifact_resolve_comments"];
 export type CraftToolName = (typeof CRAFT_TOOLS)[number];
 export type CraftRpcResult<T> = {
     status: 'ok';
@@ -35,6 +35,11 @@ export interface UserEditOperation {
         slideId: string;
         blockId: string;
         patch: Record<string, unknown>;
+        free?: true;
+    } | {
+        kind: 'slides_block_add';
+        slideId: string;
+        block: SlideBlock;
     } | {
         kind: 'slides_reorder';
         slideIds: string[];
@@ -68,13 +73,6 @@ export interface UserEditOperation {
         kind: 'whiteboard_scene_update';
         pageId: string;
         scene: Record<string, unknown>;
-    } | {
-        kind: 'whiteboard_import_files';
-        pages: Array<{
-            id: string;
-            name: string;
-            scene: Record<string, unknown>;
-        }>;
     } | {
         kind: 'html_control_state';
         controlState: Record<string, string | number | boolean>;

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isActiveArtifactKind } from '../../shared/protocol.js';
 import type { Artifact } from '../../shared/schema.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { IconExpand, IconPlay, KindGlyph, kindDisplayName } from './CraftIcons.js';
@@ -32,6 +33,10 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [quickPresentArtifact, setQuickPresentArtifact] = useState<Artifact | null>(null);
+
+  if (phase === 'result' && !isError && !isActiveArtifactKind(meta.kind) && meta.artifactId) {
+    return <div className="adk-root adk-chat-card">{meta.title} · 此产物暂不可用</div>;
+  }
 
   const handleQuickPresent = async () => {
     if (!client || !meta.artifactId) return;

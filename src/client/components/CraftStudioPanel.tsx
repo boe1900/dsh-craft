@@ -11,7 +11,9 @@ import {
   KindGlyph,
   kindDisplayName,
 } from './CraftIcons.js';
-import { PresenterView, SlideStaticStage } from './PresenterView.js';
+import { openAudienceWindow, PresenterView } from './PresenterView.js';
+import { getSlideMaxSteps, SlideStaticStage } from './SlideStage.js';
+import { ACTIVE_ARTIFACT_KINDS } from '../../shared/protocol.js';
 import { WorkspaceModal, WorkspaceSurface } from './WorkspaceModal.js';
 
 export interface CraftRecipe {
@@ -34,15 +36,6 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
       '请围绕「{{TOPIC}}」设计一份 8 页 Slides 演示文稿：使用清晰现代的排版风格，每页结构简洁、信息密度适中并附带演说者备注（notes），使用 Craft Slides 工具展示。',
   },
   {
-    id: 'artboard',
-    badge: 'ARTBOARD',
-    title: 'Artboard 方案对比',
-    subtitle: '多套界面视觉变体同屏比较 · 定点批注迭代',
-    defaultTopic: 'AI 智能体工作台首页仪表盘',
-    template:
-      '请为「{{TOPIC}}」设计 3 套不同视觉方向的 HTML 界面原型方案（极简瑞士网格风、深色专业控制台风、温暖编辑杂志风），并使用 Craft Artboard 工具同屏并排展示供我挑选与批注。',
-  },
-  {
     id: 'html',
     badge: 'HTML',
     title: 'HTML 交互调参台',
@@ -58,7 +51,7 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
     subtitle: 'PRD / 设计书 / 调研报告 · 边栏批注与引用',
     defaultTopic: 'PulseWatch 边缘延迟与可用性监控架构',
     template:
-      '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档：优先使用 Craft Document 的 Artideck LiteXML (`xml` 字段 `<doc>...</doc>`) 编写，包含章节标题 (`<h1>`/`<h2>`)、提示框 (`<alert type="note">`)、Mermaid 时序/流程图 (`<mermaid>`)、延迟或指标对比图表 (`<chart>`)、分步流程 (`<steps>`)、表格 (`<table>`)、行内决策问题 (`<ask>`) 与可折叠代码 (`<details><codeblock>`)。',
+      '请为「{{TOPIC}}」用 Craft Document 写一份设计评审文档。先用简短大纲创建卡片，再用文件工具补充正文并发布。只核对与结论有关的材料，按内容需要选用图、表或决策问题。',
   },
   {
     id: 'whiteboard',
@@ -68,15 +61,6 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
     defaultTopic: 'PulseWatch 系统拓扑与跨区容灾流转',
     template:
       '请使用 Craft Whiteboard 工具为「{{TOPIC}}」创建一个交互式 Excalidraw 白板（支持按 `frame` 分区与多页 `pages`），清晰绘制核心模块、箭头流向与关键节点说明，以便我在画布上拖拽调整或被 Document 内嵌引用。',
-  },
-  {
-    id: 'verify',
-    badge: 'VERIFY',
-    title: 'Verify 验收报告',
-    subtitle: '声明 × 真实日志核验 · Approved vs Built 对照',
-    defaultTopic: '当前仓库核心功能与构建质量检查',
-    template:
-      '请对「{{TOPIC}}」进行系统性检查，整理已完成特性、运行验证命令并收集真实输出证据与潜在 Gap，通过 Craft Verify 工具输出一份可逐条核验的 QA 验收报告。',
   },
 ];
 
@@ -90,16 +74,14 @@ function getItemCountLabel(artifact: Artifact): string {
   switch (p.kind) {
     case 'slides':
       return `${p.slides.length} 页`;
-    case 'artboard':
-      return `${p.variants.length} 方案`;
     case 'document':
       return `${p.blocks.length} 块`;
     case 'whiteboard':
       return `${Math.max(1, p.pages.length)} 页画布`;
-    case 'verify':
-      return `${p.claims.length} 项`;
     case 'html':
       return `${Object.keys(p.tweakSchema ?? {}).length} 参数`;
+    default:
+      return '';
   }
 }
 
@@ -150,39 +132,8 @@ const ArtifactMiniPreview: React.FC<{ artifact: Artifact }> = ({ artifact }) => 
             pointerEvents: 'none',
           }}
         >
-          <SlideStaticStage slide={p.slides[0]} payload={p} stepIndex={99} />
+          <SlideStaticStage slide={p.slides[0]} payload={p} stepIndex={getSlideMaxSteps(p.slides[0])} />
         </div>
-      </div>
-    );
-  }
-
-  if (p.kind === 'artboard') {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, width: '88%' }}>
-        {p.variants.slice(0, 2).map((v, i) => {
-          const picked = p.selectedVariantId ? p.selectedVariantId === v.id : i === 0;
-          return (
-            <div
-              key={v.id}
-              style={{
-                borderRadius: 6,
-                border: `1.5px solid ${picked ? 'var(--adk-accent)' : 'var(--adk-border)'}`,
-                background: 'var(--adk-surface)',
-                padding: 7,
-                height: 82,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 5,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span className="adk-radio-dot" data-checked={picked} style={{ width: 9, height: 9 }} />
-                <div style={{ height: 5, width: '58%', borderRadius: 3, background: 'var(--adk-border-strong)' }} />
-              </div>
-              <div style={{ flex: 1, borderRadius: 4, background: 'var(--adk-surface-subtle)' }} />
-            </div>
-          );
-        })}
       </div>
     );
   }
@@ -345,6 +296,7 @@ const ArtifactInspectorOverlay: React.FC<ArtifactInspectorOverlayProps> = ({
           title={presenterArtifact.title}
           payload={presenterArtifact.payload}
           role="presenter"
+          onOpenAudience={(index) => openAudienceWindow(presenterArtifact, index)}
           onClose={onClosePresenter}
         />
       )}
@@ -454,7 +406,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
           </div>
 
           <div className="adk-seg" style={{ flexWrap: 'wrap' }}>
-            {(['all', 'slides', 'artboard', 'html', 'document', 'whiteboard', 'verify'] as const).map((k) => {
+            {(['all', ...ACTIVE_ARTIFACT_KINDS] as const).map((k) => {
               const count = countsByKind[k] ?? 0;
               return (
                 <button

@@ -106,10 +106,11 @@ function parseFlowchart(code: string): {
 export const MermaidRenderer: React.FC<{
   code: string;
   caption?: string;
+  controls?: boolean;
   onSaveCode?: (nextCode: string) => void;
   onCommentElement?: (id: string, label: string) => void;
   commentedElementIds?: ReadonlySet<string>;
-}> = ({ code, caption, onSaveCode, onCommentElement, commentedElementIds }) => {
+}> = ({ code, caption, controls = true, onSaveCode, onCommentElement, commentedElementIds }) => {
   const [showSource, setShowSource] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState(code);
@@ -140,7 +141,7 @@ export const MermaidRenderer: React.FC<{
         <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--adk-muted)' }}>
           {caption || (seq ? '时序流转图' : flow ? '流程拓扑图' : 'Mermaid Diagram')}
         </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+        {controls && <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           {(seq || flow) && (
             <div className="adk-seg">
               <button
@@ -172,7 +173,7 @@ export const MermaidRenderer: React.FC<{
           >
             <IconExpand size={12} />
           </button>
-        </div>
+        </div>}
       </div>
 
       {!showSource && seq ? (

@@ -15,6 +15,8 @@ export declare const IconSliders: React.FC<IconProps>;
 export declare const IconGrid: React.FC<IconProps>;
 export declare const IconExpand: React.FC<IconProps>;
 export declare const IconPlay: React.FC<IconProps>;
+export declare const IconPointer: React.FC<IconProps>;
+export declare const IconTextBox: React.FC<IconProps>;
 export declare const IconDownload: React.FC<IconProps>;
 export declare const IconChevronLeft: React.FC<IconProps>;
 export declare const IconChevronRight: React.FC<IconProps>;

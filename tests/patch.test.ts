@@ -17,6 +17,35 @@ afterEach(async () => {
 });
 
 describe('Incremental patching, human-edit protection, and comment preservation', () => {
+  it('persists a new textbox and a drag without rewriting the other blocks', async () => {
+    const { artifact } = await store.create({
+      id: 'deck-textbox',
+      sessionId: 's1',
+      title: 'Textbox',
+      payload: {
+        kind: 'slides',
+        slides: [{ slideId: 'slide', layout: 'two_column', blocks: [
+          { blockId: 'existing', type: 'text', content: 'Left column', slot: 'left' },
+        ] }],
+      },
+    });
+    const added = await store.applyUserEdit({
+      sessionId: 's1', artifactId: artifact.id, expectedRev: artifact.rev,
+      mutation: { kind: 'slides_block_add', slideId: 'slide',
+        block: { blockId: 'new', type: 'text', content: 'Added', slot: 'main', style: { x: 300, y: 200, w: 250 } } },
+    });
+    await store.applyUserEdit({
+      sessionId: 's1', artifactId: artifact.id, expectedRev: added.rev,
+      mutation: { kind: 'slides_block_edit', slideId: 'slide', blockId: 'new', free: true,
+        patch: { style: { x: 420, y: 310 } } },
+    });
+    const saved = (await new ArtifactStore(tmpDir).require(artifact.id)).payload;
+    expect(saved).toMatchObject({ slides: [{ free: true, blocks: [
+      { blockId: 'existing', slot: 'left' },
+      { blockId: 'new', style: { x: 420, y: 310, w: 250 } },
+    ] }] });
+  });
+
   it('blocks unconsumed human edits until artifact_get acks, then warns on overwrite', async () => {
     const { artifact } = await store.create({
       id: 'slides-protect',

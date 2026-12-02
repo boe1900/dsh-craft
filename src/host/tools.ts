@@ -7,12 +7,12 @@ import {
   CommentReplyInputSchema,
   DocPatchOpSchema,
   SlidePatchOpSchema,
-  VerifyClaimSchema,
-  VerifyGapSchema,
   type Artifact,
   type DiagnosticItem,
 } from '../shared/schema.js';
+import { isActiveArtifactKind } from '../shared/protocol.js';
 import { getDocumentGuide, type DocGuideTopic } from './doc-guide.js';
+import { makeDocumentOutline, readDocumentXml } from './document-file.js';
 import type { ArtifactStore } from './store.js';
 
 export type StoreResolver = (exec: { agent?: { id?: string } }) => Promise<ArtifactStore>;
@@ -24,10 +24,8 @@ function summarizeArtifactMeta(
   const openComments = artifact.comments.filter((c) => c.status === 'open').length;
   let itemCount = 0;
   if (artifact.payload.kind === 'slides') itemCount = artifact.payload.slides.length;
-  else if (artifact.payload.kind === 'artboard') itemCount = artifact.payload.variants.length;
   else if (artifact.payload.kind === 'document') itemCount = artifact.payload.blocks.length;
   else if (artifact.payload.kind === 'whiteboard') itemCount = artifact.payload.pages.length;
-  else if (artifact.payload.kind === 'verify') itemCount = artifact.payload.claims.length;
   else itemCount = 1;
 
   return {
@@ -52,8 +50,14 @@ function formatWarningsText(warnings: DiagnosticItem[]): string {
 const CreateArgsSchema = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
-  payload: ArtifactPayloadSchema,
+  payload: z.object({ kind: z.string() }).passthrough(),
+  outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
+  xmlFile: z.string().min(1).optional(),
 });
+const ActivePayloadSchema = ArtifactPayloadSchema.refine(
+  (payload) => isActiveArtifactKind(payload.kind),
+  'Artifact kind is paused.',
+);
 
 const PatchSlidesArgsSchema = z.object({
   artifactId: z.string().min(1),
@@ -65,32 +69,23 @@ const PatchSlidesArgsSchema = z.object({
 
 const UpdateHtmlArgsSchema = z.object({
   artifactId: z.string().min(1),
-  variantId: z.string().optional(),
   html: z.string().min(1),
-  sharedTokensCss: z.string().optional(),
   replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
 });
 
 const PatchDocArgsSchema = z.object({
   artifactId: z.string().min(1),
-  ops: z.array(DocPatchOpSchema).min(1),
+  ops: z.array(DocPatchOpSchema).min(1).optional(),
+  xmlFile: z.string().min(1).optional(),
   noteAsks: z
     .array(z.object({ blockId: z.string(), askId: z.string() }))
     .optional(),
   replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
   overwriteReason: z.string().optional(),
-});
-
-const PatchVerifyArgsSchema = z.object({
-  artifactId: z.string().min(1),
-  upsertClaims: z.array(VerifyClaimSchema).optional(),
-  upsertGaps: z.array(VerifyGapSchema).optional(),
-  builtUrlOrHtml: z.string().optional(),
-  replyToComments: z.array(CommentReplyInputSchema).optional(),
-  snapshotRev: z.number().int().optional(),
-});
+}).refine((input) => Boolean(input.ops) !== Boolean(input.xmlFile), 'Provide either ops or xmlFile.')
+  .refine((input) => !input.xmlFile || input.snapshotRev !== undefined, 'xmlFile requires snapshotRev.');
 
 const PatchWhiteboardArgsSchema = z.object({
   artifactId: z.string().min(1),
@@ -128,7 +123,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_create',
       description:
-        'Create an interactive Craft artifact (slides, artboard, html, document, whiteboard, or verify) and render its card in the conversation.',
+        'Create an interactive Craft artifact (slides, html, document, or whiteboard) and render its card in the conversation.',
       parameters: {
         id: { type: 'string', description: 'Optional lowercase kebab-case slug id' },
         title: { type: 'string', required: true, description: 'Human-readable artifact title' },
@@ -136,17 +131,25 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           type: 'json',
           required: true,
           description:
-            'Typed payload object with kind: "slides" | "artboard" | "html" | "document" | "whiteboard" | "verify"',
+            'Typed payload with kind: "slides" | "html" | "document" | "whiteboard". For fast Document creation use {"kind":"document"} with outline or xmlFile.',
         },
+        outline: { type: 'array', items: { type: 'string' }, description: 'Document section headings to publish immediately as a draft with pending sections.' },
+        xmlFile: { type: 'string', description: 'Local .xml source for a document, relative to the workspace or an absolute path within it. Use this for existing full text.' },
       },
       output: {
         schema: { type: 'object', additionalProperties: true },
         render: (_args, value) => {
-          const v = value as { artifactId: string; kind: string; title: string; rev: number; warnings?: DiagnosticItem[] };
+          const v = value as {
+            artifactId: string; kind: string; title: string; rev: number; warnings?: DiagnosticItem[];
+            xmlPath?: string; draftXmlPath?: string;
+          };
+          const paths = v.xmlPath
+            ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.`
+            : '';
           return [
             {
               type: 'text',
-              text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`,
+              text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${formatWarningsText(v.warnings ?? [])}`,
             },
           ];
         },
@@ -155,15 +158,25 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       async execute(args, exec) {
         const parsed = CreateArgsSchema.parse(args);
         const store = await resolveStore(exec);
+        const input = { ...parsed.payload };
+        if (parsed.outline || parsed.xmlFile) {
+          if (input.kind !== 'document' || input.xml !== undefined || (parsed.outline && parsed.xmlFile)) {
+            throw new Error('Provide a Document payload with exactly one of outline, xmlFile, or payload.xml.');
+          }
+          input.xml = parsed.xmlFile
+            ? await readDocumentXml(parsed.xmlFile, store.workspaceDir, store.baseDir)
+            : makeDocumentOutline(parsed.title, parsed.outline ?? []);
+        }
         const sessionId = exec.agent?.id ?? 'default';
         const { artifact, warnings } = await store.create({
           id: parsed.id,
           sessionId,
           title: parsed.title,
-          payload: parsed.payload,
+          payload: ActivePayloadSchema.parse(input),
         });
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
+          ...(artifact.payload.kind === 'document' ? store.documentPaths(artifact.id) : {}),
           warnings,
         };
       },
@@ -197,8 +210,12 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const artifactId = z.string().min(1).parse(args.artifactId);
         const ack = typeof args.ackHumanChanges === 'boolean' ? args.ackHumanChanges : true;
         const store = await resolveStore(exec);
+        if (!isActiveArtifactKind((await store.require(artifactId)).payload.kind)) throw new Error('Artifact kind is paused.');
         const res = await store.getForAgent(artifactId, ack);
-        return JSON.parse(JSON.stringify(res)) as Record<string, JsonValue>;
+        return JSON.parse(JSON.stringify({
+          ...res,
+          ...(res.artifact.payload.kind === 'document' ? store.documentPaths(artifactId) : {}),
+        })) as Record<string, JsonValue>;
       },
     }),
 
@@ -240,12 +257,10 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_update_html',
       description:
-        'Update HTML for an HTML Bench or an Artboard variant while preserving comments, controlState, and valid tweakValues.',
+        'Update an HTML Bench while preserving comments, controlState, and valid tweakValues.',
       parameters: {
         artifactId: { type: 'string', required: true },
-        variantId: { type: 'string', description: 'Target Artboard variant ID (omit for HTML Bench)' },
         html: { type: 'string', required: true },
-        sharedTokensCss: { type: 'string' },
         replyToComments: { type: 'array', items: { type: 'json' } },
         snapshotRev: { type: 'integer' },
       },
@@ -265,6 +280,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       async execute(args, exec) {
         const parsed = UpdateHtmlArgsSchema.parse(args);
         const store = await resolveStore(exec);
+        if ((await store.require(parsed.artifactId)).payload.kind !== 'html') throw new Error('Expected an HTML Bench artifact.');
         const { artifact, warnings } = await store.updateHtml(parsed);
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
@@ -276,10 +292,11 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_patch_doc',
       description:
-        'Incrementally patch Document blocks by blockId (replace, insertAfter, delete) without overwriting untouched blocks or comments.',
+        'Patch Document blocks by blockId, or publish a saved LiteXML draft by workspace path and snapshotRev. Use xmlFile for long content.',
       parameters: {
         artifactId: { type: 'string', required: true },
-        ops: { type: 'array', required: true, items: { type: 'json' } },
+        ops: { type: 'array', items: { type: 'json' }, description: 'Block operations (replace, insertAfter, delete). Omit when using xmlFile.' },
+        xmlFile: { type: 'string', description: 'Saved draft .xml file inside the workspace or its Craft artifact directory. Requires snapshotRev.' },
         noteAsks: { type: 'array', items: { type: 'json' } },
         replyToComments: { type: 'array', items: { type: 'json' } },
         snapshotRev: { type: 'integer' },
@@ -301,7 +318,9 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       async execute(args, exec) {
         const parsed = PatchDocArgsSchema.parse(args);
         const store = await resolveStore(exec);
-        const { artifact, warnings } = await store.patchDoc(parsed);
+        const { xmlFile, ...patch } = parsed;
+        const xml = xmlFile ? await readDocumentXml(xmlFile, store.workspaceDir, store.baseDir) : undefined;
+        const { artifact, warnings } = await store.patchDoc({ ...patch, xml });
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
           warnings,
@@ -347,45 +366,9 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     }),
 
     defineTool({
-      name: 'artifact_patch_verify',
-      description:
-        'Update Verify claims (with real rawOutput, from, capturedAt, and copiedScalars) or gaps while honoring human reject locks.',
-      parameters: {
-        artifactId: { type: 'string', required: true },
-        upsertClaims: { type: 'array', items: { type: 'json' } },
-        upsertGaps: { type: 'array', items: { type: 'json' } },
-        builtUrlOrHtml: { type: 'string' },
-        replyToComments: { type: 'array', items: { type: 'json' } },
-        snapshotRev: { type: 'integer' },
-      },
-      output: {
-        schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => {
-          const v = value as { artifactId: string; title: string; rev: number; warnings?: DiagnosticItem[] };
-          return [
-            {
-              type: 'text',
-              text: `Updated verify report "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`,
-            },
-          ];
-        },
-        presentationMeta: (_args, value) => value,
-      },
-      async execute(args, exec) {
-        const parsed = PatchVerifyArgsSchema.parse(args);
-        const store = await resolveStore(exec);
-        const { artifact, warnings } = await store.patchVerify(parsed);
-        return {
-          ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
-          warnings,
-        };
-      },
-    }),
-
-    defineTool({
       name: 'artifact_resolve_comments',
       description:
-        'Resolve open comments with Agent replies. Refuses if unread human follow-ups arrived after snapshotRev or if a Verify claim is still human-rejected.',
+        'Resolve open comments with Agent replies. Refuses if unread human follow-ups arrived after snapshotRev.',
       parameters: {
         artifactId: { type: 'string', required: true },
         snapshotRev: { type: 'integer' },
@@ -407,6 +390,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       async execute(args, exec) {
         const parsed = ResolveCommentsArgsSchema.parse(args);
         const store = await resolveStore(exec);
+        if (!isActiveArtifactKind((await store.require(parsed.artifactId)).payload.kind)) throw new Error('Artifact kind is paused.');
         const artifact = await store.resolveComments(parsed);
         return summarizeArtifactMeta(artifact);
       },

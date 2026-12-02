@@ -17,6 +17,7 @@ interface DocumentViewProps {
   autoWhiteboards?: Record<string, unknown>;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
+  onDismissComments: () => void;
   onOpenReferencedArtifact?: (
     ids: string[],
     kind: Artifact['payload']['kind'],
@@ -29,6 +30,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   autoWhiteboards,
   onCommitEdit,
   onRequestComment,
+  onDismissComments,
   onOpenReferencedArtifact,
 }) => {
   const mergedWhiteboards = useMemo(
@@ -135,6 +137,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           onRequestComment(msg.anchor as CommentAnchor);
         }
         break;
+      case 'DISMISS_COMMENTS':
+        onDismissComments();
+        break;
       case 'OPEN_REF':
         if (typeof msg.artifactId === 'string') {
           void handleOpenRef(
@@ -143,19 +148,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           );
         }
         break;
-      case 'ATTACH_WHITEBOARD':
-        if (
-          typeof msg.whiteboardId === 'string' &&
-          msg.scene &&
-          typeof msg.scene === 'object'
-        ) {
-          void onCommitEdit({
-            kind: 'doc_attach_whiteboard',
-            whiteboardId: msg.whiteboardId,
-            scene: msg.scene as Record<string, unknown>,
-          });
-        }
-        break;
+
     }
   };
 

@@ -9,7 +9,7 @@ import {
   CraftRightSidebarTab,
   CraftStudioPanel,
 } from './components/CraftStudioPanel.js';
-import { PresenterView } from './components/PresenterView.js';
+import { WorkspaceSurface } from './components/WorkspaceModal.js';
 import { createCraftClient, type RpcCaller } from './hooks/useArtifactSync.js';
 import { ensureCraftStyles } from './styles.js';
 
@@ -52,9 +52,9 @@ function parseMetaFromProps(props: ToolCallViewProps): ArtifactSummaryMeta {
             ? 'document'
             : props.toolName.includes('whiteboard')
               ? 'whiteboard'
-              : props.toolName.includes('verify')
-                ? 'verify'
-                : 'artboard'),
+              : props.toolName.includes('html')
+                ? 'html'
+                : 'artifact'),
     ),
     title: String(rawArgs.title ?? rawArgs.artifactId ?? props.toolName),
   };
@@ -65,29 +65,17 @@ function mountAudienceMirrorIfRequested(rpc?: RpcCaller): void {
   const params = new URLSearchParams(window.location.search);
   const artifactId = params.get('craft-audience');
   const sessionId = params.get('sessionId') ?? 'default';
-  if (!artifactId) return;
+  if (!artifactId || document.getElementById('adk-audience-root')) return;
 
-  const client = createCraftClient(rpc, sessionId);
-  void client
-    .getArtifact(artifactId)
-    .then((artifact) => {
-      if (artifact.payload.kind !== 'slides') return;
-      const host = document.createElement('div');
-      host.id = 'adk-audience-root';
-      document.body.appendChild(host);
-      createRoot(host).render(
-        React.createElement(PresenterView, {
-          artifactId: artifact.id,
-          title: artifact.title,
-          payload: artifact.payload,
-          role: 'audience',
-          onClose: () => window.close(),
-        }),
-      );
-    })
-    .catch(() => {
-      // Ignore standalone audience mount failure.
-    });
+  const index = Number(params.get('slide'));
+  const container = document.createElement('div');
+  container.id = 'adk-audience-root';
+  document.body.appendChild(container);
+  createRoot(container).render(React.createElement(WorkspaceSurface, {
+    artifactId,
+    client: createCraftClient(rpc, sessionId),
+    audienceSlideIndex: Number.isInteger(index) && index >= 0 ? index : 0,
+  }));
 }
 
 type SlotRegistry = {

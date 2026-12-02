@@ -9,6 +9,7 @@ import {
   CRAFT_EMBED_API_ROUTE,
   CRAFT_EMBED_WEB_PATH,
   CRAFT_RPC_CHANNEL,
+  isActiveArtifactKind,
   type CraftRpcResult,
 } from '../shared/protocol.js';
 import type { Artifact } from '../shared/schema.js';
@@ -179,20 +180,29 @@ function makeRpcHandler(ctx: Context, service: CraftHostService) {
         return { status: 'ok', data: { html } };
       }
       if (endpoint === 'list' && (payload.all === true || !sessionId)) {
-        const artifacts = await service.listAllArtifacts();
+        const artifacts = (await service.listAllArtifacts()).filter((item) => isActiveArtifactKind(item.payload.kind));
         return { status: 'ok', data: { artifacts } };
       }
       const store = await service.resolveStoreForSession(sessionId);
+      if (endpoint === 'get') {
+        const artifactId = String(payload.artifactId ?? '');
+        const artifact = sessionId
+          ? await store.require(artifactId)
+          : (await store.read(artifactId)) ?? (await service.listAllArtifacts()).find((item) => item.id === artifactId);
+        if (!artifact || !isActiveArtifactKind(artifact.payload.kind)) {
+          throw new Error(`Artifact "${artifactId}" is unavailable.`);
+        }
+        return { status: 'ok', data: { artifact } };
+      }
+      if (typeof payload.artifactId === 'string') {
+        const artifact = await store.require(payload.artifactId);
+        if (!isActiveArtifactKind(artifact.payload.kind)) throw new Error('Artifact kind is paused.');
+      }
 
       switch (endpoint) {
         case 'list': {
-          const artifacts = await store.listBySession(sessionId);
+          const artifacts = (await store.listBySession(sessionId)).filter((item) => isActiveArtifactKind(item.payload.kind));
           return { status: 'ok', data: { artifacts } };
-        }
-        case 'get': {
-          const artifactId = String(payload.artifactId ?? '');
-          const artifact = await store.require(artifactId);
-          return { status: 'ok', data: { artifact } };
         }
         case 'edit': {
           const artifact = await store.applyUserEdit(payload as never);
@@ -346,7 +356,7 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
     res.end(html);
   };
 
-  // Serve isolated React 19 + @haklex embed app at /<kind>/<id> for all artifact types and /dsh-craft-embed.
+  // Serve the React 19 bundle for active artifact routes and the in-app Haklex frame.
   for (const routePrefix of [CRAFT_EMBED_WEB_PATH, ...CRAFT_ARTIFACT_WEB_PATHS]) {
     webCtx.effect(() =>
       webServer.register({

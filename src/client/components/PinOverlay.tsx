@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { CommentAnchor, CommentPin } from '../../shared/schema.js';
 import { IconCheck } from './CraftIcons.js';
 
@@ -6,8 +6,9 @@ interface PinOverlayProps {
   comments: CommentPin[];
   pendingAnchor: CommentAnchor | null;
   onCancelPending: () => void;
-  onCreateComment: (anchor: CommentAnchor, body: string) => Promise<void>;
-  onReplyComment: (commentId: string, body: string) => Promise<void>;
+  focusedCommentId?: string;
+  onCreateComment: (anchor: CommentAnchor, body: string) => Promise<boolean>;
+  onReplyComment: (commentId: string, body: string) => Promise<boolean>;
 }
 
 function describeAnchor(anchor: CommentAnchor): string {
@@ -19,7 +20,7 @@ function describeAnchor(anchor: CommentAnchor): string {
     case 'element':
       return `${anchor.variantId} · ${anchor.selector}`;
     case 'block':
-      return `块 #${anchor.blockId}${anchor.target && anchor.quote ? ` · ${anchor.quote}` : ''}`;
+      return anchor.quote ? `“${anchor.quote}”` : `块 #${anchor.blockId}`;
     case 'whiteboard_node':
       return anchor.elementId
         ? `白板 ${anchor.pageId} · ${anchor.elementId}`
@@ -33,6 +34,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
   comments,
   pendingAnchor,
   onCancelPending,
+  focusedCommentId,
   onCreateComment,
   onReplyComment,
 }) => {
@@ -40,8 +42,15 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
   const [draftBody, setDraftBody] = useState('');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  useEffect(() => {
+    setDraftBody('');
+    setSaveFailed(false);
+  }, [pendingAnchor]);
 
   const visible = comments.filter((c) => {
+    if (c.id === focusedCommentId) return true;
     if (filter === 'open') return c.status === 'open';
     if (filter === 'agent') return c.status === 'open' && c.waitingOn === 'agent';
     if (filter === 'resolved') return c.status === 'resolved';
@@ -52,8 +61,12 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
     e.preventDefault();
     if (!pendingAnchor || !draftBody.trim() || submitting) return;
     setSubmitting(true);
+    setSaveFailed(false);
     try {
-      await onCreateComment(pendingAnchor, draftBody.trim());
+      if (!await onCreateComment(pendingAnchor, draftBody.trim())) {
+        setSaveFailed(true);
+        return;
+      }
       setDraftBody('');
       onCancelPending();
     } finally {
@@ -65,8 +78,12 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
     const body = (replyDrafts[commentId] ?? '').trim();
     if (!body || submitting) return;
     setSubmitting(true);
+    setSaveFailed(false);
     try {
-      await onReplyComment(commentId, body);
+      if (!await onReplyComment(commentId, body)) {
+        setSaveFailed(true);
+        return;
+      }
       setReplyDrafts((prev) => ({ ...prev, [commentId]: '' }));
     } finally {
       setSubmitting(false);
@@ -75,6 +92,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {saveFailed && <div role="alert" style={{ color: 'var(--adk-err)', padding: '8px 12px' }}>批注保存失败，请重试。</div>}
       <div
         style={{
           padding: '9px 12px',
@@ -163,8 +181,9 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
           visible.map((c) => (
             <div
               key={c.id}
+              ref={c.id === focusedCommentId ? (node) => { node?.scrollIntoView({ block: 'nearest' }); } : undefined}
               style={{
-                border: '1px solid var(--adk-border)',
+                border: c.id === focusedCommentId ? '1px solid var(--adk-accent)' : '1px solid var(--adk-border)',
                 borderRadius: 10,
                 padding: 11,
                 display: 'flex',

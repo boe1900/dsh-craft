@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 describe('Host plugin real Cordis integration and feedback wake loop', () => {
-  it('mounts host + preset via real Cordis Context, registers 7 tools, and wakes idle agent', async () => {
+  it('mounts host + preset via real Cordis Context, registers the active tools, and wakes idle agent', async () => {
     const registeredTools = new Map<string, { execute: (args: unknown, exec: unknown) => Promise<unknown> }>();
     const promptSections: string[] = [];
     const followups: unknown[] = [];
@@ -86,7 +86,6 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       'artifact_get',
       'artifact_patch_doc',
       'artifact_patch_slides',
-      'artifact_patch_verify',
       'artifact_patch_whiteboard',
       'artifact_resolve_comments',
       'artifact_update_html',
@@ -148,6 +147,55 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(listAllRes.value.status).toBe('ok');
     expect(listAllRes.value.data!.artifacts.map((a) => a.id)).toContain('deck-test');
 
+    const service = anyCtx.get(hostPlugin.CRAFT_SERVICE) as hostPlugin.CraftHostService;
+    const store = service.getStoreForWorkspace(tmpDir);
+    const paused = { id: 'old-verify', sessionId: 'sess_host_1', title: 'Previous Verify',
+      payload: { kind: 'verify' as const, xml: '<verify><p>Existing report</p></verify>' } };
+    await store.create(paused);
+    await expect(registeredTools.get('artifact_create')!.execute(paused, {
+      agent: { id: 'sess_host_1' },
+    })).rejects.toThrow('Artifact kind is paused.');
+    const pausedGet = await rpcHandler!('get', { artifactId: paused.id, sessionId: paused.sessionId });
+    expect(pausedGet).toMatchObject({ value: { status: 'error' } });
+    const activeList = await rpcHandler!('list', { all: true });
+    expect(activeList).not.toMatchObject({ value: { data: { artifacts: expect.arrayContaining([
+      expect.objectContaining({ id: paused.id }),
+    ]) } } });
+    expect((await store.require(paused.id)).payload.kind).toBe('verify');
+
+    const exec = { agent: { id: 'sess_host_1' } };
+    const create = registeredTools.get('artifact_create')!.execute;
+    const publish = registeredTools.get('artifact_patch_doc')!.execute;
+    const start = await create({ id: 'fast-doc', title: 'A & B', payload: { kind: 'document' },
+      outline: ['Signals & limits'] }, exec) as { artifactId: string; rev: number; xmlPath: string; draftXmlPath: string };
+    expect(await fs.readFile(start.xmlPath, 'utf8')).toContain('<pending id="pending-1" intent="Signals &amp; limits"');
+    const draft = '<doc><h1 id="title">A &amp; B</h1><h2 id="section-1">Signals</h2><codeblock id="sample"><![CDATA[if (a < b && ready) { log("ok"); }]]></codeblock></doc>';
+    await fs.writeFile(start.draftXmlPath, draft);
+    const patch = { artifactId: start.artifactId, xmlFile: start.draftXmlPath, snapshotRev: start.rev };
+    const published = await publish(patch, exec) as { rev: number };
+    expect(await fs.readFile(start.xmlPath, 'utf8')).toBe(draft);
+    await expect(publish(patch, exec)).rejects.toThrow('changed');
+    await expect(create({ id: 'fast-doc', title: 'Duplicate', payload: { kind: 'document' }, outline: ['Duplicate'] }, exec))
+      .rejects.toThrow('already exists');
+
+    await fs.writeFile(start.draftXmlPath, '<doc><p>Unclosed</doc>');
+    await expect(publish({ ...patch, snapshotRev: published.rev }, exec)).rejects.toThrow('Invalid XML');
+    expect(await fs.readFile(start.xmlPath, 'utf8')).toBe(draft);
+    await fs.symlink(path.join(tmpDir, '..'), path.join(tmpDir, 'outside'));
+    const outsideFile = path.join(tmpDir, '..', `${path.basename(tmpDir)}-outside.xml`);
+    await fs.writeFile(outsideFile, draft, { flag: 'wx' });
+    try {
+      await expect(publish({
+        ...patch, snapshotRev: published.rev, xmlFile: `outside/${path.basename(outsideFile)}`,
+      }, exec)).rejects.toThrow('outside the current workspace');
+    } finally {
+      await fs.unlink(outsideFile);
+    }
+
+    await fs.writeFile(path.join(tmpDir, 'complete.xml'), draft);
+    const fromFile = await create({ id: 'file-doc', title: 'From file', payload: { kind: 'document' }, xmlFile: 'complete.xml' }, exec) as { xmlPath: string };
+    expect(await fs.readFile(fromFile.xmlPath, 'utf8')).toBe(draft);
+
     await presetFork.dispose();
     await hostFork.dispose();
   });
@@ -183,7 +231,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);
-    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(8);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
 
     await fork.dispose();
   });
@@ -309,7 +357,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);
-    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(8);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
   });
 
   it('serves the built React 19 + @haklex embed bundle on both connection.fetch and webServer routes', async () => {
@@ -365,12 +413,11 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       '/document',
       '/whiteboard',
       '/slides',
-      '/artboard',
       '/html',
-      '/verify',
     ]) {
       expect(webRoutes.some((r) => r.path === prefix)).toBe(true);
     }
+    expect(webRoutes.some((r) => r.path === '/artboard' || r.path === '/verify')).toBe(false);
 
     const embedWeb = webRoutes.find((r) => r.path === '/document');
     expect(embedWeb).toBeDefined();

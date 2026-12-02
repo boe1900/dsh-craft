@@ -161,7 +161,7 @@ export function useArtifactSync(
         if (err instanceof ClientConflictError) {
           setArtifact(err.latestArtifact);
           setConflictNotice('检测到 Agent 新写入，已自动同步最新版本。');
-          return err.latestArtifact;
+          return null;
         }
         setError(err instanceof Error ? err.message : String(err));
         return null;

@@ -4,7 +4,6 @@ import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { useArtifactSync } from '../hooks/useArtifactSync.js';
 import { renderBodyPortal } from '../utils/portal.js';
-import { ArtboardView } from './ArtboardView.js';
 import {
   IconArrowUpRight,
   IconCheck,
@@ -21,7 +20,7 @@ import { HtmlBenchView } from './HtmlBenchView.js';
 import { PinOverlay } from './PinOverlay.js';
 import { SlidesView } from './SlidesView.js';
 import { HtmlTweaksPanel, SlideLookPanel } from './TweakPanel.js';
-import { VerifyView } from './VerifyView.js';
+import { PresenterView } from './PresenterView.js';
 import { WhiteboardView } from './WhiteboardView.js';
 
 export interface WorkspaceSurfaceProps {
@@ -29,6 +28,7 @@ export interface WorkspaceSurfaceProps {
   artifactId: string;
   compact?: boolean;
   standalone?: boolean;
+  audienceSlideIndex?: number;
   onClose?: () => void;
   onExpandModal?: () => void;
 }
@@ -38,6 +38,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   artifactId: initialArtifactId,
   compact = false,
   standalone = false,
+  audienceSlideIndex,
   onClose,
   onExpandModal,
 }) => {
@@ -63,7 +64,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   } = useArtifactSync(client, activeArtifactId);
 
   useEffect(() => {
-    if (artifact?.payload.kind !== 'document') return;
+    if (artifact?.payload.kind !== 'document' && artifact?.payload.kind !== 'slides') return;
     let cancelled = false;
     void client
       .listArtifacts({ all: true })
@@ -119,6 +120,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'comments' | 'tweaks'>('comments');
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
+  const [focusedCommentId, setFocusedCommentId] = useState<string>();
   const [selectedSlideId, setSelectedSlideId] = useState<string | null>(null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -133,10 +135,11 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     }
   }, [standalone, artifact?.id, artifact?.title, artifact?.payload.kind]);
 
-  // Default collapsed drawer across all canvases (Document, Slides, Artboard, Whiteboard, Verify)
   // so every artifact opens in Artideck's clean full-width layout; auto-open Parameters on HTML when tweaks exist.
   useEffect(() => {
     setPinMode(false);
+    setPendingAnchor(null);
+    setFocusedCommentId(undefined);
     if (artifact?.payload.kind === 'html') {
       const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
       const openComments = artifact.comments.filter((c) => c.status === 'open').length;
@@ -150,7 +153,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   }, [artifact?.id, artifact?.payload.kind, compact]);
 
   const handleRequestComment = (anchor: CommentAnchor) => {
+    if (anchor.kind === 'whiteboard_node') setPinMode(false);
     setPendingAnchor(anchor);
+    setFocusedCommentId(undefined);
     setSidebarTab('comments');
     setDrawerOpen(true);
   };
@@ -181,6 +186,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             artifact={art}
             payload={art.payload}
             pinMode={pinMode}
+            standalone={standalone}
             onTogglePinMode={() => setPinMode((enabled) => !enabled)}
             onToggleAdjustments={() => {
               setDrawerOpen(sidebarTab !== 'tweaks' || !drawerOpen);
@@ -198,20 +204,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             onRequestComment={handleRequestComment}
             onReportDiagnostics={reportDiagnostics}
             onOpenReferencedArtifact={navigateToArtifact}
-          />
-        );
-      case 'artboard':
-        return (
-          <ArtboardView
-            artifact={art}
-            payload={art.payload}
-            pinMode={pinMode}
-            onCommitEdit={commitEdit}
-            onRequestComment={handleRequestComment}
-            onReportDiagnostics={reportDiagnostics}
-            onTogglePinMode={() => setPinMode((enabled) => !enabled)}
-            onSubmitRound={handleSubmitFeedback}
-            submitting={submitting}
           />
         );
       case 'html':
@@ -233,6 +225,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             autoWhiteboards={autoWhiteboards}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
+            onDismissComments={() => {
+              if (sidebarTab === 'comments') setDrawerOpen(false);
+            }}
             onOpenReferencedArtifact={openDocumentReference}
           />
         );
@@ -244,19 +239,16 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             pinMode={pinMode}
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
+            onOpenComment={(id) => {
+              setFocusedCommentId(id);
+              setSidebarTab('comments');
+              setDrawerOpen(true);
+            }}
             onTogglePinMode={() => setPinMode((enabled) => !enabled)}
           />
         );
-      case 'verify':
-        return (
-          <VerifyView
-            artifact={art}
-            payload={art.payload}
-            onCommitEdit={commitEdit}
-            onRequestComment={handleRequestComment}
-            onOpenReferencedArtifact={navigateToArtifact}
-          />
-        );
+      default:
+        return <div className="adk-scroll-area">此产物类型已暂停。</div>;
     }
   };
 
@@ -274,6 +266,35 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const openCommentsCount = artifact?.comments.filter((c) => c.status === 'open').length ?? 0;
   const supportsTweaks =
     artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
+  const submitButton = (
+    <button
+      type="button"
+      className="adk-btn adk-btn-primary adk-btn-sm"
+      disabled={!artifact || submitting}
+      title={submitMessage ?? undefined}
+      onClick={() => void handleSubmitFeedback()}
+    >
+      <IconCheck size={12} />
+      {submitting ? '提交中...' : '提交反馈'}
+    </button>
+  );
+
+  if (audienceSlideIndex !== undefined) {
+    if (artifact?.payload.kind === 'slides') {
+      return <PresenterView artifactId={artifact.id} title={artifact.title} payload={artifact.payload}
+        autoWhiteboards={autoWhiteboards} role="audience" mirror initialSlideIndex={audienceSlideIndex}
+        onClose={() => window.close()} />;
+    }
+    return renderBodyPortal(
+      <div className="adk-audience-stage">
+        <div className="adk-present-message" role="status">
+          {error ? `放映加载失败：${error}` : artifact ? '没有可放映的幻灯片' : '正在加载放映页面…'}
+          {(error || artifact) && <button type="button" className="adk-btn adk-btn-sm"
+            onClick={() => window.location.reload()}>重新加载</button>}
+        </div>
+      </div>,
+    );
+  }
 
   return (
     <div
@@ -344,6 +365,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             </span>
           </button>
 
+          {slidesPayload && submitButton}
+
           {!standalone && artifact && (
             <a
               href={`/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`}
@@ -393,8 +416,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           ) : null}
         </div>
 
-        {artifact && drawerOpen && (
-          <div className={compact ? 'adk-modal-sidebar adk-modal-sidebar-compact' : 'adk-modal-sidebar'}>
+        {artifact && (
+          <div hidden={!drawerOpen} className={compact ? 'adk-modal-sidebar adk-modal-sidebar-compact' : 'adk-modal-sidebar'}>
             <div
               style={{
                 display: 'flex',
@@ -444,15 +467,13 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {sidebarTab === 'comments' ? (
                 <PinOverlay
+                  key={artifact.id}
                   comments={artifact.comments}
                   pendingAnchor={pendingAnchor}
+                  focusedCommentId={focusedCommentId}
                   onCancelPending={() => setPendingAnchor(null)}
-                  onCreateComment={async (anchor, body) => {
-                    await addComment(anchor, body);
-                  }}
-                  onReplyComment={async (commentId, body) => {
-                    await replyComment(commentId, body);
-                  }}
+                  onCreateComment={async (anchor, body) => Boolean(await addComment(anchor, body))}
+                  onReplyComment={async (commentId, body) => Boolean(await replyComment(commentId, body))}
                 />
               ) : slidesPayload ? (
                 <SlideLookPanel
@@ -488,7 +509,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         )}
       </div>
 
-      {(artifact?.payload.kind !== 'artboard' || submitMessage) && <div className="adk-modal-footer">
+      {slidesPayload && submitMessage && <div role="status" className="adk-slides-feedback-status">{submitMessage}</div>}
+      {!slidesPayload && <div className="adk-modal-footer">
         <div
           style={{
             fontSize: 12,
@@ -501,15 +523,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         >
           {submitMessage ?? '所有编辑与批注已即时保存；就绪后可提交给 Agent 处理。'}
         </div>
-        {artifact?.payload.kind !== 'artboard' && <button
-          type="button"
-          className="adk-btn adk-btn-primary"
-          disabled={!artifact || submitting}
-          onClick={() => void handleSubmitFeedback()}
-        >
-          <IconCheck size={12} />
-          {submitting ? '提交中...' : '提交反馈'}
-        </button>}
+        {submitButton}
       </div>}
     </div>
   );

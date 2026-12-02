@@ -70,6 +70,7 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: z.ZodLiteral<"block">;
     blockId: z.ZodString;
     quote: z.ZodOptional<z.ZodString>;
+    textOffset: z.ZodOptional<z.ZodNumber>;
     target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
         kind: z.ZodLiteral<"mermaid">;
         elementId: z.ZodString;
@@ -99,6 +100,7 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: "block";
     blockId: string;
     quote?: string | undefined;
+    textOffset?: number | undefined;
     target?: {
         kind: "mermaid";
         elementId: string;
@@ -112,6 +114,7 @@ export declare const CommentAnchorSchema: z.ZodDiscriminatedUnion<"kind", [z.Zod
     kind: "block";
     blockId: string;
     quote?: string | undefined;
+    textOffset?: number | undefined;
     target?: {
         kind: "mermaid";
         elementId: string;
@@ -240,6 +243,7 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: z.ZodLiteral<"block">;
         blockId: z.ZodString;
         quote: z.ZodOptional<z.ZodString>;
+        textOffset: z.ZodOptional<z.ZodNumber>;
         target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
             kind: z.ZodLiteral<"mermaid">;
             elementId: z.ZodString;
@@ -269,6 +273,7 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        textOffset?: number | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -282,6 +287,7 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        textOffset?: number | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -374,6 +380,7 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        textOffset?: number | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -432,6 +439,7 @@ export declare const CommentPinSchema: z.ZodObject<{
         kind: "block";
         blockId: string;
         quote?: string | undefined;
+        textOffset?: number | undefined;
         target?: {
             kind: "mermaid";
             elementId: string;
@@ -6815,6 +6823,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: z.ZodLiteral<"block">;
             blockId: z.ZodString;
             quote: z.ZodOptional<z.ZodString>;
+            textOffset: z.ZodOptional<z.ZodNumber>;
             target: z.ZodOptional<z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
                 kind: z.ZodLiteral<"mermaid">;
                 elementId: z.ZodString;
@@ -6844,6 +6853,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            textOffset?: number | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -6857,6 +6867,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            textOffset?: number | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -6949,6 +6960,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            textOffset?: number | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -7007,6 +7019,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            textOffset?: number | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -7402,6 +7415,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            textOffset?: number | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;
@@ -7795,6 +7809,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             kind: "block";
             blockId: string;
             quote?: string | undefined;
+            textOffset?: number | undefined;
             target?: {
                 kind: "mermaid";
                 elementId: string;

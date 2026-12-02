@@ -10,8 +10,8 @@ export interface EmbedCommentPin {
   status: 'open' | 'resolved';
   waitingOn: 'user' | 'agent';
   anchor:
-    | { kind: 'block'; blockId: string; quote?: string }
-    | { kind: 'whiteboard'; pageId?: string; elementId?: string; xRatio?: number; yRatio?: number }
+    | { kind: 'block'; blockId: string; quote?: string; textOffset?: number }
+    | { kind: 'whiteboard_node'; pageId: string; elementId?: string; x?: number; y?: number }
     | Record<string, unknown>;
   body: string;
   replies: EmbedCommentReply[];
@@ -57,12 +57,12 @@ export type EmbedToParentMessage =
   | { source: 'dsh-craft-embed'; type: 'DOC_EDIT'; xml: string }
   | { source: 'dsh-craft-embed'; type: 'ASK_SELECT'; blockId: string; askId: string; chosenValue: string }
   | { source: 'dsh-craft-embed'; type: 'REQUEST_COMMENT'; anchor: EmbedCommentPin['anchor'] }
+  | { source: 'dsh-craft-embed'; type: 'DISMISS_COMMENTS' }
+  | { source: 'dsh-craft-embed'; type: 'OPEN_COMMENT'; commentId: string }
   | { source: 'dsh-craft-embed'; type: 'OPEN_REF'; artifactId: string; targetKind?: string }
-  | { source: 'dsh-craft-embed'; type: 'ATTACH_WHITEBOARD'; whiteboardId: string; scene: Record<string, unknown> }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SCENE_UPDATE'; pageId: string; scene: Record<string, unknown> }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SELECT_PAGE'; pageId: string }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_ADD_PAGE'; pageId: string; name: string }
-  | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_IMPORT_FILES'; pages: EmbedWhiteboardPage[] }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_TOGGLE_PIN' };
 
 export function postToParent(msg: EmbedToParentMessage): void {

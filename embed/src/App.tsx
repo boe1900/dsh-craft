@@ -13,22 +13,9 @@ import { HaklexWhiteboardApp } from './HaklexWhiteboardApp';
 
 type EmbedState = DocumentEmbedState | WhiteboardEmbedState;
 
-type StandaloneKind = 'document' | 'whiteboard' | 'slides' | 'artboard' | 'html' | 'verify';
-
-function parseRouteLocation(): { kind?: StandaloneKind; artifactId?: string } {
-  const pathMatch = window.location.pathname.match(
-    /^\/(document|whiteboard|slides|artboard|html|verify)\/([^/?#]+)/,
-  );
-  if (pathMatch) {
-    return {
-      kind: pathMatch[1] as StandaloneKind,
-      artifactId: decodeURIComponent(pathMatch[2]!),
-    };
-  }
-  const params = new URLSearchParams(window.location.search);
-  const modeParam = params.get('mode') as StandaloneKind | null;
-  const idParam = params.get('id') || undefined;
-  return { kind: modeParam ?? undefined, artifactId: idParam };
+function readArtifactId(): string | undefined {
+  const pathMatch = window.location.pathname.match(/^\/(document|whiteboard|slides|html)\/([^/?#]+)/);
+  return pathMatch ? decodeURIComponent(pathMatch[2]!) : new URLSearchParams(window.location.search).get('id') ?? undefined;
 }
 
 function createStandaloneHttpRpc(): RpcCaller {
@@ -89,21 +76,19 @@ export const App: React.FC = () => {
       return () => window.removeEventListener('message', onMessage);
     }
 
-    // Standalone direct URL mode for ALL 6 kinds:
-    // /document/<id>, /whiteboard/<id>, /slides/<id>, /artboard/<id>, /html/<id>, /verify/<id>
     ensureCraftStyles();
-    const route = parseRouteLocation();
-    if (!route.artifactId || route.artifactId === 'probe') {
+    const artifactId = readArtifactId();
+    if (!artifactId || artifactId === 'probe') {
       setStandaloneError(
-        '缺少产物 ID（示例：/document/<id>、/whiteboard/<id>、/slides/<id>、/artboard/<id>、/html/<id>、/verify/<id>）',
+        '缺少产物 ID（示例：/document/<id>、/whiteboard/<id>、/slides/<id>、/html/<id>）',
       );
       return;
     }
 
     let cancelled = false;
-    const bootstrapClient = createCraftClient(httpRpc, '');
+    const bootstrapClient = createCraftClient(httpRpc, new URLSearchParams(window.location.search).get('sessionId') ?? '');
     void bootstrapClient
-      .getArtifact(route.artifactId)
+      .getArtifact(artifactId)
       .then((art) => {
         if (cancelled) return;
         setStandaloneTarget({
@@ -134,11 +119,14 @@ export const App: React.FC = () => {
   }
 
   if (!isEmbedded && standaloneClient && standaloneTarget) {
+    const params = new URLSearchParams(window.location.search);
+    const audienceSlideIndex = params.has('craft-audience') ? Math.max(0, Number(params.get('slide')) || 0) : undefined;
     return (
       <WorkspaceSurface
         client={standaloneClient}
         artifactId={standaloneTarget.artifactId}
         standalone
+        audienceSlideIndex={audienceSlideIndex}
       />
     );
   }

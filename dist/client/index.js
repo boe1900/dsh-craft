@@ -10,7 +10,973 @@ const __rslib_import_meta_url__ = /*#__PURE__*/ (function () {
       new URL('main.js', document.baseURI).href;
 })();
 var __rspack_modules = ({
-"S"(module, __unused_rspack_exports, __rspack_context) {
+"S"(__unused_rspack_module, __rspack_exports, __rspack_context) {
+"use strict";
+
+// EXPORTS
+__rspack_context.d(__rspack_exports, {
+  toBlob: () => (/* binding */ toBlob)
+});
+
+// UNUSED EXPORTS: getFontEmbedCSS, toCanvas, toJpeg, toPixelData, toPng, toSvg
+
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/util.js
+function resolveUrl(url, baseUrl) {
+    // url is absolute already
+    if (url.match(/^[a-z]+:\/\//i)) {
+        return url;
+    }
+    // url is absolute already, without protocol
+    if (url.match(/^\/\//)) {
+        return window.location.protocol + url;
+    }
+    // dataURI, mailto:, tel:, etc.
+    if (url.match(/^[a-z]+:/i)) {
+        return url;
+    }
+    const doc = document.implementation.createHTMLDocument();
+    const base = doc.createElement('base');
+    const a = doc.createElement('a');
+    doc.head.appendChild(base);
+    doc.body.appendChild(a);
+    if (baseUrl) {
+        base.href = baseUrl;
+    }
+    a.href = url;
+    return a.href;
+}
+const uuid = (() => {
+    // generate uuid for className of pseudo elements.
+    // We should not use GUIDs, otherwise pseudo elements sometimes cannot be captured.
+    let counter = 0;
+    // ref: http://stackoverflow.com/a/6248722/2519373
+    const random = () =>
+    // eslint-disable-next-line no-bitwise
+    `0000${((Math.random() * 36 ** 4) << 0).toString(36)}`.slice(-4);
+    return () => {
+        counter += 1;
+        return `u${random()}${counter}`;
+    };
+})();
+function delay(ms) {
+    return (args) => new Promise((resolve) => {
+        setTimeout(() => resolve(args), ms);
+    });
+}
+function toArray(arrayLike) {
+    const arr = [];
+    for (let i = 0, l = arrayLike.length; i < l; i++) {
+        arr.push(arrayLike[i]);
+    }
+    return arr;
+}
+let styleProps = null;
+function getStyleProperties(options = {}) {
+    if (styleProps) {
+        return styleProps;
+    }
+    if (options.includeStyleProperties) {
+        styleProps = options.includeStyleProperties;
+        return styleProps;
+    }
+    styleProps = toArray(window.getComputedStyle(document.documentElement));
+    return styleProps;
+}
+function px(node, styleProperty) {
+    const win = node.ownerDocument.defaultView || window;
+    const val = win.getComputedStyle(node).getPropertyValue(styleProperty);
+    return val ? parseFloat(val.replace('px', '')) : 0;
+}
+function getNodeWidth(node) {
+    const leftBorder = px(node, 'border-left-width');
+    const rightBorder = px(node, 'border-right-width');
+    return node.clientWidth + leftBorder + rightBorder;
+}
+function getNodeHeight(node) {
+    const topBorder = px(node, 'border-top-width');
+    const bottomBorder = px(node, 'border-bottom-width');
+    return node.clientHeight + topBorder + bottomBorder;
+}
+function util_getImageSize(targetNode, options = {}) {
+    const width = options.width || getNodeWidth(targetNode);
+    const height = options.height || getNodeHeight(targetNode);
+    return { width, height };
+}
+function getPixelRatio() {
+    let ratio;
+    let FINAL_PROCESS;
+    try {
+        FINAL_PROCESS = process;
+    }
+    catch (e) {
+        // pass
+    }
+    const val = FINAL_PROCESS && FINAL_PROCESS.env
+        ? FINAL_PROCESS.env.devicePixelRatio
+        : null;
+    if (val) {
+        ratio = parseInt(val, 10);
+        if (Number.isNaN(ratio)) {
+            ratio = 1;
+        }
+    }
+    return ratio || window.devicePixelRatio || 1;
+}
+// @see https://developer.mozilla.org/en-US/docs/Web/HTML/Element/canvas#maximum_canvas_size
+const canvasDimensionLimit = 16384;
+function checkCanvasDimensions(canvas) {
+    if (canvas.width > canvasDimensionLimit ||
+        canvas.height > canvasDimensionLimit) {
+        if (canvas.width > canvasDimensionLimit &&
+            canvas.height > canvasDimensionLimit) {
+            if (canvas.width > canvas.height) {
+                canvas.height *= canvasDimensionLimit / canvas.width;
+                canvas.width = canvasDimensionLimit;
+            }
+            else {
+                canvas.width *= canvasDimensionLimit / canvas.height;
+                canvas.height = canvasDimensionLimit;
+            }
+        }
+        else if (canvas.width > canvasDimensionLimit) {
+            canvas.height *= canvasDimensionLimit / canvas.width;
+            canvas.width = canvasDimensionLimit;
+        }
+        else {
+            canvas.width *= canvasDimensionLimit / canvas.height;
+            canvas.height = canvasDimensionLimit;
+        }
+    }
+}
+function canvasToBlob(canvas, options = {}) {
+    if (canvas.toBlob) {
+        return new Promise((resolve) => {
+            canvas.toBlob(resolve, options.type ? options.type : 'image/png', options.quality ? options.quality : 1);
+        });
+    }
+    return new Promise((resolve) => {
+        const binaryString = window.atob(canvas
+            .toDataURL(options.type ? options.type : undefined, options.quality ? options.quality : undefined)
+            .split(',')[1]);
+        const len = binaryString.length;
+        const binaryArray = new Uint8Array(len);
+        for (let i = 0; i < len; i += 1) {
+            binaryArray[i] = binaryString.charCodeAt(i);
+        }
+        resolve(new Blob([binaryArray], {
+            type: options.type ? options.type : 'image/png',
+        }));
+    });
+}
+function createImage(url) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+            img.decode().then(() => {
+                requestAnimationFrame(() => resolve(img));
+            });
+        };
+        img.onerror = reject;
+        img.crossOrigin = 'anonymous';
+        img.decoding = 'async';
+        img.src = url;
+    });
+}
+async function svgToDataURL(svg) {
+    return Promise.resolve()
+        .then(() => new XMLSerializer().serializeToString(svg))
+        .then(encodeURIComponent)
+        .then((html) => `data:image/svg+xml;charset=utf-8,${html}`);
+}
+async function nodeToDataURL(node, width, height) {
+    const xmlns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(xmlns, 'svg');
+    const foreignObject = document.createElementNS(xmlns, 'foreignObject');
+    svg.setAttribute('width', `${width}`);
+    svg.setAttribute('height', `${height}`);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    foreignObject.setAttribute('width', '100%');
+    foreignObject.setAttribute('height', '100%');
+    foreignObject.setAttribute('x', '0');
+    foreignObject.setAttribute('y', '0');
+    foreignObject.setAttribute('externalResourcesRequired', 'true');
+    svg.appendChild(foreignObject);
+    foreignObject.appendChild(node);
+    return svgToDataURL(svg);
+}
+const isInstanceOfElement = (node, instance) => {
+    if (node instanceof instance)
+        return true;
+    const nodePrototype = Object.getPrototypeOf(node);
+    if (nodePrototype === null)
+        return false;
+    return (nodePrototype.constructor.name === instance.name ||
+        isInstanceOfElement(nodePrototype, instance));
+};
+//# sourceMappingURL=util.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/clone-pseudos.js
+
+function formatCSSText(style) {
+    const content = style.getPropertyValue('content');
+    return `${style.cssText} content: '${content.replace(/'|"/g, '')}';`;
+}
+function formatCSSProperties(style, options) {
+    return getStyleProperties(options)
+        .map((name) => {
+        const value = style.getPropertyValue(name);
+        const priority = style.getPropertyPriority(name);
+        return `${name}: ${value}${priority ? ' !important' : ''};`;
+    })
+        .join(' ');
+}
+function getPseudoElementStyle(className, pseudo, style, options) {
+    const selector = `.${className}:${pseudo}`;
+    const cssText = style.cssText
+        ? formatCSSText(style)
+        : formatCSSProperties(style, options);
+    return document.createTextNode(`${selector}{${cssText}}`);
+}
+function clonePseudoElement(nativeNode, clonedNode, pseudo, options) {
+    const style = window.getComputedStyle(nativeNode, pseudo);
+    const content = style.getPropertyValue('content');
+    if (content === '' || content === 'none') {
+        return;
+    }
+    const className = uuid();
+    try {
+        clonedNode.className = `${clonedNode.className} ${className}`;
+    }
+    catch (err) {
+        return;
+    }
+    const styleElement = document.createElement('style');
+    styleElement.appendChild(getPseudoElementStyle(className, pseudo, style, options));
+    clonedNode.appendChild(styleElement);
+}
+function clonePseudoElements(nativeNode, clonedNode, options) {
+    clonePseudoElement(nativeNode, clonedNode, ':before', options);
+    clonePseudoElement(nativeNode, clonedNode, ':after', options);
+}
+//# sourceMappingURL=clone-pseudos.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/mimes.js
+const WOFF = 'application/font-woff';
+const JPEG = 'image/jpeg';
+const mimes = {
+    woff: WOFF,
+    woff2: WOFF,
+    ttf: 'application/font-truetype',
+    eot: 'application/vnd.ms-fontobject',
+    png: 'image/png',
+    jpg: JPEG,
+    jpeg: JPEG,
+    gif: 'image/gif',
+    tiff: 'image/tiff',
+    svg: 'image/svg+xml',
+    webp: 'image/webp',
+};
+function getExtension(url) {
+    const match = /\.([^./]*?)$/g.exec(url);
+    return match ? match[1] : '';
+}
+function getMimeType(url) {
+    const extension = getExtension(url).toLowerCase();
+    return mimes[extension] || '';
+}
+//# sourceMappingURL=mimes.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/dataurl.js
+function getContentFromDataUrl(dataURL) {
+    return dataURL.split(/,/)[1];
+}
+function isDataUrl(url) {
+    return url.search(/^(data:)/) !== -1;
+}
+function makeDataUrl(content, mimeType) {
+    return `data:${mimeType};base64,${content}`;
+}
+async function fetchAsDataURL(url, init, process) {
+    const res = await fetch(url, init);
+    if (res.status === 404) {
+        throw new Error(`Resource "${res.url}" not found`);
+    }
+    const blob = await res.blob();
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onloadend = () => {
+            try {
+                resolve(process({ res, result: reader.result }));
+            }
+            catch (error) {
+                reject(error);
+            }
+        };
+        reader.readAsDataURL(blob);
+    });
+}
+const dataurl_cache = {};
+function getCacheKey(url, contentType, includeQueryParams) {
+    let key = url.replace(/\?.*/, '');
+    if (includeQueryParams) {
+        key = url;
+    }
+    // font resource
+    if (/ttf|otf|eot|woff2?/i.test(key)) {
+        key = key.replace(/.*\//, '');
+    }
+    return contentType ? `[${contentType}]${key}` : key;
+}
+async function resourceToDataURL(resourceUrl, contentType, options) {
+    const cacheKey = getCacheKey(resourceUrl, contentType, options.includeQueryParams);
+    if (dataurl_cache[cacheKey] != null) {
+        return dataurl_cache[cacheKey];
+    }
+    // ref: https://developer.mozilla.org/en/docs/Web/API/XMLHttpRequest/Using_XMLHttpRequest#Bypassing_the_cache
+    if (options.cacheBust) {
+        // eslint-disable-next-line no-param-reassign
+        resourceUrl += (/\?/.test(resourceUrl) ? '&' : '?') + new Date().getTime();
+    }
+    let dataURL;
+    try {
+        const content = await fetchAsDataURL(resourceUrl, options.fetchRequestInit, ({ res, result }) => {
+            if (!contentType) {
+                // eslint-disable-next-line no-param-reassign
+                contentType = res.headers.get('Content-Type') || '';
+            }
+            return getContentFromDataUrl(result);
+        });
+        dataURL = makeDataUrl(content, contentType);
+    }
+    catch (error) {
+        dataURL = options.imagePlaceholder || '';
+        let msg = `Failed to fetch resource: ${resourceUrl}`;
+        if (error) {
+            msg = typeof error === 'string' ? error : error.message;
+        }
+        if (msg) {
+            console.warn(msg);
+        }
+    }
+    dataurl_cache[cacheKey] = dataURL;
+    return dataURL;
+}
+//# sourceMappingURL=dataurl.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/clone-node.js
+
+
+
+
+async function cloneCanvasElement(canvas) {
+    const dataURL = canvas.toDataURL();
+    if (dataURL === 'data:,') {
+        return canvas.cloneNode(false);
+    }
+    return createImage(dataURL);
+}
+async function cloneVideoElement(video, options) {
+    if (video.currentSrc) {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = video.clientWidth;
+        canvas.height = video.clientHeight;
+        ctx === null || ctx === void 0 ? void 0 : ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const dataURL = canvas.toDataURL();
+        return createImage(dataURL);
+    }
+    const poster = video.poster;
+    const contentType = getMimeType(poster);
+    const dataURL = await resourceToDataURL(poster, contentType, options);
+    return createImage(dataURL);
+}
+async function cloneIFrameElement(iframe, options) {
+    var _a;
+    try {
+        if ((_a = iframe === null || iframe === void 0 ? void 0 : iframe.contentDocument) === null || _a === void 0 ? void 0 : _a.body) {
+            return (await cloneNode(iframe.contentDocument.body, options, true));
+        }
+    }
+    catch (_b) {
+        // Failed to clone iframe
+    }
+    return iframe.cloneNode(false);
+}
+async function cloneSingleNode(node, options) {
+    if (isInstanceOfElement(node, HTMLCanvasElement)) {
+        return cloneCanvasElement(node);
+    }
+    if (isInstanceOfElement(node, HTMLVideoElement)) {
+        return cloneVideoElement(node, options);
+    }
+    if (isInstanceOfElement(node, HTMLIFrameElement)) {
+        return cloneIFrameElement(node, options);
+    }
+    return node.cloneNode(isSVGElement(node));
+}
+const isSlotElement = (node) => node.tagName != null && node.tagName.toUpperCase() === 'SLOT';
+const isSVGElement = (node) => node.tagName != null && node.tagName.toUpperCase() === 'SVG';
+async function cloneChildren(nativeNode, clonedNode, options) {
+    var _a, _b;
+    if (isSVGElement(clonedNode)) {
+        return clonedNode;
+    }
+    let children = [];
+    if (isSlotElement(nativeNode) && nativeNode.assignedNodes) {
+        children = toArray(nativeNode.assignedNodes());
+    }
+    else if (isInstanceOfElement(nativeNode, HTMLIFrameElement) &&
+        ((_a = nativeNode.contentDocument) === null || _a === void 0 ? void 0 : _a.body)) {
+        children = toArray(nativeNode.contentDocument.body.childNodes);
+    }
+    else {
+        children = toArray(((_b = nativeNode.shadowRoot) !== null && _b !== void 0 ? _b : nativeNode).childNodes);
+    }
+    if (children.length === 0 ||
+        isInstanceOfElement(nativeNode, HTMLVideoElement)) {
+        return clonedNode;
+    }
+    await children.reduce((deferred, child) => deferred
+        .then(() => cloneNode(child, options))
+        .then((clonedChild) => {
+        if (clonedChild) {
+            clonedNode.appendChild(clonedChild);
+        }
+    }), Promise.resolve());
+    return clonedNode;
+}
+function cloneCSSStyle(nativeNode, clonedNode, options) {
+    const targetStyle = clonedNode.style;
+    if (!targetStyle) {
+        return;
+    }
+    const sourceStyle = window.getComputedStyle(nativeNode);
+    if (sourceStyle.cssText) {
+        targetStyle.cssText = sourceStyle.cssText;
+        targetStyle.transformOrigin = sourceStyle.transformOrigin;
+    }
+    else {
+        getStyleProperties(options).forEach((name) => {
+            let value = sourceStyle.getPropertyValue(name);
+            if (name === 'font-size' && value.endsWith('px')) {
+                const reducedFont = Math.floor(parseFloat(value.substring(0, value.length - 2))) - 0.1;
+                value = `${reducedFont}px`;
+            }
+            if (isInstanceOfElement(nativeNode, HTMLIFrameElement) &&
+                name === 'display' &&
+                value === 'inline') {
+                value = 'block';
+            }
+            if (name === 'd' && clonedNode.getAttribute('d')) {
+                value = `path(${clonedNode.getAttribute('d')})`;
+            }
+            targetStyle.setProperty(name, value, sourceStyle.getPropertyPriority(name));
+        });
+    }
+}
+function cloneInputValue(nativeNode, clonedNode) {
+    if (isInstanceOfElement(nativeNode, HTMLTextAreaElement)) {
+        clonedNode.innerHTML = nativeNode.value;
+    }
+    if (isInstanceOfElement(nativeNode, HTMLInputElement)) {
+        clonedNode.setAttribute('value', nativeNode.value);
+    }
+}
+function cloneSelectValue(nativeNode, clonedNode) {
+    if (isInstanceOfElement(nativeNode, HTMLSelectElement)) {
+        const clonedSelect = clonedNode;
+        const selectedOption = Array.from(clonedSelect.children).find((child) => nativeNode.value === child.getAttribute('value'));
+        if (selectedOption) {
+            selectedOption.setAttribute('selected', '');
+        }
+    }
+}
+function decorate(nativeNode, clonedNode, options) {
+    if (isInstanceOfElement(clonedNode, Element)) {
+        cloneCSSStyle(nativeNode, clonedNode, options);
+        clonePseudoElements(nativeNode, clonedNode, options);
+        cloneInputValue(nativeNode, clonedNode);
+        cloneSelectValue(nativeNode, clonedNode);
+    }
+    return clonedNode;
+}
+async function ensureSVGSymbols(clone, options) {
+    const uses = clone.querySelectorAll ? clone.querySelectorAll('use') : [];
+    if (uses.length === 0) {
+        return clone;
+    }
+    const processedDefs = {};
+    for (let i = 0; i < uses.length; i++) {
+        const use = uses[i];
+        const id = use.getAttribute('xlink:href');
+        if (id) {
+            const exist = clone.querySelector(id);
+            const definition = document.querySelector(id);
+            if (!exist && definition && !processedDefs[id]) {
+                // eslint-disable-next-line no-await-in-loop
+                processedDefs[id] = (await cloneNode(definition, options, true));
+            }
+        }
+    }
+    const nodes = Object.values(processedDefs);
+    if (nodes.length) {
+        const ns = 'http://www.w3.org/1999/xhtml';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('xmlns', ns);
+        svg.style.position = 'absolute';
+        svg.style.width = '0';
+        svg.style.height = '0';
+        svg.style.overflow = 'hidden';
+        svg.style.display = 'none';
+        const defs = document.createElementNS(ns, 'defs');
+        svg.appendChild(defs);
+        for (let i = 0; i < nodes.length; i++) {
+            defs.appendChild(nodes[i]);
+        }
+        clone.appendChild(svg);
+    }
+    return clone;
+}
+async function cloneNode(node, options, isRoot) {
+    if (!isRoot && options.filter && !options.filter(node)) {
+        return null;
+    }
+    return Promise.resolve(node)
+        .then((clonedNode) => cloneSingleNode(clonedNode, options))
+        .then((clonedNode) => cloneChildren(node, clonedNode, options))
+        .then((clonedNode) => decorate(node, clonedNode, options))
+        .then((clonedNode) => ensureSVGSymbols(clonedNode, options));
+}
+//# sourceMappingURL=clone-node.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/embed-resources.js
+
+
+
+const URL_REGEX = /url\((['"]?)([^'"]+?)\1\)/g;
+const URL_WITH_FORMAT_REGEX = /url\([^)]+\)\s*format\((["']?)([^"']+)\1\)/g;
+const FONT_SRC_REGEX = /src:\s*(?:url\([^)]+\)\s*format\([^)]+\)[,;]\s*)+/g;
+function toRegex(url) {
+    // eslint-disable-next-line no-useless-escape
+    const escaped = url.replace(/([.*+?^${}()|\[\]\/\\])/g, '\\$1');
+    return new RegExp(`(url\\(['"]?)(${escaped})(['"]?\\))`, 'g');
+}
+function parseURLs(cssText) {
+    const urls = [];
+    cssText.replace(URL_REGEX, (raw, quotation, url) => {
+        urls.push(url);
+        return raw;
+    });
+    return urls.filter((url) => !isDataUrl(url));
+}
+async function embed_resources_embed(cssText, resourceURL, baseURL, options, getContentFromUrl) {
+    try {
+        const resolvedURL = baseURL ? resolveUrl(resourceURL, baseURL) : resourceURL;
+        const contentType = getMimeType(resourceURL);
+        let dataURL;
+        if (getContentFromUrl) {
+            const content = await getContentFromUrl(resolvedURL);
+            dataURL = makeDataUrl(content, contentType);
+        }
+        else {
+            dataURL = await resourceToDataURL(resolvedURL, contentType, options);
+        }
+        return cssText.replace(toRegex(resourceURL), `$1${dataURL}$3`);
+    }
+    catch (error) {
+        // pass
+    }
+    return cssText;
+}
+function filterPreferredFontFormat(str, { preferredFontFormat }) {
+    return !preferredFontFormat
+        ? str
+        : str.replace(FONT_SRC_REGEX, (match) => {
+            // eslint-disable-next-line no-constant-condition
+            while (true) {
+                const [src, , format] = URL_WITH_FORMAT_REGEX.exec(match) || [];
+                if (!format) {
+                    return '';
+                }
+                if (format === preferredFontFormat) {
+                    return `src: ${src};`;
+                }
+            }
+        });
+}
+function shouldEmbed(url) {
+    return url.search(URL_REGEX) !== -1;
+}
+async function embedResources(cssText, baseUrl, options) {
+    if (!shouldEmbed(cssText)) {
+        return cssText;
+    }
+    const filteredCSSText = filterPreferredFontFormat(cssText, options);
+    const urls = parseURLs(filteredCSSText);
+    return urls.reduce((deferred, url) => deferred.then((css) => embed_resources_embed(css, url, baseUrl, options)), Promise.resolve(filteredCSSText));
+}
+//# sourceMappingURL=embed-resources.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/embed-images.js
+
+
+
+
+async function embedProp(propName, node, options) {
+    var _a;
+    const propValue = (_a = node.style) === null || _a === void 0 ? void 0 : _a.getPropertyValue(propName);
+    if (propValue) {
+        const cssString = await embedResources(propValue, null, options);
+        node.style.setProperty(propName, cssString, node.style.getPropertyPriority(propName));
+        return true;
+    }
+    return false;
+}
+async function embedBackground(clonedNode, options) {
+    ;
+    (await embedProp('background', clonedNode, options)) ||
+        (await embedProp('background-image', clonedNode, options));
+    (await embedProp('mask', clonedNode, options)) ||
+        (await embedProp('-webkit-mask', clonedNode, options)) ||
+        (await embedProp('mask-image', clonedNode, options)) ||
+        (await embedProp('-webkit-mask-image', clonedNode, options));
+}
+async function embedImageNode(clonedNode, options) {
+    const isImageElement = isInstanceOfElement(clonedNode, HTMLImageElement);
+    if (!(isImageElement && !isDataUrl(clonedNode.src)) &&
+        !(isInstanceOfElement(clonedNode, SVGImageElement) &&
+            !isDataUrl(clonedNode.href.baseVal))) {
+        return;
+    }
+    const url = isImageElement ? clonedNode.src : clonedNode.href.baseVal;
+    const dataURL = await resourceToDataURL(url, getMimeType(url), options);
+    await new Promise((resolve, reject) => {
+        clonedNode.onload = resolve;
+        clonedNode.onerror = options.onImageErrorHandler
+            ? (...attributes) => {
+                try {
+                    resolve(options.onImageErrorHandler(...attributes));
+                }
+                catch (error) {
+                    reject(error);
+                }
+            }
+            : reject;
+        const image = clonedNode;
+        if (image.decode) {
+            image.decode = resolve;
+        }
+        if (image.loading === 'lazy') {
+            image.loading = 'eager';
+        }
+        if (isImageElement) {
+            clonedNode.srcset = '';
+            clonedNode.src = dataURL;
+        }
+        else {
+            clonedNode.href.baseVal = dataURL;
+        }
+    });
+}
+async function embedChildren(clonedNode, options) {
+    const children = toArray(clonedNode.childNodes);
+    const deferreds = children.map((child) => embedImages(child, options));
+    await Promise.all(deferreds).then(() => clonedNode);
+}
+async function embedImages(clonedNode, options) {
+    if (isInstanceOfElement(clonedNode, Element)) {
+        await embedBackground(clonedNode, options);
+        await embedImageNode(clonedNode, options);
+        await embedChildren(clonedNode, options);
+    }
+}
+//# sourceMappingURL=embed-images.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/apply-style.js
+function applyStyle(node, options) {
+    const { style } = node;
+    if (options.backgroundColor) {
+        style.backgroundColor = options.backgroundColor;
+    }
+    if (options.width) {
+        style.width = `${options.width}px`;
+    }
+    if (options.height) {
+        style.height = `${options.height}px`;
+    }
+    const manual = options.style;
+    if (manual != null) {
+        Object.keys(manual).forEach((key) => {
+            style[key] = manual[key];
+        });
+    }
+    return node;
+}
+//# sourceMappingURL=apply-style.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/embed-webfonts.js
+
+
+
+const cssFetchCache = {};
+async function fetchCSS(url) {
+    let cache = cssFetchCache[url];
+    if (cache != null) {
+        return cache;
+    }
+    const res = await fetch(url);
+    const cssText = await res.text();
+    cache = { url, cssText };
+    cssFetchCache[url] = cache;
+    return cache;
+}
+async function embedFonts(data, options) {
+    let cssText = data.cssText;
+    const regexUrl = /url\(["']?([^"')]+)["']?\)/g;
+    const fontLocs = cssText.match(/url\([^)]+\)/g) || [];
+    const loadFonts = fontLocs.map(async (loc) => {
+        let url = loc.replace(regexUrl, '$1');
+        if (!url.startsWith('https://')) {
+            url = new URL(url, data.url).href;
+        }
+        return fetchAsDataURL(url, options.fetchRequestInit, ({ result }) => {
+            cssText = cssText.replace(loc, `url(${result})`);
+            return [loc, result];
+        });
+    });
+    return Promise.all(loadFonts).then(() => cssText);
+}
+function parseCSS(source) {
+    if (source == null) {
+        return [];
+    }
+    const result = [];
+    const commentsRegex = /(\/\*[\s\S]*?\*\/)/gi;
+    // strip out comments
+    let cssText = source.replace(commentsRegex, '');
+    // eslint-disable-next-line prefer-regex-literals
+    const keyframesRegex = new RegExp('((@.*?keyframes [\\s\\S]*?){([\\s\\S]*?}\\s*?)})', 'gi');
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+        const matches = keyframesRegex.exec(cssText);
+        if (matches === null) {
+            break;
+        }
+        result.push(matches[0]);
+    }
+    cssText = cssText.replace(keyframesRegex, '');
+    const importRegex = /@import[\s\S]*?url\([^)]*\)[\s\S]*?;/gi;
+    // to match css & media queries together
+    const combinedCSSRegex = '((\\s*?(?:\\/\\*[\\s\\S]*?\\*\\/)?\\s*?@media[\\s\\S]' +
+        '*?){([\\s\\S]*?)}\\s*?})|(([\\s\\S]*?){([\\s\\S]*?)})';
+    // unified regex
+    const unifiedRegex = new RegExp(combinedCSSRegex, 'gi');
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+        let matches = importRegex.exec(cssText);
+        if (matches === null) {
+            matches = unifiedRegex.exec(cssText);
+            if (matches === null) {
+                break;
+            }
+            else {
+                importRegex.lastIndex = unifiedRegex.lastIndex;
+            }
+        }
+        else {
+            unifiedRegex.lastIndex = importRegex.lastIndex;
+        }
+        result.push(matches[0]);
+    }
+    return result;
+}
+async function getCSSRules(styleSheets, options) {
+    const ret = [];
+    const deferreds = [];
+    // First loop inlines imports
+    styleSheets.forEach((sheet) => {
+        if ('cssRules' in sheet) {
+            try {
+                toArray(sheet.cssRules || []).forEach((item, index) => {
+                    if (item.type === CSSRule.IMPORT_RULE) {
+                        let importIndex = index + 1;
+                        const url = item.href;
+                        const deferred = fetchCSS(url)
+                            .then((metadata) => embedFonts(metadata, options))
+                            .then((cssText) => parseCSS(cssText).forEach((rule) => {
+                            try {
+                                sheet.insertRule(rule, rule.startsWith('@import')
+                                    ? (importIndex += 1)
+                                    : sheet.cssRules.length);
+                            }
+                            catch (error) {
+                                console.error('Error inserting rule from remote css', {
+                                    rule,
+                                    error,
+                                });
+                            }
+                        }))
+                            .catch((e) => {
+                            console.error('Error loading remote css', e.toString());
+                        });
+                        deferreds.push(deferred);
+                    }
+                });
+            }
+            catch (e) {
+                const inline = styleSheets.find((a) => a.href == null) || document.styleSheets[0];
+                if (sheet.href != null) {
+                    deferreds.push(fetchCSS(sheet.href)
+                        .then((metadata) => embedFonts(metadata, options))
+                        .then((cssText) => parseCSS(cssText).forEach((rule) => {
+                        inline.insertRule(rule, inline.cssRules.length);
+                    }))
+                        .catch((err) => {
+                        console.error('Error loading remote stylesheet', err);
+                    }));
+                }
+                console.error('Error inlining remote css file', e);
+            }
+        }
+    });
+    return Promise.all(deferreds).then(() => {
+        // Second loop parses rules
+        styleSheets.forEach((sheet) => {
+            if ('cssRules' in sheet) {
+                try {
+                    toArray(sheet.cssRules || []).forEach((item) => {
+                        ret.push(item);
+                    });
+                }
+                catch (e) {
+                    console.error(`Error while reading CSS rules from ${sheet.href}`, e);
+                }
+            }
+        });
+        return ret;
+    });
+}
+function getWebFontRules(cssRules) {
+    return cssRules
+        .filter((rule) => rule.type === CSSRule.FONT_FACE_RULE)
+        .filter((rule) => shouldEmbed(rule.style.getPropertyValue('src')));
+}
+async function parseWebFontRules(node, options) {
+    if (node.ownerDocument == null) {
+        throw new Error('Provided element is not within a Document');
+    }
+    const styleSheets = toArray(node.ownerDocument.styleSheets);
+    const cssRules = await getCSSRules(styleSheets, options);
+    return getWebFontRules(cssRules);
+}
+function normalizeFontFamily(font) {
+    return font.trim().replace(/["']/g, '');
+}
+function getUsedFonts(node) {
+    const fonts = new Set();
+    function traverse(node) {
+        const fontFamily = node.style.fontFamily || getComputedStyle(node).fontFamily;
+        fontFamily.split(',').forEach((font) => {
+            fonts.add(normalizeFontFamily(font));
+        });
+        Array.from(node.children).forEach((child) => {
+            if (child instanceof HTMLElement) {
+                traverse(child);
+            }
+        });
+    }
+    traverse(node);
+    return fonts;
+}
+async function embed_webfonts_getWebFontCSS(node, options) {
+    const rules = await parseWebFontRules(node, options);
+    const usedFonts = getUsedFonts(node);
+    const cssTexts = await Promise.all(rules
+        .filter((rule) => usedFonts.has(normalizeFontFamily(rule.style.fontFamily)))
+        .map((rule) => {
+        const baseUrl = rule.parentStyleSheet
+            ? rule.parentStyleSheet.href
+            : null;
+        return embedResources(rule.cssText, baseUrl, options);
+    }));
+    return cssTexts.join('\n');
+}
+async function embedWebFonts(clonedNode, options) {
+    const cssText = options.fontEmbedCSS != null
+        ? options.fontEmbedCSS
+        : options.skipFonts
+            ? null
+            : await embed_webfonts_getWebFontCSS(clonedNode, options);
+    if (cssText) {
+        const styleNode = document.createElement('style');
+        const sytleContent = document.createTextNode(cssText);
+        styleNode.appendChild(sytleContent);
+        if (clonedNode.firstChild) {
+            clonedNode.insertBefore(styleNode, clonedNode.firstChild);
+        }
+        else {
+            clonedNode.appendChild(styleNode);
+        }
+    }
+}
+//# sourceMappingURL=embed-webfonts.js.map
+;// CONCATENATED MODULE: ./node_modules/html-to-image/es/index.js
+
+
+
+
+
+async function toSvg(node, options = {}) {
+    const { width, height } = util_getImageSize(node, options);
+    const clonedNode = (await cloneNode(node, options, true));
+    await embedWebFonts(clonedNode, options);
+    await embedImages(clonedNode, options);
+    applyStyle(clonedNode, options);
+    const datauri = await nodeToDataURL(clonedNode, width, height);
+    return datauri;
+}
+async function toCanvas(node, options = {}) {
+    const { width, height } = util_getImageSize(node, options);
+    const svg = await toSvg(node, options);
+    const img = await createImage(svg);
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const ratio = options.pixelRatio || getPixelRatio();
+    const canvasWidth = options.canvasWidth || width;
+    const canvasHeight = options.canvasHeight || height;
+    canvas.width = canvasWidth * ratio;
+    canvas.height = canvasHeight * ratio;
+    if (!options.skipAutoScale) {
+        checkCanvasDimensions(canvas);
+    }
+    canvas.style.width = `${canvasWidth}`;
+    canvas.style.height = `${canvasHeight}`;
+    if (options.backgroundColor) {
+        context.fillStyle = options.backgroundColor;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas;
+}
+async function toPixelData(node, options = {}) {
+    const { width, height } = getImageSize(node, options);
+    const canvas = await toCanvas(node, options);
+    const ctx = canvas.getContext('2d');
+    return ctx.getImageData(0, 0, width, height).data;
+}
+async function toPng(node, options = {}) {
+    const canvas = await toCanvas(node, options);
+    return canvas.toDataURL();
+}
+async function toJpeg(node, options = {}) {
+    const canvas = await toCanvas(node, options);
+    return canvas.toDataURL('image/jpeg', options.quality || 1);
+}
+async function toBlob(node, options = {}) {
+    const canvas = await toCanvas(node, options);
+    const blob = await canvasToBlob(canvas);
+    return blob;
+}
+async function getFontEmbedCSS(node, options = {}) {
+    return getWebFontCSS(node, options);
+}
+//# sourceMappingURL=index.js.map
+
+},
+"SV"(module, __unused_rspack_exports, __rspack_context) {
 /*!
 
 JSZip v3.10.2 - A JavaScript class for generating and reading zip files
@@ -162,17 +1128,22 @@ const CRAFT_EMBED_WEB_PATH = '/dsh-craft-embed';
 const CRAFT_DOCUMENT_WEB_PATH = '/document';
 const CRAFT_WHITEBOARD_WEB_PATH = '/whiteboard';
 const CRAFT_SLIDES_WEB_PATH = '/slides';
-const CRAFT_ARTBOARD_WEB_PATH = '/artboard';
 const CRAFT_HTML_WEB_PATH = '/html';
-const CRAFT_VERIFY_WEB_PATH = '/verify';
 const CRAFT_ARTIFACT_WEB_PATHS = (/* unused pure expression or super */ null && ([
     CRAFT_DOCUMENT_WEB_PATH,
     CRAFT_WHITEBOARD_WEB_PATH,
     CRAFT_SLIDES_WEB_PATH,
-    CRAFT_ARTBOARD_WEB_PATH,
-    CRAFT_HTML_WEB_PATH,
-    CRAFT_VERIFY_WEB_PATH
+    CRAFT_HTML_WEB_PATH
 ]));
+const ACTIVE_ARTIFACT_KINDS = [
+    'slides',
+    'html',
+    'document',
+    'whiteboard'
+];
+function isActiveArtifactKind(kind) {
+    return ACTIVE_ARTIFACT_KINDS.some((active)=>active === kind);
+}
 const CRAFT_TOOLS = [
     'artifact_create',
     'artifact_get',
@@ -180,7 +1151,6 @@ const CRAFT_TOOLS = [
     'artifact_update_html',
     'artifact_patch_doc',
     'artifact_patch_whiteboard',
-    'artifact_patch_verify',
     'artifact_resolve_comments'
 ];
 
@@ -385,6 +1355,18 @@ const IconPlay = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_namesp
             d: "M5 3.6 12.2 8 5 12.4V3.6Z",
             fill: "currentColor",
             stroke: "none"
+        })
+    });
+const IconPointer = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
+        ...baseSvg(size, className),
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+            d: "m3 2 10 5-4.6 1.4L7 13 3 2Z"
+        })
+    });
+const IconTextBox = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
+        ...baseSvg(size, className),
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+            d: "M3 3.5h10M8 3.5v9M5.5 12.5h5"
         })
     });
 const IconDownload = ({ size = 14, className })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
@@ -1585,7 +2567,7 @@ const ExcalidrawSvgLayers = ({ elements, selectedId, markerId = 'adk-ex-arrow', 
 
 
 
-const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull, onCommentElement, commentedElementIds })=>{
+const ExcalidrawRenderer = ({ scene, frameId, title, controls = true, onOpenFull, onCommentElement, commentedElementIds })=>{
     const [commentMode, setCommentMode] = (0,external_react_namespaceObject.useState)(false);
     const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
     const visible = (0,external_react_namespaceObject.useMemo)(()=>extractExcalidrawElements(scene, frameId), [
@@ -1637,7 +2619,7 @@ const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull, onCommentElemen
                             })
                         ]
                     }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    controls && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                         style: {
                             display: 'flex',
                             gap: 4
@@ -1708,276 +2690,1031 @@ const ExcalidrawRenderer = ({ scene, frameId, title, onOpenFull, onCommentElemen
     });
 };
 
-;// CONCATENATED MODULE: ./src/client/components/PresenterView.tsx
+;// CONCATENATED MODULE: ./src/client/components/doc/MathExpr.tsx
 
 
-
-
-function getSlideMaxSteps(slide) {
-    let max = 1;
-    for (const b of slide.blocks){
-        if (b.type === 'bullets' && b.steps && b.items?.length) {
-            max = Math.max(max, b.items.length);
+const TEX_SYMBOLS = {
+    '\\min': 'min',
+    '\\max': 'max',
+    '\\log': 'log',
+    '\\ln': 'ln',
+    '\\exp': 'exp',
+    '\\sin': 'sin',
+    '\\cos': 'cos',
+    '\\lim': 'lim',
+    '\\cdot': '·',
+    '\\times': '×',
+    '\\div': '÷',
+    '\\pm': '±',
+    '\\le': '≤',
+    '\\leq': '≤',
+    '\\ge': '≥',
+    '\\geq': '≥',
+    '\\neq': '≠',
+    '\\ne': '≠',
+    '\\approx': '≈',
+    '\\equiv': '≡',
+    '\\to': '→',
+    '\\rightarrow': '→',
+    '\\leftarrow': '←',
+    '\\Rightarrow': '⇒',
+    '\\infty': '∞',
+    '\\sum': '∑',
+    '\\prod': '∏',
+    '\\alpha': 'α',
+    '\\beta': 'β',
+    '\\gamma': 'γ',
+    '\\delta': 'δ',
+    '\\epsilon': 'ε',
+    '\\theta': 'θ',
+    '\\lambda': 'λ',
+    '\\mu': 'μ',
+    '\\pi': 'π',
+    '\\sigma': 'σ',
+    '\\tau': 'τ',
+    '\\phi': 'φ',
+    '\\omega': 'ω',
+    '\\Delta': 'Δ',
+    '\\Sigma': 'Σ',
+    '\\Omega': 'Ω',
+    '\\ ': ' ',
+    '\\,': ' ',
+    '\\;': ' '
+};
+function formatMathUnicode(tex) {
+    let out = tex.trim();
+    for (const [cmd, sym] of Object.entries(TEX_SYMBOLS)){
+        out = out.split(cmd).join(sym);
+    }
+    out = out.replace(/\\text\{([^}]*)\}/g, '$1');
+    out = out.replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)');
+    out = out.replace(/\\sqrt\{([^}]*)\}/g, '√($1)');
+    out = out.replace(/\\left\(/g, '(').replace(/\\right\)/g, ')');
+    out = out.replace(/\\left\[/g, '[').replace(/\\right\]/g, ']');
+    return out;
+}
+const MathExpr = ({ tex, display })=>{
+    const formatted = (0,external_react_namespaceObject.useMemo)(()=>{
+        const clean = formatMathUnicode(tex);
+        const tokens = [];
+        const re = /([A-Za-z0-9\u0391-\u03C9)+]+)(?:_\{([^}]+)\}|_([A-Za-z0-9])|\^\{([^}]+)\}|\^([A-Za-z0-9]))/g;
+        let last = 0;
+        let m;
+        let k = 0;
+        while((m = re.exec(clean)) !== null){
+            if (m.index > last) tokens.push(clean.slice(last, m.index));
+            const base = m[1];
+            const sub = m[2] ?? m[3];
+            const sup = m[4] ?? m[5];
+            tokens.push(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                children: [
+                    base,
+                    sub && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sub", {
+                        style: {
+                            fontSize: '0.72em',
+                            lineHeight: 0
+                        },
+                        children: sub
+                    }),
+                    sup && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sup", {
+                        style: {
+                            fontSize: '0.72em',
+                            lineHeight: 0
+                        },
+                        children: sup
+                    })
+                ]
+            }, k++));
+            last = re.lastIndex;
         }
-        if (b.type === 'magic_move' && b.magicSteps?.length) {
-            max = Math.max(max, b.magicSteps.length);
+        if (last < clean.length) tokens.push(clean.slice(last));
+        return tokens;
+    }, [
+        tex
+    ]);
+    if (display) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-math-block",
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                className: "adk-math-expr",
+                children: formatted
+            })
+        });
+    }
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+        className: "adk-math-inline",
+        children: formatted
+    });
+};
+
+;// CONCATENATED MODULE: ./src/client/components/doc/MermaidRenderer.tsx
+
+
+
+
+function parseSequenceDiagram(code) {
+    const lines = code.split('\n').map((l)=>l.trim()).filter((l)=>l && !l.startsWith('%%'));
+    if (!lines[0]?.toLowerCase().startsWith('sequencediagram')) return null;
+    const participants = [];
+    const seen = new Set();
+    const ensure = (id, label)=>{
+        if (!seen.has(id)) {
+            seen.add(id);
+            participants.push({
+                id,
+                label: label ?? id
+            });
+        } else if (label) {
+            const p = participants.find((x)=>x.id === id);
+            if (p) p.label = label;
         }
-        if (typeof b.step === 'number') {
-            max = Math.max(max, b.step);
+    };
+    const messages = [];
+    for (const line of lines.slice(1)){
+        const pMatch = line.match(/^participant\s+(\S+)(?:\s+as\s+(.+))?$/i);
+        if (pMatch) {
+            ensure(pMatch[1], pMatch[2]?.trim());
+            continue;
+        }
+        const mMatch = line.match(/^([A-Za-z0-9_-]+)\s*(--?>>?)\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+        if (mMatch) {
+            const from = mMatch[1];
+            const arrow = mMatch[2];
+            const to = mMatch[3];
+            const label = doc_xml_decodeXmlEntities(mMatch[4].trim());
+            ensure(from);
+            ensure(to);
+            messages.push({
+                from,
+                to,
+                label,
+                dashed: arrow.startsWith('--')
+            });
         }
     }
-    return max;
+    return participants.length > 0 ? {
+        participants,
+        messages
+    } : null;
 }
-const SlideStaticStage = ({ slide, payload, stepIndex, autoWhiteboards, laser, inkStrokes })=>{
-    const isDark = payload.theme === 'dark' || payload.theme === 'auto' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-    const renderStaticBlock = (block)=>{
-        const visible = typeof block.step === 'number' ? stepIndex >= block.step : true;
-        if (!visible) return null;
-        const baseStyle = {
-            fontSize: block.style?.size ? `${block.style.size}px` : undefined,
-            fontWeight: block.style?.weight,
-            lineHeight: block.style?.leading,
-            letterSpacing: block.style?.tracking ? `${block.style.tracking}px` : undefined,
-            textAlign: block.style?.align,
-            padding: block.style?.pad ? `${block.style.pad}px` : undefined,
-            borderRadius: block.style?.radius ? `${block.style.radius}px` : undefined,
-            opacity: block.style?.opacity !== undefined ? block.style.opacity / 100 : undefined,
-            ...slide.free && block.style?.x !== undefined ? {
-                position: 'absolute',
-                left: block.style.x,
-                top: block.style.y ?? 0,
-                width: block.style.w === 'fill' ? 1208 - block.style.x : block.style.w,
-                height: block.style.h
-            } : {}
+function parseFlowchart(code) {
+    const lines = code.split('\n').map((l)=>l.trim()).filter((l)=>l && !l.startsWith('%%'));
+    const head = lines[0]?.match(/^(?:flowchart|graph)\s+(LR|RL|TD|TB)/i);
+    if (!head) return null;
+    const direction = head[1].toUpperCase().startsWith('L') || head[1].toUpperCase().startsWith('R') ? 'LR' : 'TD';
+    const nodes = new Map();
+    const edges = [];
+    const parseEndpoint = (raw)=>{
+        const m = raw.trim().match(/^([A-Za-z0-9_-]+)\s*(?:[\[\(\{]+([^\]\)\}]+)[\]\)\}]+)?/);
+        if (!m) return raw.trim();
+        const id = m[1];
+        if (m[2]) nodes.set(id, m[2].replace(/^["']|["']$/g, ''));
+        else if (!nodes.has(id)) nodes.set(id, id);
+        return id;
+    };
+    for (const line of lines.slice(1)){
+        const edgeMatch = line.match(/^(.+?)\s*(--?>|-.->|==>)(?:\|([^|]+)\|)?\s*(.+)$/);
+        if (edgeMatch) {
+            const from = parseEndpoint(edgeMatch[1]);
+            const to = parseEndpoint(edgeMatch[4]);
+            edges.push({
+                from,
+                to,
+                label: edgeMatch[3]?.trim(),
+                dashed: edgeMatch[2].includes('.')
+            });
+        } else if (/^[A-Za-z0-9_-]+[\[\(\{]/.test(line)) {
+            parseEndpoint(line);
+        }
+    }
+    return nodes.size > 0 ? {
+        direction,
+        nodes,
+        edges
+    } : null;
+}
+const MermaidRenderer = ({ code, caption, controls = true, onSaveCode, onCommentElement, commentedElementIds })=>{
+    const [showSource, setShowSource] = (0,external_react_namespaceObject.useState)(false);
+    const [expanded, setExpanded] = (0,external_react_namespaceObject.useState)(false);
+    const [draft, setDraft] = (0,external_react_namespaceObject.useState)(code);
+    const seq = (0,external_react_namespaceObject.useMemo)(()=>parseSequenceDiagram(code), [
+        code
+    ]);
+    const flow = (0,external_react_namespaceObject.useMemo)(()=>!seq ? parseFlowchart(code) : null, [
+        code,
+        seq
+    ]);
+    external_react_default().useEffect(()=>setDraft(code), [
+        code
+    ]);
+    const commentTarget = (id, label)=>{
+        if (!onCommentElement) return {};
+        return {
+            className: commentedElementIds?.has(id) ? 'adk-diagram-target adk-diagram-commented' : 'adk-diagram-target',
+            role: 'button',
+            tabIndex: 0,
+            'aria-label': `批注 ${label}`,
+            onClick: ()=>onCommentElement(id, label),
+            onKeyDown: (event)=>{
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                onCommentElement(id, label);
+            }
         };
-        if (block.type === 'label') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-card adk-dot-canvas",
+        style: {
+            padding: '12px 16px',
+            overflow: 'hidden'
+        },
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 style: {
-                    fontSize: 16,
-                    fontWeight: 600,
-                    letterSpacing: '0.12em',
-                    color: payload.accentColor || '#0f766e',
-                    ...baseStyle
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 10
                 },
-                children: block.content
-            }, block.blockId);
-        }
-        if (block.type === 'title') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h1", {
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        style: {
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            color: 'var(--adk-muted)'
+                        },
+                        children: caption || (seq ? '时序流转图' : flow ? '流程拓扑图' : 'Mermaid Diagram')
+                    }),
+                    controls && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5
+                        },
+                        children: [
+                            (seq || flow) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-seg",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        style: {
+                                            height: 20,
+                                            fontSize: 11,
+                                            padding: '0 7px'
+                                        },
+                                        "data-active": !showSource,
+                                        onClick: ()=>setShowSource(false),
+                                        children: "图表"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-seg-btn",
+                                        style: {
+                                            height: 20,
+                                            fontSize: 11,
+                                            padding: '0 7px'
+                                        },
+                                        "data-active": showSource,
+                                        onClick: ()=>setShowSource(true),
+                                        children: "源码"
+                                    })
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
+                                style: {
+                                    width: 22,
+                                    height: 22
+                                },
+                                onClick: ()=>setExpanded((v)=>!v),
+                                title: expanded ? '收起尺寸' : '放大查看',
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
+                                    size: 12
+                                })
+                            })
+                        ]
+                    })
+                ]
+            }),
+            !showSource && seq ? (()=>{
+                const colW = Math.max(132, Math.min(168, 640 / Math.max(seq.participants.length, 1)));
+                const svgW = Math.max(540, seq.participants.length * colW + 40);
+                const topBoxY = 12;
+                const rowStartY = 82;
+                const rowH = 48;
+                const bottomBoxY = rowStartY + seq.messages.length * rowH + 14;
+                const svgH = bottomBoxY + 46;
+                const xFor = (id)=>{
+                    const idx = seq.participants.findIndex((p)=>p.id === id);
+                    return 20 + (idx + 0.5) * colW;
+                };
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        overflowX: 'auto'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                        viewBox: `0 0 ${svgW} ${svgH}`,
+                        style: {
+                            width: '100%',
+                            minWidth: Math.min(svgW, 460),
+                            maxHeight: expanded ? 620 : 380,
+                            height: 'auto',
+                            display: 'block'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                                    id: "adk-seq-arrow",
+                                    viewBox: "0 0 10 10",
+                                    refX: "8",
+                                    refY: "5",
+                                    markerWidth: "6",
+                                    markerHeight: "6",
+                                    orient: "auto-start-reverse",
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                        d: "M 0 1 L 8 5 L 0 9 z",
+                                        fill: "var(--adk-accent)"
+                                    })
+                                })
+                            }),
+                            seq.participants.map((p)=>{
+                                const cx = xFor(p.id);
+                                const bw = Math.min(126, colW - 20);
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    ...commentTarget(`participant:${p.id}`, p.label),
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                            x1: cx,
+                                            x2: cx,
+                                            y1: topBoxY + 36,
+                                            y2: bottomBoxY,
+                                            stroke: "var(--adk-border-strong)"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                            x: cx - bw / 2,
+                                            y: topBoxY,
+                                            width: bw,
+                                            height: 36,
+                                            rx: 8,
+                                            fill: "var(--adk-surface)",
+                                            stroke: "var(--adk-border-strong)"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: cx,
+                                            y: topBoxY + 22.5,
+                                            textAnchor: "middle",
+                                            fontSize: 12.5,
+                                            fontWeight: 600,
+                                            fill: "var(--adk-ink)",
+                                            children: p.label
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                            x: cx - bw / 2,
+                                            y: bottomBoxY,
+                                            width: bw,
+                                            height: 32,
+                                            rx: 8,
+                                            fill: "var(--adk-surface)",
+                                            stroke: "var(--adk-border)"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: cx,
+                                            y: bottomBoxY + 20,
+                                            textAnchor: "middle",
+                                            fontSize: 11.5,
+                                            fontWeight: 500,
+                                            fill: "var(--adk-ink-2)",
+                                            children: p.label
+                                        })
+                                    ]
+                                }, p.id);
+                            }),
+                            seq.messages.map((m, idx)=>{
+                                const y = rowStartY + idx * rowH;
+                                const x1 = xFor(m.from);
+                                const x2 = xFor(m.to);
+                                const target = commentTarget(`message:${m.from}:${m.to}:${m.label}:${idx}`, `${m.from} → ${m.to} · ${m.label}`);
+                                if (m.from === m.to) {
+                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                        ...target,
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                                d: `M ${x1} ${y} L ${x1 + 38} ${y} L ${x1 + 38} ${y + 22} L ${x1 + 5} ${y + 22}`,
+                                                fill: "none",
+                                                stroke: "var(--adk-accent)",
+                                                strokeWidth: 1.7,
+                                                strokeDasharray: m.dashed ? '4 3' : undefined,
+                                                markerEnd: "url(#adk-seq-arrow)"
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                                x: x1 + 45,
+                                                y: y + 15,
+                                                fontSize: 11.5,
+                                                fontWeight: 500,
+                                                fill: "var(--adk-ink)",
+                                                children: m.label
+                                            })
+                                        ]
+                                    }, idx);
+                                }
+                                const midX = (x1 + x2) / 2;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    ...target,
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                            x1: x1,
+                                            x2: x2 + (x2 > x1 ? -5 : 5),
+                                            y1: y + 14,
+                                            y2: y + 14,
+                                            stroke: "var(--adk-ink-2)",
+                                            strokeWidth: 1.5,
+                                            strokeDasharray: m.dashed ? '4 3' : undefined,
+                                            markerEnd: "url(#adk-seq-arrow)"
+                                        }),
+                                        m.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: midX,
+                                            y: y + 6,
+                                            textAnchor: "middle",
+                                            fontSize: 11.5,
+                                            fontWeight: 500,
+                                            fill: "var(--adk-ink)",
+                                            children: m.label
+                                        })
+                                    ]
+                                }, idx);
+                            })
+                        ]
+                    })
+                });
+            })() : !showSource && flow ? (()=>{
+                const ids = Array.from(flow.nodes.keys());
+                const stepX = flow.direction === 'LR' ? 170 : 0;
+                const stepY = flow.direction === 'TD' ? 88 : 0;
+                const svgW = flow.direction === 'LR' ? Math.max(520, ids.length * stepX + 40) : 520;
+                const svgH = flow.direction === 'TD' ? Math.max(200, ids.length * stepY + 40) : 160;
+                const pos = new Map();
+                ids.forEach((id, i)=>{
+                    pos.set(id, flow.direction === 'LR' ? {
+                        x: 24 + i * stepX,
+                        y: 52
+                    } : {
+                        x: 185,
+                        y: 20 + i * stepY
+                    });
+                });
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    style: {
+                        overflowX: 'auto'
+                    },
+                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                        viewBox: `0 0 ${svgW} ${svgH}`,
+                        style: {
+                            width: '100%',
+                            height: 'auto',
+                            display: 'block'
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
+                                    id: "adk-flow-arrow",
+                                    viewBox: "0 0 10 10",
+                                    refX: "8",
+                                    refY: "5",
+                                    markerWidth: "6",
+                                    markerHeight: "6",
+                                    orient: "auto",
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
+                                        d: "M 0 1 L 8 5 L 0 9 z",
+                                        fill: "var(--adk-accent)"
+                                    })
+                                })
+                            }),
+                            flow.edges.map((e, i)=>{
+                                const p1 = pos.get(e.from);
+                                const p2 = pos.get(e.to);
+                                if (!p1 || !p2) return null;
+                                const x1 = flow.direction === 'LR' ? p1.x + 128 : p1.x + 75;
+                                const y1 = flow.direction === 'LR' ? p1.y + 22 : p1.y + 42;
+                                const x2 = flow.direction === 'LR' ? p2.x - 4 : p2.x + 75;
+                                const y2 = flow.direction === 'LR' ? p2.y + 22 : p2.y - 4;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    ...commentTarget(`edge:${e.from}:${e.to}:${i}`, e.label || `${e.from} → ${e.to}`),
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("line", {
+                                            x1: x1,
+                                            y1: y1,
+                                            x2: x2,
+                                            y2: y2,
+                                            stroke: "var(--adk-ink-2)",
+                                            strokeWidth: 1.5,
+                                            strokeDasharray: e.dashed ? '4 3' : undefined,
+                                            markerEnd: "url(#adk-flow-arrow)"
+                                        }),
+                                        e.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: (x1 + x2) / 2,
+                                            y: (y1 + y2) / 2 - 5,
+                                            textAnchor: "middle",
+                                            fontSize: 10.5,
+                                            fill: "var(--adk-muted)",
+                                            children: e.label
+                                        })
+                                    ]
+                                }, i);
+                            }),
+                            ids.map((id)=>{
+                                const p = pos.get(id);
+                                const w = flow.direction === 'LR' ? 128 : 150;
+                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
+                                    ...commentTarget(`node:${id}`, flow.nodes.get(id) ?? id),
+                                    children: [
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
+                                            x: p.x,
+                                            y: p.y,
+                                            width: w,
+                                            height: 42,
+                                            rx: 8,
+                                            fill: "var(--adk-surface)",
+                                            stroke: "var(--adk-border-strong)"
+                                        }),
+                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
+                                            x: p.x + w / 2,
+                                            y: p.y + 25,
+                                            textAnchor: "middle",
+                                            fontSize: 12,
+                                            fontWeight: 500,
+                                            fill: "var(--adk-ink)",
+                                            children: flow.nodes.get(id)
+                                        })
+                                    ]
+                                }, id);
+                            })
+                        ]
+                    })
+                });
+            })() : onSaveCode ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                style: {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8
+                },
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                        className: "adk-input",
+                        style: {
+                            width: '100%',
+                            minHeight: 130,
+                            fontFamily: 'var(--adk-font-mono)',
+                            fontSize: 12,
+                            padding: 8
+                        },
+                        value: draft,
+                        onChange: (e)=>setDraft(e.target.value)
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        style: {
+                            display: 'flex',
+                            justifyContent: 'flex-end',
+                            gap: 6
+                        },
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>{
+                                    setDraft(code);
+                                    setShowSource(false);
+                                },
+                                children: "取消"
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-primary adk-btn-sm",
+                                onClick: ()=>{
+                                    onSaveCode(draft);
+                                    setShowSource(false);
+                                },
+                                children: "保存图表"
+                            })
+                        ]
+                    })
+                ]
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
                 style: {
                     margin: 0,
-                    fontSize: 48,
-                    ...baseStyle
-                },
-                children: block.content
-            }, block.blockId);
-        }
-        if (block.type === 'subtitle') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
-                style: {
-                    margin: 0,
-                    fontSize: 24,
-                    opacity: 0.8,
-                    ...baseStyle
-                },
-                children: block.content
-            }, block.blockId);
-        }
-        if (block.type === 'bullets' && block.items) {
-            const shown = block.steps ? block.items.slice(0, stepIndex) : block.items;
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
-                style: {
-                    margin: 0,
-                    paddingLeft: 28,
-                    fontSize: 24,
-                    lineHeight: 1.55,
-                    ...baseStyle
-                },
-                children: shown.map((it, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
-                        children: it
-                    }, i))
-            }, block.blockId);
-        }
-        if (block.type === 'code' || block.type === 'magic_move') {
-            const code = block.type === 'magic_move' && block.magicSteps?.length ? block.magicSteps[Math.min(stepIndex - 1, block.magicSteps.length - 1)] : block.content;
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                style: {
-                    margin: 0,
-                    padding: 20,
-                    borderRadius: 10,
-                    background: isDark ? '#0d1017' : '#f1f5f9',
-                    fontSize: 18,
-                    overflow: 'hidden',
-                    ...baseStyle
+                    padding: 12,
+                    borderRadius: 8,
+                    background: 'var(--adk-code-bg)',
+                    fontSize: 12,
+                    overflowX: 'auto'
                 },
                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
                     children: code
                 })
-            }, block.blockId);
-        }
-        if (block.type === 'artifact_embed' && block.embedTarget) {
-            const wbScene = autoWhiteboards?.[block.embedTarget.artifactId];
-            if (wbScene) {
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                    style: {
-                        borderRadius: 12,
-                        overflow: 'hidden',
-                        ...baseStyle
-                    },
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                        scene: wbScene,
-                        frameId: block.embedTarget.frame,
-                        title: block.content
-                    })
-                }, block.blockId);
-            }
-        }
-        if (block.type === 'metric') {
-            const [val = '', ...rest] = block.content.split('\n');
-            const isHero = (block.style?.size ?? 0) >= 50;
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    padding: isHero ? '8px 0 18px' : '16px 20px',
-                    borderRadius: 12,
-                    borderLeft: isHero ? undefined : `3px solid ${payload.accentColor || '#0f766e'}`,
-                    background: isHero ? undefined : isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,118,110,0.06)',
-                    ...baseStyle
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            fontSize: isHero ? 64 : 36,
-                            fontWeight: 700,
-                            color: payload.accentColor || '#0f766e'
-                        },
-                        children: val
-                    }),
-                    rest.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            fontSize: isHero ? 22 : 17,
-                            opacity: 0.78,
-                            marginTop: 4
-                        },
-                        children: rest.join(' ')
-                    })
-                ]
-            }, block.blockId);
-        }
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            style: {
-                fontSize: 22,
-                lineHeight: 1.5,
-                whiteSpace: 'pre-wrap',
-                ...baseStyle
-            },
-            children: block.content
-        }, block.blockId);
+            })
+        ]
+    });
+};
+
+;// CONCATENATED MODULE: ./src/client/components/SlideStage.tsx
+
+
+
+
+
+
+
+const SLIDE_WIDTH = 1280;
+function getSlideHeight(payload) {
+    return payload.aspectRatio === '4:3' ? 960 : 720;
+}
+function getSlideMaxSteps(slide) {
+    return Math.max(1, ...slide.blocks.map((block)=>Math.max(typeof block.step === 'number' ? block.step : 1, block.type === 'bullets' && block.steps ? block.items?.length ?? 1 : 1, block.type === 'magic_move' ? block.magicSteps?.length ?? 1 : 1)));
+}
+function slideColor(color) {
+    const palette = {
+        ink: 'var(--slide-fg)',
+        paper: 'var(--slide-bg)',
+        surface: 'var(--slide-surface)',
+        muted: 'var(--slide-muted)',
+        faint: 'var(--slide-faint)',
+        accent: 'var(--slide-accent)',
+        info: 'var(--slide-info)'
     };
-    const renderArrangedBlocks = ()=>{
-        if (!slide.free && slide.layout === 'two_column') {
-            const headers = slide.blocks.filter((b)=>b.slot === 'header');
-            const lefts = slide.blocks.filter((b)=>b.slot === 'left' || b.slot === 'main');
-            const rights = slide.blocks.filter((b)=>b.slot === 'right');
+    return color && (palette[color] ?? color);
+}
+const SlideStaticStage = ({ slide, payload, stepIndex, autoWhiteboards, canvasRef, scale = 1, cursor, pageNumber, onClick, blockProps, renderBlock, children, onOpenReferencedArtifact })=>{
+    const isDark = payload.theme === 'dark' || payload.theme === 'auto' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    const renderContent = (block)=>{
+        switch(block.type){
+            case 'title':
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h1", {
+                    children: block.content
+                });
+            case 'subtitle':
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                    children: block.content
+                });
+            case 'label':
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                    children: block.content
+                });
+            case 'bullets':
+                {
+                    const items = block.items ?? block.content.split('\n');
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
+                        children: items.slice(0, block.steps ? stepIndex : undefined).map((item, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
+                                children: item
+                            }, i))
+                    });
+                }
+            case 'code':
+            case 'magic_move':
+                {
+                    const steps = block.magicSteps;
+                    const code = block.type === 'magic_move' && steps?.length ? steps[Math.min(stepIndex - 1, steps.length - 1)] : block.content;
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
+                            children: code
+                        })
+                    });
+                }
+            case 'metric':
+                {
+                    const [value, ...label] = block.content.split('\n');
+                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                children: value
+                            }),
+                            label.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("small", {
+                                children: label.join('\n')
+                            })
+                        ]
+                    });
+                }
+            case 'quote':
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("blockquote", {
+                    children: block.content
+                });
+            case 'math':
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
+                    tex: block.content,
+                    display: true
+                });
+            case 'mermaid':
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MermaidRenderer, {
+                    code: block.content,
+                    controls: Boolean(blockProps)
+                });
+            case 'image':
+                {
+                    const src = sanitizeSafeImageSrc(block.content);
+                    return src ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("img", {
+                        src: src,
+                        alt: ""
+                    }) : block.content;
+                }
+            case 'artifact_embed':
+                {
+                    const target = block.embedTarget;
+                    const scene = target && autoWhiteboards?.[target.artifactId];
+                    if (scene && target) {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                            scene: scene,
+                            frameId: target.frame,
+                            title: block.content,
+                            controls: Boolean(blockProps),
+                            onOpenFull: onOpenReferencedArtifact && (()=>onOpenReferencedArtifact(target.artifactId))
+                        });
+                    }
+                    if (target && onOpenReferencedArtifact) {
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            type: "button",
+                            className: "adk-ref-chip",
+                            onClick: (e)=>{
+                                e.stopPropagation();
+                                onOpenReferencedArtifact(target.artifactId);
+                            },
+                            children: block.content || target.artifactId
+                        });
+                    }
+                    return block.content;
+                }
+            default:
+                return block.content;
+        }
+    };
+    const placeBlock = (block)=>{
+        if (typeof block.step === 'number' && block.step > stepIndex) return null;
+        const style = block.style ?? {};
+        const editable = blockProps?.(block);
+        const positioned = slide.free && style.x !== undefined;
+        const content = renderContent(block);
+        return /*#__PURE__*/ (0,external_react_namespaceObject.createElement)("div", {
+            ...editable,
+            key: block.blockId,
+            className: `adk-slide-block ${editable?.className ?? ''}`,
+            "data-block-kind": block.type,
+            style: {
+                position: positioned ? 'absolute' : 'relative',
+                left: positioned ? style.x : undefined,
+                top: positioned ? style.y ?? 0 : undefined,
+                width: positioned && style.w === 'fill' ? SLIDE_WIDTH - 74 - (style.x ?? 0) : style.w === 'fill' ? '100%' : style.w,
+                height: style.h,
+                fontSize: style.size,
+                fontWeight: style.weight,
+                fontFamily: style.font,
+                lineHeight: style.leading,
+                letterSpacing: style.tracking,
+                textAlign: style.align,
+                color: slideColor(style.color),
+                backgroundColor: slideColor(style.fill),
+                padding: style.pad,
+                borderRadius: style.radius,
+                opacity: style.opacity === undefined ? undefined : style.opacity / 100,
+                border: style.border ? `1px ${style.border} currentColor` : undefined,
+                boxShadow: style.shadow,
+                ...editable?.style
+            }
+        }, renderBlock ? renderBlock(block, content) : content);
+    };
+    const positioned = slide.free ? slide.blocks.filter((block)=>block.style?.x !== undefined) : [];
+    const inFlow = slide.free ? slide.blocks.filter((block)=>block.style?.x === undefined) : slide.blocks;
+    const arrangeBlocks = ()=>{
+        if (slide.layout === 'two_column') {
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
                 children: [
-                    headers.map(renderStaticBlock),
+                    inFlow.filter((b)=>b.slot === 'header').map(placeBlock),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                         className: "adk-slide-two-col",
                         children: [
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                 className: "adk-slide-col",
-                                children: lefts.map(renderStaticBlock)
+                                children: inFlow.filter((b)=>b.slot === 'left' || b.slot === 'main').map(placeBlock)
                             }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                 className: "adk-slide-col",
-                                children: rights.map(renderStaticBlock)
+                                children: inFlow.filter((b)=>b.slot === 'right').map(placeBlock)
+                            })
+                        ]
+                    }),
+                    inFlow.filter((b)=>b.slot === 'footer').map(placeBlock)
+                ]
+            });
+        }
+        if (slide.layout === 'fact' || slide.layout === 'metrics_grid') {
+            const isGridMetric = (b)=>b.type === 'metric' && (b.style?.size ?? 0) < 50;
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                children: [
+                    inFlow.filter((b)=>!isGridMetric(b) && b.slot !== 'footer').map(placeBlock),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-slide-fact-grid",
+                        children: inFlow.filter(isGridMetric).map(placeBlock)
+                    }),
+                    inFlow.filter((b)=>!isGridMetric(b) && b.slot === 'footer').map(placeBlock)
+                ]
+            });
+        }
+        return inFlow.map(placeBlock);
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        ref: canvasRef,
+        className: "adk-slide-canvas",
+        "data-theme": isDark ? 'dark' : 'light',
+        "data-theme-preset": payload.themePreset,
+        "data-layout": slide.layout,
+        style: {
+            height: getSlideHeight(payload),
+            transform: scale === 1 ? undefined : `scale(${scale})`,
+            cursor,
+            ...payload.accentColor ? {
+                '--slide-accent': payload.accentColor
+            } : {}
+        },
+        onClick: onClick,
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-slide-content",
+                style: slide.zoom ? {
+                    zoom: slide.zoom
+                } : undefined,
+                children: [
+                    arrangeBlocks(),
+                    positioned.map(placeBlock)
+                ]
+            }),
+            pageNumber !== undefined && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                className: "adk-slide-page-number",
+                "aria-hidden": "true",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                        children: pageNumber
+                    }),
+                    " / ",
+                    payload.slides.length
+                ]
+            }),
+            children
+        ]
+    });
+};
+
+;// CONCATENATED MODULE: ./src/client/components/SlideFilmstrip.tsx
+
+
+
+const SlideFilmstrip = ({ slides, payload, currentId, onSelect, autoWhiteboards, overflowSlides })=>{
+    const ref = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        ref.current?.querySelector('[aria-current="page"]')?.scrollIntoView({
+            block: 'nearest',
+            inline: 'nearest'
+        });
+    }, [
+        currentId
+    ]);
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+        className: "adk-filmstrip",
+        ref: ref,
+        role: "group",
+        "aria-label": "幻灯片胶片带",
+        children: slides.map((slide, i)=>{
+            const page = payload.slides.indexOf(slide) + 1;
+            const group = slide.groupId && slide.groupId !== slides[i - 1]?.groupId ? payload.groups.find((item)=>item.id === slide.groupId)?.title ?? slide.groupId : undefined;
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                type: "button",
+                className: "adk-film-item",
+                "aria-label": `第 ${page} 页${slide.title ? `：${slide.title}` : ''}`,
+                "aria-current": slide.slideId === currentId ? 'page' : undefined,
+                "data-active": slide.slideId === currentId,
+                "data-hidden": slide.hidden,
+                onClick: ()=>onSelect(slide.slideId),
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                        className: "adk-film-group-divider",
+                        title: group,
+                        children: group
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-film-frame",
+                        style: {
+                            height: getSlideHeight(payload) * 0.1
+                        },
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
+                            slide: slide,
+                            payload: payload,
+                            stepIndex: getSlideMaxSteps(slide),
+                            autoWhiteboards: autoWhiteboards,
+                            scale: 0.098
+                        })
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                        className: "adk-film-label adk-tabular",
+                        children: [
+                            page,
+                            overflowSlides?.has(slide.slideId) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                className: "adk-film-overflow",
+                                title: "内容溢出"
                             })
                         ]
                     })
                 ]
-            });
-        }
-        if (!slide.free && slide.layout === 'fact') {
-            const hero = slide.blocks.filter((b)=>b.type !== 'metric' || (b.style?.size ?? 0) >= 50);
-            const subs = slide.blocks.filter((b)=>b.type === 'metric' && (b.style?.size ?? 0) < 50);
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                children: [
-                    hero.map(renderStaticBlock),
-                    subs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        className: "adk-slide-fact-grid",
-                        children: subs.map(renderStaticBlock)
-                    })
-                ]
-            });
-        }
-        return slide.blocks.map(renderStaticBlock);
-    };
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-slide-canvas",
-        "data-theme": isDark ? 'dark' : 'light',
-        "data-theme-preset": payload.themePreset,
-        style: {
-            position: 'relative',
-            transform: slide.zoom ? `scale(${slide.zoom})` : undefined
-        },
-        children: [
-            renderArrangedBlocks(),
-            inkStrokes && inkStrokes.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("svg", {
-                viewBox: "0 0 1280 720",
-                style: {
-                    position: 'absolute',
-                    inset: 0,
-                    width: '100%',
-                    height: '100%',
-                    pointerEvents: 'none'
-                },
-                children: inkStrokes.map((st, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
-                        fill: "none",
-                        stroke: st.color,
-                        strokeWidth: 4,
-                        strokeLinecap: "round",
-                        strokeLinejoin: "round",
-                        points: st.points.map(([x, y])=>`${x},${y}`).join(' ')
-                    }, idx))
-            }),
-            laser && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    position: 'absolute',
-                    left: laser.x - 10,
-                    top: laser.y - 10,
-                    width: 20,
-                    height: 20,
-                    borderRadius: '50%',
-                    background: 'radial-gradient(circle, #ef4444 0%, rgba(239,68,68,0.2) 70%, transparent 100%)',
-                    boxShadow: '0 0 18px #ef4444',
-                    pointerEvents: 'none'
-                }
-            })
-        ]
+            }, slide.slideId);
+        })
     });
 };
-const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, initialSlideIndex = 0, onClose })=>{
-    const visibleSlides = (0,external_react_namespaceObject.useMemo)(()=>payload.slides.filter((s)=>!s.hidden), [
+
+;// CONCATENATED MODULE: ./src/client/components/PresenterView.tsx
+
+
+
+
+
+
+
+function openAudienceWindow(artifact, index, standalone = false) {
+    const url = new URL(standalone ? `${CRAFT_SLIDES_WEB_PATH}/${encodeURIComponent(artifact.id)}` : window.location.href, window.location.origin);
+    url.searchParams.set('craft-audience', artifact.id);
+    url.searchParams.set('sessionId', artifact.sessionId);
+    url.searchParams.set('slide', String(index));
+    return window.open(url, `adk-audience-${artifact.id}`, 'width=1280,height=760');
+}
+const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, inline, mirror = false, initialSlideIndex = 0, onOpenAudience, onSelectSlide, onClose })=>{
+    const visibleSlides = (0,external_react_namespaceObject.useMemo)(()=>payload.slides.filter((slide)=>!slide.hidden), [
         payload.slides
     ]);
-    const [slideIndex, setSlideIndex] = (0,external_react_namespaceObject.useState)(Math.min(initialSlideIndex, Math.max(visibleSlides.length - 1, 0)));
+    const [slideIndex, setSlideIndex] = (0,external_react_namespaceObject.useState)(Math.min(initialSlideIndex, Math.max(0, visibleSlides.length - 1)));
     const [stepIndex, setStepIndex] = (0,external_react_namespaceObject.useState)(1);
     const [tool, setTool] = (0,external_react_namespaceObject.useState)('none');
     const [laser, setLaser] = (0,external_react_namespaceObject.useState)(null);
     const [inks, setInks] = (0,external_react_namespaceObject.useState)({});
+    const [draftInk, setDraftInk] = (0,external_react_namespaceObject.useState)([]);
     const [elapsedSec, setElapsedSec] = (0,external_react_namespaceObject.useState)(0);
+    const [audienceConnected, setAudienceConnected] = (0,external_react_namespaceObject.useState)(false);
+    const [popupBlocked, setPopupBlocked] = (0,external_react_namespaceObject.useState)(false);
+    const [presentationEnded, setPresentationEnded] = (0,external_react_namespaceObject.useState)(false);
+    const [scale, setScale] = (0,external_react_namespaceObject.useState)(1);
+    const stageHostRef = (0,external_react_namespaceObject.useRef)(null);
+    const canvasRef = (0,external_react_namespaceObject.useRef)(null);
+    const popupRef = (0,external_react_namespaceObject.useRef)(null);
     const drawingRef = (0,external_react_namespaceObject.useRef)(null);
     const channelRef = (0,external_react_namespaceObject.useRef)(null);
+    const positionRef = (0,external_react_namespaceObject.useRef)({
+        slideIndex,
+        stepIndex
+    });
+    positionRef.current = {
+        slideIndex,
+        stepIndex
+    };
+    const isPresenter = role === 'presenter';
+    const stageHeight = getSlideHeight(payload);
+    const currentSlide = visibleSlides[slideIndex] ?? visibleSlides.at(-1);
+    const nextSlide = visibleSlides[slideIndex + 1];
+    const maxSteps = currentSlide ? getSlideMaxSteps(currentSlide) : 1;
+    const send = (message)=>channelRef.current?.postMessage(message);
     (0,external_react_namespaceObject.useEffect)(()=>{
-        const timer = setInterval(()=>setElapsedSec((s)=>s + 1), 1000);
+        const host = stageHostRef.current;
+        if (!host) return;
+        const measure = ()=>{
+            const inset = isPresenter ? 32 : 0;
+            setScale(Math.max(0.01, Math.min((host.clientWidth - inset) / (/* inlined export .SLIDE_WIDTH */1280), (host.clientHeight - inset) / stageHeight)));
+        };
+        const observer = new ResizeObserver(measure);
+        observer.observe(host);
+        measure();
+        return ()=>observer.disconnect();
+    }, [
+        stageHeight,
+        isPresenter
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (!isPresenter) return;
+        const timer = setInterval(()=>setElapsedSec((value)=>value + 1), 1000);
         return ()=>clearInterval(timer);
-    }, []);
+    }, [
+        isPresenter
+    ]);
     (0,external_react_namespaceObject.useEffect)(()=>{
-        if (typeof BroadcastChannel === 'undefined') return;
-        const ch = new BroadcastChannel(`dsh-craft-presenter:${artifactId}`);
-        channelRef.current = ch;
-        ch.onmessage = (e)=>{
-            const msg = e.data;
+        if (!isPresenter && !mirror || typeof BroadcastChannel === 'undefined') return;
+        const channel = new BroadcastChannel(`dsh-craft-presenter:${artifactId}`);
+        channelRef.current = channel;
+        channel.onmessage = (event)=>{
+            const msg = event.data;
+            if (isPresenter) {
+                if (msg.type === 'AUDIENCE_READY') {
+                    setAudienceConnected(true);
+                    channel.postMessage({
+                        type: 'SYNC_STATE',
+                        ...positionRef.current
+                    });
+                } else if (msg.type === 'AUDIENCE_LEFT') {
+                    setAudienceConnected(false);
+                }
+                return;
+            }
             if (msg.type === 'SYNC_STATE') {
                 setSlideIndex(msg.slideIndex);
                 setStepIndex(msg.stepIndex);
@@ -1996,386 +3733,406 @@ const PresenterView = ({ artifactId, title, payload, autoWhiteboards, role, init
                         ...prev,
                         [msg.slideId]: []
                     }));
+            } else if (msg.type === 'PRESENTATION_END') {
+                setPresentationEnded(true);
+                window.close();
             }
         };
+        const announceExit = ()=>channel.postMessage({
+                type: 'AUDIENCE_LEFT'
+            });
+        if (mirror) {
+            channel.postMessage({
+                type: 'AUDIENCE_READY'
+            });
+            window.addEventListener('pagehide', announceExit);
+        }
         return ()=>{
-            ch.close();
+            window.removeEventListener('pagehide', announceExit);
+            if (isPresenter) popupRef.current?.close();
+            channel.close();
             channelRef.current = null;
         };
     }, [
-        artifactId
+        artifactId,
+        isPresenter,
+        mirror
     ]);
-    const currentSlide = visibleSlides[slideIndex] ?? visibleSlides[0];
-    const nextSlide = visibleSlides[slideIndex + 1];
-    const broadcastState = (nextIdx, nextStep)=>{
-        setSlideIndex(nextIdx);
-        setStepIndex(nextStep);
-        channelRef.current?.postMessage({
+    const navigate = (index, step)=>{
+        setSlideIndex(index);
+        setStepIndex(step);
+        const slide = visibleSlides[index];
+        if (slide) onSelectSlide?.(slide.slideId);
+        send({
             type: 'SYNC_STATE',
-            slideIndex: nextIdx,
-            stepIndex: nextStep
+            slideIndex: index,
+            stepIndex: step
         });
     };
-    const stepForward = ()=>{
-        if (!currentSlide) return;
-        const maxSteps = getSlideMaxSteps(currentSlide);
-        if (stepIndex < maxSteps) {
-            broadcastState(slideIndex, stepIndex + 1);
-        } else if (slideIndex < visibleSlides.length - 1) {
-            broadcastState(slideIndex + 1, 1);
-        }
+    const next = ()=>{
+        if (stepIndex < maxSteps) navigate(slideIndex, stepIndex + 1);
+        else if (nextSlide) navigate(slideIndex + 1, 1);
     };
-    const stepBackward = ()=>{
-        if (stepIndex > 1) {
-            broadcastState(slideIndex, stepIndex - 1);
-        } else if (slideIndex > 0) {
-            const prevSlide = visibleSlides[slideIndex - 1];
-            broadcastState(slideIndex - 1, getSlideMaxSteps(prevSlide));
-        }
+    const previous = ()=>{
+        if (stepIndex > 1) navigate(slideIndex, stepIndex - 1);
+        else if (slideIndex > 0) navigate(slideIndex - 1, getSlideMaxSteps(visibleSlides[slideIndex - 1]));
+    };
+    const close = ()=>{
+        if (isPresenter) send({
+            type: 'PRESENTATION_END'
+        });
+        onClose?.();
     };
     (0,external_react_namespaceObject.useEffect)(()=>{
-        const onKey = (e)=>{
-            if (e.key === 'ArrowRight' || e.key === ' ') {
-                e.preventDefault();
-                stepForward();
-            } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                stepBackward();
-            } else if (e.key === 'Escape' && onClose) {
-                onClose();
+        const onKey = (event)=>{
+            if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+            const target = event.target;
+            if (target instanceof HTMLElement && target.matches('input, textarea, [contenteditable="true"]')) return;
+            if (event.key === 'Escape') close();
+            if (mirror || event.key === ' ' && target instanceof HTMLButtonElement) return;
+            if (event.key === 'ArrowRight' || event.key === ' ') {
+                event.preventDefault();
+                next();
+            } else if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                previous();
             }
         };
         window.addEventListener('keydown', onKey);
         return ()=>window.removeEventListener('keydown', onKey);
     });
-    if (!currentSlide) return null;
-    const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
-    const secs = String(elapsedSec % 60).padStart(2, '0');
-    if (role === 'audience') {
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            style: {
-                position: 'fixed',
-                inset: 0,
-                background: '#000',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-            },
-            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    transform: 'scale(0.85)'
-                },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
-                    slide: currentSlide,
-                    payload: payload,
-                    stepIndex: stepIndex,
-                    autoWhiteboards: autoWhiteboards,
-                    laser: laser,
-                    inkStrokes: inks[currentSlide.slideId]
-                })
-            })
+    const clearInk = ()=>{
+        if (!currentSlide) return;
+        setInks((prev)=>({
+                ...prev,
+                [currentSlide.slideId]: []
+            }));
+        send({
+            type: 'INK_RESET',
+            slideId: currentSlide.slideId
         });
-    }
-    return renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        style: {
-            position: 'fixed',
-            inset: 0,
-            zIndex: 10000,
-            background: '#0b0d12',
-            color: '#f4f4f5',
-            display: 'flex',
-            flexDirection: 'column'
+    };
+    const pointerCoordinates = (event)=>{
+        const rect = canvasRef.current?.getBoundingClientRect();
+        if (!rect || !rect.width || !rect.height) return;
+        const x = (event.clientX - rect.left) / rect.width;
+        const y = (event.clientY - rect.top) / rect.height;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) return [
+            x * (/* inlined export .SLIDE_WIDTH */1280),
+            y * stageHeight
+        ];
+    };
+    const stage = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+        ref: stageHostRef,
+        className: "adk-present-stage",
+        "data-tool": tool,
+        onPointerDown: (event)=>{
+            if (mirror || tool !== 'pen' || event.button !== 0) return;
+            const point = pointerCoordinates(event);
+            if (!point) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drawingRef.current = [
+                point
+            ];
+            setDraftInk([
+                point
+            ]);
         },
+        onPointerMove: (event)=>{
+            if (mirror || tool === 'none') return;
+            const point = pointerCoordinates(event);
+            if (tool === 'laser') {
+                const position = point ? {
+                    x: point[0],
+                    y: point[1]
+                } : null;
+                setLaser(position);
+                send({
+                    type: 'LASER',
+                    point: position
+                });
+            } else if (point && drawingRef.current) {
+                drawingRef.current.push(point);
+                setDraftInk([
+                    ...drawingRef.current
+                ]);
+            }
+        },
+        onPointerUp: ()=>{
+            const points = drawingRef.current;
+            if (!currentSlide || !points) return;
+            drawingRef.current = null;
+            setDraftInk([]);
+            if (points.length < 2) return;
+            const stroke = {
+                color: '#ef4444',
+                points
+            };
+            setInks((prev)=>({
+                    ...prev,
+                    [currentSlide.slideId]: [
+                        ...prev[currentSlide.slideId] ?? [],
+                        stroke
+                    ]
+                }));
+            send({
+                type: 'INK_ADD',
+                slideId: currentSlide.slideId,
+                stroke
+            });
+        },
+        onPointerCancel: ()=>{
+            drawingRef.current = null;
+            setDraftInk([]);
+        },
+        onPointerLeave: ()=>{
+            if (tool !== 'laser') return;
+            setLaser(null);
+            send({
+                type: 'LASER',
+                point: null
+            });
+        },
+        children: presentationEnded || !currentSlide ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-present-message",
+            role: "status",
+            children: presentationEnded ? '放映已结束' : '没有可放映的幻灯片'
+        }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
+            slide: currentSlide,
+            payload: payload,
+            stepIndex: stepIndex,
+            autoWhiteboards: autoWhiteboards,
+            scale: scale,
+            canvasRef: canvasRef,
+            pageNumber: payload.slides.indexOf(currentSlide) + 1,
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
+                viewBox: `0 0 ${(/* inlined export .SLIDE_WIDTH */1280)} ${stageHeight}`,
+                className: "adk-slide-ink",
+                "aria-hidden": "true",
+                children: [
+                    [
+                        ...inks[currentSlide.slideId] ?? [],
+                        {
+                            points: draftInk,
+                            color: '#ef4444'
+                        }
+                    ].map((stroke, index)=>stroke.points.length > 1 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("polyline", {
+                            points: stroke.points.map((p)=>p.join(',')).join(' '),
+                            fill: "none",
+                            stroke: stroke.color,
+                            strokeWidth: 4,
+                            strokeLinecap: "round",
+                            strokeLinejoin: "round"
+                        }, index)),
+                    laser && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("circle", {
+                        cx: laser.x,
+                        cy: laser.y,
+                        r: 7,
+                        fill: "#ef4444"
+                    })
+                ]
+            })
+        })
+    });
+    const previousButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+        type: "button",
+        className: "adk-btn adk-btn-ghost adk-btn-icon",
+        "aria-label": "上一页或上一步",
+        disabled: slideIndex === 0 && stepIndex === 1,
+        onClick: previous,
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconChevronLeft, {
+            size: 16
+        })
+    });
+    const nextButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+        type: "button",
+        className: "adk-btn adk-btn-ghost adk-btn-icon",
+        "aria-label": "下一页或下一步",
+        disabled: !nextSlide && stepIndex >= maxSteps,
+        onClick: next,
+        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconChevronRight, {
+            size: 16
+        })
+    });
+    const penButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+        type: "button",
+        className: "adk-btn adk-btn-ghost",
+        "aria-pressed": tool === 'pen',
+        onClick: ()=>setTool(tool === 'pen' ? 'none' : 'pen'),
+        children: "画笔"
+    });
+    const clearButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+        type: "button",
+        className: "adk-btn adk-btn-ghost",
+        disabled: !currentSlide || !inks[currentSlide.slideId]?.length,
+        onClick: clearInk,
+        children: "清空笔迹"
+    });
+    const elapsed = [
+        Math.floor(elapsedSec / 60),
+        elapsedSec % 60
+    ].map((n)=>String(n).padStart(2, '0')).join(':');
+    if (!isPresenter) {
+        return renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            className: "adk-audience-stage",
+            role: "region",
+            "aria-label": "幻灯片放映",
+            children: [
+                stage,
+                !mirror && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    className: "adk-audience-controls",
+                    role: "toolbar",
+                    "aria-label": "放映控制",
+                    children: [
+                        previousButton,
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                            children: [
+                                currentSlide ? slideIndex + 1 : 0,
+                                " / ",
+                                visibleSlides.length
+                            ]
+                        }),
+                        nextButton,
+                        penButton,
+                        clearButton,
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            type: "button",
+                            className: "adk-btn adk-btn-ghost adk-btn-icon",
+                            "aria-label": "结束放映",
+                            onClick: close,
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
+                                size: 16
+                            })
+                        })
+                    ]
+                })
+            ]
+        }));
+    }
+    const presenter = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: inline ? 'adk-presenter' : 'adk-presenter adk-presenter-overlay',
+        "aria-label": "演讲者模式",
         children: [
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '10px 18px',
-                    borderBottom: '1px solid rgba(255,255,255,0.12)'
-                },
+                className: "adk-slides-toolbar",
                 children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                        className: "adk-modal-title",
+                        children: title
+                    }),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 12
-                        },
+                        className: "adk-presenter-tools",
                         children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("strong", {
-                                children: [
-                                    "演讲者控制台 \xb7 ",
-                                    title
-                                ]
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                role: "status",
+                                className: "adk-presenter-connection",
+                                "data-connected": audienceConnected,
+                                children: popupBlocked ? '放映窗口被浏览器拦截' : audienceConnected ? '放映窗口已连接' : '放映窗口未连接'
                             }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                className: "adk-badge",
-                                children: [
-                                    "第 ",
-                                    slideIndex + 1,
-                                    " / ",
-                                    visibleSlides.length,
-                                    " 页 \xb7 步序 ",
-                                    stepIndex,
-                                    "/",
-                                    getSlideMaxSteps(currentSlide)
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                style: {
-                                    fontFamily: 'monospace',
-                                    fontSize: 13
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-sm",
+                                onClick: ()=>{
+                                    const popup = onOpenAudience?.(slideIndex) ?? null;
+                                    setPopupBlocked(!popup);
+                                    if (popup) {
+                                        popupRef.current = popup;
+                                        popup.focus();
+                                    }
                                 },
-                                children: [
-                                    mins,
-                                    ":",
-                                    secs
-                                ]
+                                children: audienceConnected ? '显示放映窗口' : '打开放映窗口'
                             })
                         ]
                     }),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            gap: 8
-                        },
+                        className: "adk-presenter-tools adk-presenter-actions",
                         children: [
+                            previousButton,
+                            nextButton,
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
-                                className: `adk-btn ${tool === 'laser' ? 'adk-btn-primary' : ''}`,
-                                onClick: ()=>setTool((t)=>t === 'laser' ? 'none' : 'laser'),
+                                className: "adk-btn adk-btn-ghost",
+                                "aria-pressed": tool === 'laser',
+                                onClick: ()=>{
+                                    setLaser(null);
+                                    send({
+                                        type: 'LASER',
+                                        point: null
+                                    });
+                                    setTool(tool === 'laser' ? 'none' : 'laser');
+                                },
                                 children: "激光笔"
                             }),
+                            penButton,
+                            clearButton,
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
-                                className: `adk-btn ${tool === 'pen' ? 'adk-btn-primary' : ''}`,
-                                onClick: ()=>setTool((t)=>t === 'pen' ? 'none' : 'pen'),
-                                children: "画笔"
+                                className: "adk-btn adk-btn-sm adk-tabular",
+                                "aria-label": "计时归零",
+                                onClick: ()=>setElapsedSec(0),
+                                children: elapsed
                             }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
-                                className: "adk-btn",
-                                onClick: ()=>{
-                                    setInks((prev)=>({
-                                            ...prev,
-                                            [currentSlide.slideId]: []
-                                        }));
-                                    channelRef.current?.postMessage({
-                                        type: 'INK_RESET',
-                                        slideId: currentSlide.slideId
-                                    });
-                                },
-                                children: "清屏墨迹"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-btn",
-                                onClick: stepBackward,
-                                children: "← 上一步"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-btn adk-btn-primary",
-                                onClick: stepForward,
-                                children: "下一步 →"
-                            }),
-                            onClose && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                type: "button",
-                                className: "adk-btn",
-                                onClick: onClose,
-                                children: "退出 (Esc)"
+                                className: "adk-btn adk-btn-sm",
+                                onClick: close,
+                                children: "结束放映"
                             })
                         ]
                     })
                 ]
             }),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    flex: 1,
-                    minHeight: 0,
-                    display: 'grid',
-                    gridTemplateColumns: '1.6fr 1fr',
-                    gap: 16,
-                    padding: 16
-                },
+                className: "adk-presenter-body",
                 children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            background: '#050608',
-                            borderRadius: 12,
-                            overflow: 'hidden',
-                            position: 'relative'
-                        },
-                        onMouseMove: (e)=>{
-                            if (tool === 'none') return;
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const x = (e.clientX - rect.left) / rect.width * 1280;
-                            const y = (e.clientY - rect.top) / rect.height * 720;
-                            if (tool === 'laser') {
-                                setLaser({
-                                    x,
-                                    y
-                                });
-                                channelRef.current?.postMessage({
-                                    type: 'LASER',
-                                    point: {
-                                        x,
-                                        y
-                                    }
-                                });
-                            } else if (tool === 'pen' && drawingRef.current) {
-                                drawingRef.current.push([
-                                    x,
-                                    y
-                                ]);
-                            }
-                        },
-                        onMouseDown: (e)=>{
-                            if (tool !== 'pen') return;
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const x = (e.clientX - rect.left) / rect.width * 1280;
-                            const y = (e.clientY - rect.top) / rect.height * 720;
-                            drawingRef.current = [
-                                [
-                                    x,
-                                    y
-                                ]
-                            ];
-                        },
-                        onMouseUp: ()=>{
-                            if (tool === 'pen' && drawingRef.current) {
-                                const stroke = {
-                                    color: '#ef4444',
-                                    points: drawingRef.current
-                                };
-                                drawingRef.current = null;
-                                setInks((prev)=>({
-                                        ...prev,
-                                        [currentSlide.slideId]: [
-                                            ...prev[currentSlide.slideId] ?? [],
-                                            stroke
-                                        ]
-                                    }));
-                                channelRef.current?.postMessage({
-                                    type: 'INK_ADD',
-                                    slideId: currentSlide.slideId,
-                                    stroke
-                                });
-                            }
-                        },
-                        onMouseLeave: ()=>{
-                            if (tool === 'laser') {
-                                setLaser(null);
-                                channelRef.current?.postMessage({
-                                    type: 'LASER',
-                                    point: null
-                                });
-                            }
-                        },
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            style: {
-                                transform: 'scale(0.56)'
-                            },
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
-                                slide: currentSlide,
-                                payload: payload,
-                                stepIndex: stepIndex,
-                                autoWhiteboards: autoWhiteboards,
-                                laser: laser,
-                                inkStrokes: inks[currentSlide.slideId]
-                            })
-                        })
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 12,
-                            minHeight: 0
-                        },
+                    stage,
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("aside", {
+                        className: "adk-presenter-rail",
                         children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    border: '1px solid rgba(255,255,255,0.14)',
-                                    borderRadius: 10,
-                                    padding: 10
-                                },
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
                                 children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 11,
-                                            opacity: 0.65,
-                                            marginBottom: 6
-                                        },
-                                        children: "下一页预览"
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h3", {
+                                        children: "下一页"
                                     }),
                                     nextSlide ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            height: 170,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            overflow: 'hidden'
-                                        },
-                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                            style: {
-                                                transform: 'scale(0.22)'
-                                            },
-                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
-                                                slide: nextSlide,
-                                                payload: payload,
-                                                stepIndex: 1,
-                                                autoWhiteboards: autoWhiteboards
-                                            })
+                                        className: "adk-presenter-next",
+                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
+                                            slide: nextSlide,
+                                            payload: payload,
+                                            stepIndex: 1,
+                                            autoWhiteboards: autoWhiteboards,
+                                            scale: 0.2
                                         })
-                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 12,
-                                            opacity: 0.6,
-                                            padding: 20
-                                        },
+                                    }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
                                         children: "已到最后一页"
                                     })
                                 ]
                             }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    flex: 1,
-                                    border: '1px solid rgba(255,255,255,0.14)',
-                                    borderRadius: 10,
-                                    padding: 14,
-                                    overflowY: 'auto',
-                                    background: 'rgba(255,255,255,0.03)'
-                                },
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
+                                className: "adk-presenter-notes",
                                 children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 11,
-                                            opacity: 0.65,
-                                            marginBottom: 8
-                                        },
-                                        children: "演讲者提词备注 (Notes)"
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h3", {
+                                        children: "备注"
                                     }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 16,
-                                            lineHeight: 1.7,
-                                            whiteSpace: 'pre-wrap'
-                                        },
-                                        children: currentSlide.notes.trim() || '（本页暂无演讲者备注）'
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
+                                        children: currentSlide?.notes.trim() || '本页暂无备注'
                                     })
                                 ]
                             })
                         ]
                     })
                 ]
+            }),
+            currentSlide && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideFilmstrip, {
+                slides: visibleSlides,
+                payload: payload,
+                currentId: currentSlide.slideId,
+                autoWhiteboards: autoWhiteboards,
+                onSelect: (id)=>navigate(visibleSlides.findIndex((slide)=>slide.slideId === id), 1)
             })
         ]
-    }));
+    });
+    return inline ? presenter : renderBodyPortal(presenter);
 };
 
 ;// CONCATENATED MODULE: ./node_modules/zod/v3/helpers/util.js
@@ -6624,6 +8381,7 @@ const CommentAnchorSchema = discriminatedUnionType('kind', [
         kind: literalType('block'),
         blockId: stringType(),
         quote: stringType().max(240).optional(),
+        textOffset: numberType().int().nonnegative().optional(),
         target: discriminatedUnionType('kind', [
             objectType({
                 kind: literalType('mermaid'),
@@ -7529,7 +9287,7 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
             if (err instanceof ClientConflictError) {
                 setArtifact(err.latestArtifact);
                 setConflictNotice('检测到 Agent 新写入，已自动同步最新版本。');
-                return err.latestArtifact;
+                return null;
             }
             setError(err instanceof Error ? err.message : String(err));
             return null;
@@ -7620,6 +9378,272 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
         reportDiagnostics
     };
 }
+
+;// CONCATENATED MODULE: ./src/client/components/HaklexEmbedFrame.tsx
+
+
+
+const API_EMBED_URL = `/api${CRAFT_EMBED_API_ROUTE}`;
+let cachedTransportModePromise = null;
+/**
+ * Probe which DSH HTTP mount serves the React 19 embed bundle:
+ * 1) Direct Artideck-style paths (`/document/<id>` & `/whiteboard/<id>`) on `webServer`
+ * 2) Fallback `/dsh-craft-embed` on `webServer`
+ * 3) Authenticated Connection Fetch route `/api/dsh-craft/embed`
+ */ function resolveTransportMode() {
+    if (!cachedTransportModePromise) {
+        cachedTransportModePromise = (async ()=>{
+            try {
+                const res = await fetch(`${CRAFT_DOCUMENT_WEB_PATH}/probe`, {
+                    method: 'HEAD',
+                    credentials: 'same-origin'
+                });
+                if (res.ok) return 'clean-path';
+            } catch  {
+            // Try next route.
+            }
+            try {
+                const res = await fetch(CRAFT_EMBED_WEB_PATH, {
+                    method: 'HEAD',
+                    credentials: 'same-origin'
+                });
+                if (res.ok) return 'embed-prefix';
+            } catch  {
+            // Try next route.
+            }
+            return 'api-route';
+        })();
+    }
+    return cachedTransportModePromise;
+}
+const HaklexEmbedFrame = ({ mode, artifactId, title, state, onEmbedMessage })=>{
+    const [embedUrl, setEmbedUrl] = (0,external_react_namespaceObject.useState)(null);
+    const [ready, setReady] = (0,external_react_namespaceObject.useState)(false);
+    const iframeRef = (0,external_react_namespaceObject.useRef)(null);
+    const latestStateRef = (0,external_react_namespaceObject.useRef)(state);
+    latestStateRef.current = state;
+    const onMessageRef = (0,external_react_namespaceObject.useRef)(onEmbedMessage);
+    onMessageRef.current = onEmbedMessage;
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        let cancelled = false;
+        void resolveTransportMode().then((transport)=>{
+            if (cancelled) return;
+            const encodedId = encodeURIComponent(artifactId);
+            if (transport === 'clean-path') {
+                const base = mode === 'whiteboard' ? CRAFT_WHITEBOARD_WEB_PATH : CRAFT_DOCUMENT_WEB_PATH;
+                setEmbedUrl(`${base}/${encodedId}`);
+            } else if (transport === 'embed-prefix') {
+                setEmbedUrl(`${CRAFT_EMBED_WEB_PATH}?mode=${mode}&id=${encodedId}`);
+            } else {
+                setEmbedUrl(`${API_EMBED_URL}?mode=${mode}&id=${encodedId}`);
+            }
+        });
+        return ()=>{
+            cancelled = true;
+        };
+    }, [
+        mode,
+        artifactId
+    ]);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        const handler = (e)=>{
+            const win = iframeRef.current?.contentWindow;
+            if (win && e.source !== win) return;
+            const msg = e.data;
+            if (!msg || msg.source !== 'dsh-craft-embed') return;
+            if (msg.type === 'READY') {
+                setReady(true);
+                iframeRef.current?.contentWindow?.postMessage({
+                    source: 'dsh-craft-parent',
+                    type: 'SYNC_STATE',
+                    state: latestStateRef.current
+                }, '*');
+                return;
+            }
+            onMessageRef.current(msg);
+        };
+        window.addEventListener('message', handler);
+        return ()=>window.removeEventListener('message', handler);
+    }, []);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        if (!ready) return;
+        iframeRef.current?.contentWindow?.postMessage({
+            source: 'dsh-craft-parent',
+            type: 'SYNC_STATE',
+            state
+        }, '*');
+    }, [
+        ready,
+        state
+    ]);
+    if (!embedUrl) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            style: {
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--adk-muted)',
+                fontSize: 13
+            },
+            children: "正在连接服务..."
+        });
+    }
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
+        ref: iframeRef,
+        title: title,
+        src: embedUrl,
+        sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads",
+        style: {
+            flex: 1,
+            width: '100%',
+            height: '100%',
+            minHeight: 0,
+            border: 0,
+            display: 'block',
+            background: 'var(--adk-surface)'
+        }
+    });
+};
+
+;// CONCATENATED MODULE: ./src/client/components/DocumentView.tsx
+
+
+
+
+
+
+const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequestComment, onDismissComments, onOpenReferencedArtifact })=>{
+    const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
+            ...autoWhiteboards ?? {},
+            ...payload.embeddedWhiteboards ?? {}
+        }), [
+        autoWhiteboards,
+        payload.embeddedWhiteboards
+    ]);
+    const blocks = (0,external_react_namespaceObject.useMemo)(()=>{
+        if (payload.blocks && payload.blocks.length > 0) return payload.blocks;
+        return parseDocXml(payload.xml).blocks;
+    }, [
+        payload.blocks,
+        payload.xml
+    ]);
+    const [linkedWhiteboard, setLinkedWhiteboard] = (0,external_react_namespaceObject.useState)(null);
+    const whiteboardDialogRef = (0,external_react_namespaceObject.useRef)(null);
+    const colorScheme = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
+    const embedState = (0,external_react_namespaceObject.useMemo)(()=>({
+            mode: 'document',
+            artifactId: artifact.id,
+            title: artifact.title,
+            rev: artifact.rev,
+            xml: payload.xml,
+            comments: artifact.comments,
+            autoWhiteboards: mergedWhiteboards,
+            theme: colorScheme
+        }), [
+        artifact.id,
+        artifact.title,
+        artifact.rev,
+        payload.xml,
+        artifact.comments,
+        mergedWhiteboards,
+        colorScheme
+    ]);
+    const handleOpenRef = async (artifactId, rawKind)=>{
+        const matchedRef = blocks.flatMap((b)=>b.refs ?? []).find((r)=>r.artifactId === artifactId);
+        const candidateKind = matchedRef?.targetKind ?? rawKind;
+        const validKind = candidateKind === 'slides' || candidateKind === 'artboard' || candidateKind === 'html' || candidateKind === 'document' || candidateKind === 'whiteboard' || candidateKind === 'verify' ? candidateKind : undefined;
+        const wbScene = mergedWhiteboards[artifactId];
+        if (onOpenReferencedArtifact && validKind) {
+            const opened = await onOpenReferencedArtifact([
+                artifactId
+            ], validKind);
+            if (opened) return;
+        }
+        if (wbScene) {
+            setLinkedWhiteboard({
+                ref: matchedRef ?? {
+                    targetKind: validKind ?? 'whiteboard',
+                    artifactId
+                },
+                scene: wbScene
+            });
+            requestAnimationFrame(()=>whiteboardDialogRef.current?.showModal());
+        }
+    };
+    const handleEmbedMessage = (msg)=>{
+        switch(msg.type){
+            case 'DOC_EDIT':
+                if (typeof msg.xml === 'string') {
+                    void onCommitEdit({
+                        kind: 'doc_xml_replace',
+                        xml: msg.xml
+                    });
+                }
+                break;
+            case 'ASK_SELECT':
+                if (typeof msg.blockId === 'string' && typeof msg.askId === 'string' && typeof msg.chosenValue === 'string') {
+                    void onCommitEdit({
+                        kind: 'doc_ask_select',
+                        blockId: msg.blockId,
+                        askId: msg.askId,
+                        chosenValue: msg.chosenValue
+                    });
+                }
+                break;
+            case 'REQUEST_COMMENT':
+                if (msg.anchor && typeof msg.anchor === 'object') {
+                    onRequestComment(msg.anchor);
+                }
+                break;
+            case 'DISMISS_COMMENTS':
+                onDismissComments();
+                break;
+            case 'OPEN_REF':
+                if (typeof msg.artifactId === 'string') {
+                    void handleOpenRef(msg.artifactId, typeof msg.targetKind === 'string' ? msg.targetKind : undefined);
+                }
+                break;
+        }
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+        className: "adk-doc-shell",
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(HaklexEmbedFrame, {
+                mode: "document",
+                artifactId: artifact.id,
+                title: artifact.title || '文档编辑器',
+                state: embedState,
+                onEmbedMessage: handleEmbedMessage
+            }),
+            linkedWhiteboard && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("dialog", {
+                className: "adk-doc-whiteboard-dialog adk-doc-card",
+                ref: whiteboardDialogRef,
+                "aria-label": linkedWhiteboard.ref.label ?? '引用白板',
+                onClose: ()=>setLinkedWhiteboard(null),
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-doc-whiteboard-dialog-header",
+                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            type: "button",
+                            className: "adk-tool-btn",
+                            "aria-label": "关闭白板",
+                            onClick: ()=>whiteboardDialogRef.current?.close(),
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
+                                size: 16
+                            })
+                        })
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
+                        scene: linkedWhiteboard.scene,
+                        frameId: linkedWhiteboard.ref.frame,
+                        title: linkedWhiteboard.ref.label ?? linkedWhiteboard.ref.artifactId
+                    })
+                ]
+            })
+        ]
+    });
+};
 
 ;// CONCATENATED MODULE: ./src/shared/iframe-bridge.ts
 /**
@@ -7859,1177 +9883,6 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
     return `${snippet}\n${html}`;
 }
 
-;// CONCATENATED MODULE: ./src/client/components/ArtboardView.tsx
-
-
-
-
-const ArtboardView = ({ artifact, payload, pinMode, onTogglePinMode, onSubmitRound, submitting, onCommitEdit, onRequestComment, onReportDiagnostics })=>{
-    const [pickedElement, setPickedElement] = (0,external_react_namespaceObject.useState)(null);
-    const [expandedVariantId, setExpandedVariantId] = (0,external_react_namespaceObject.useState)(null);
-    const [showToolbarMenu, setShowToolbarMenu] = (0,external_react_namespaceObject.useState)(false);
-    const [tweakProp, setTweakProp] = (0,external_react_namespaceObject.useState)('color');
-    const [tweakVal, setTweakVal] = (0,external_react_namespaceObject.useState)('');
-    const [handMode, setHandMode] = (0,external_react_namespaceObject.useState)(false);
-    const dragRef = (0,external_react_namespaceObject.useRef)(null);
-    const iframeRefs = (0,external_react_namespaceObject.useRef)(new Map());
-    const runtimeIssuesRef = (0,external_react_namespaceObject.useRef)([]);
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        for (const iframe of iframeRefs.current.values()){
-            iframe.contentWindow?.postMessage({
-                target: 'dsh-craft-iframe',
-                type: 'SET_INSPECT_MODE',
-                enabled: pinMode
-            }, '*');
-        }
-    }, [
-        pinMode
-    ]);
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        const onMessage = (e)=>{
-            const msg = e.data;
-            if (!msg || msg.source !== 'dsh-craft-iframe' || !msg.variantId || e.source !== iframeRefs.current.get(msg.variantId)?.contentWindow) return;
-            if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
-                const selector = String(msg.payload.selector ?? 'body');
-                const reactComponent = typeof msg.payload.reactComponent === 'string' ? msg.payload.reactComponent : undefined;
-                const quote = typeof msg.payload.quote === 'string' ? msg.payload.quote : undefined;
-                setPickedElement({
-                    variantId: msg.variantId,
-                    selector,
-                    reactComponent,
-                    quote,
-                    computedStyle: msg.payload.computedStyle
-                });
-                onRequestComment({
-                    kind: 'element',
-                    variantId: msg.variantId,
-                    selector,
-                    reactComponent,
-                    quote,
-                    xRatio: Number(msg.payload.xRatio ?? 0.5),
-                    yRatio: Number(msg.payload.yRatio ?? 0.5)
-                });
-            } else if (msg.type === 'LOADED' && msg.payload?.clipped) {
-                runtimeIssuesRef.current = [
-                    ...runtimeIssuesRef.current.filter((i)=>i.location !== msg.variantId),
-                    {
-                        code: 'W_BOARD_CLIPPED',
-                        severity: 'warning',
-                        source: 'browser',
-                        location: msg.variantId,
-                        message: `Artboard variant "${msg.variantId}" content overflows its frame.`
-                    }
-                ];
-                void onReportDiagnostics(runtimeIssuesRef.current);
-            } else if (msg.type === 'RUNTIME_ERROR' && msg.payload?.message) {
-                runtimeIssuesRef.current = [
-                    ...runtimeIssuesRef.current,
-                    {
-                        code: 'E_IFRAME_RUNTIME',
-                        severity: 'error',
-                        source: 'browser',
-                        location: msg.variantId,
-                        message: String(msg.payload.message)
-                    }
-                ];
-                void onReportDiagnostics(runtimeIssuesRef.current);
-            }
-        };
-        window.addEventListener('message', onMessage);
-        return ()=>window.removeEventListener('message', onMessage);
-    }, [
-        onRequestComment,
-        onReportDiagnostics
-    ]);
-    const applyCssTweak = async ()=>{
-        if (!pickedElement || !tweakVal.trim()) return;
-        const iframe = iframeRefs.current.get(pickedElement.variantId);
-        iframe?.contentWindow?.postMessage({
-            target: 'dsh-craft-iframe',
-            type: 'APPLY_CSS_TWEAK',
-            selector: pickedElement.selector,
-            property: tweakProp,
-            toValue: tweakVal.trim()
-        }, '*');
-        await onCommitEdit({
-            kind: 'artboard_inspector_tweak',
-            tweak: {
-                variantId: pickedElement.variantId,
-                selector: pickedElement.selector,
-                property: tweakProp,
-                fromValue: pickedElement.computedStyle?.[tweakProp] ?? '',
-                toValue: tweakVal.trim()
-            }
-        });
-    };
-    const activePage = payload.activePage ?? payload.pages?.[0]?.id;
-    const pageVariants = activePage ? payload.variants.filter((v)=>!v.page || v.page === activePage) : payload.variants;
-    const visibleVariants = expandedVariantId ? pageVariants.filter((v)=>v.id === expandedVariantId) : pageVariants;
-    const pageNotes = (payload.notes ?? []).filter((n)=>(!activePage || !n.page || n.page === activePage) && n.kind !== 'condition');
-    const pageConditions = [
-        ...payload.conditions,
-        ...(payload.notes ?? []).filter((n)=>n.kind === 'condition' && (!activePage || !n.page || n.page === activePage)).map((n)=>({
-                id: n.id,
-                text: n.text,
-                x: n.x,
-                y: n.y
-            }))
-    ];
-    const pageNodeIds = new Set([
-        ...pageVariants.map((v)=>v.id),
-        ...pageConditions.map((c)=>c.id)
-    ]);
-    const pageEdges = payload.edges.filter((e)=>pageNodeIds.has(e.from) || pageNodeIds.has(e.to));
-    const isFlowCanvas = !expandedVariantId && pageEdges.length > 0 && pageVariants.length > 0;
-    const chooseGroups = payload.groups.filter((group)=>group.mode === 'choose');
-    const hadLegacyChoice = chooseGroups.length === 0 && payload.variants.some((variant)=>!payload.groups.some((group)=>group.variantIds.includes(variant.id)));
-    const choiceCount = chooseGroups.length || Number(hadLegacyChoice);
-    const chosenCount = chooseGroups.length ? chooseGroups.filter((group)=>group.selectedVariantId || group.variantIds.includes(payload.selectedVariantId ?? '')).length : Number(Boolean(payload.selectedVariantId && hadLegacyChoice));
-    const groupedVariantIds = new Set(payload.groups.flatMap((g)=>g.variantIds));
-    const activeGroups = payload.groups.map((g)=>({
-            group: g,
-            variants: visibleVariants.filter((v)=>g.variantIds.includes(v.id))
-        })).filter((entry)=>entry.variants.length > 0);
-    const ungroupedVariants = visibleVariants.filter((v)=>!groupedVariantIds.has(v.id));
-    const renderVariantItem = (v, group)=>{
-        const isChoice = !group || group.mode === 'choose';
-        const isSelected = isChoice && (group?.selectedVariantId ?? payload.selectedVariantId) === v.id;
-        const recommended = v.recommended || group?.recommendedVariantId === v.id;
-        const canChoose = isChoice && payload.roundStatus === 'draft';
-        const isExpanded = expandedVariantId === v.id;
-        const wrappedHtml = injectIframeBridge(v.html, {
-            variantId: v.id,
-            props: v.props,
-            sharedTokensCss: payload.sharedTokensCss
-        });
-        const commentCount = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'element' && c.anchor.variantId === v.id).length;
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-            className: "adk-variant-outer",
-            children: [
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-variant-radio-bar",
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            className: "adk-variant-title",
-                            children: [
-                                isChoice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                    type: "button",
-                                    className: "adk-variant-choice",
-                                    "aria-label": `选择 ${v.title}`,
-                                    "aria-pressed": isSelected,
-                                    disabled: !canChoose,
-                                    onClick: ()=>void onCommitEdit({
-                                            kind: 'artboard_select',
-                                            variantId: v.id,
-                                            groupId: group?.id
-                                        }),
-                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                        className: "adk-radio-dot",
-                                        "data-checked": isSelected
-                                    })
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                    style: {
-                                        fontSize: 13,
-                                        fontWeight: 600,
-                                        overflow: 'hidden',
-                                        textOverflow: 'ellipsis',
-                                        whiteSpace: 'nowrap'
-                                    },
-                                    children: v.title
-                                }),
-                                recommended && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    className: "adk-badge adk-badge-accent",
-                                    children: "推荐"
-                                }),
-                                commentCount > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                    className: "adk-badge adk-badge-warn",
-                                    children: [
-                                        commentCount,
-                                        " 批注"
-                                    ]
-                                })
-                            ]
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
-                            title: isExpanded ? '恢复网格视图' : '放大查看',
-                            onClick: ()=>setExpandedVariantId(isExpanded ? null : v.id),
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
-                                size: 12
-                            })
-                        })
-                    ]
-                }),
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-variant-card",
-                    "data-selected": isSelected,
-                    children: [
-                        v.summary && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            style: {
-                                padding: '7px 12px',
-                                fontSize: 12,
-                                color: 'var(--adk-ink-2)',
-                                borderBottom: '1px solid var(--adk-border)',
-                                background: 'var(--adk-surface-2)'
-                            },
-                            children: v.summary
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            className: "adk-artboard-preview",
-                            "data-device": v.deviceFrame,
-                            style: {
-                                maxWidth: v.w
-                            },
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                ref: (el)=>{
-                                    if (el) iframeRefs.current.set(v.id, el);
-                                    else iframeRefs.current.delete(v.id);
-                                },
-                                title: v.title,
-                                sandbox: "allow-scripts",
-                                srcDoc: wrappedHtml,
-                                style: {
-                                    width: v.w,
-                                    height: v.h,
-                                    zoom: `min(1, calc(100cqw / ${v.w}px))`
-                                },
-                                onLoad: (event)=>event.currentTarget.contentWindow?.postMessage({
-                                        target: 'dsh-craft-iframe',
-                                        type: 'SET_INSPECT_MODE',
-                                        enabled: pinMode
-                                    }, '*')
-                            })
-                        })
-                    ]
-                })
-            ]
-        }, v.id);
-    };
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-scroll-area adk-artboard-workspace",
-        "data-hand": handMode,
-        onPointerDown: (event)=>{
-            if (!handMode || event.button !== 0 || event.target instanceof Element && event.target.closest('button,select,input,.adk-artboard-float-bar')) return;
-            const canvas = event.currentTarget;
-            dragRef.current = {
-                x: event.clientX,
-                y: event.clientY,
-                left: canvas.scrollLeft,
-                top: canvas.scrollTop
-            };
-            canvas.setPointerCapture(event.pointerId);
-        },
-        onPointerMove: (event)=>{
-            const drag = dragRef.current;
-            if (!drag) return;
-            event.currentTarget.scrollLeft = drag.left + drag.x - event.clientX;
-            event.currentTarget.scrollTop = drag.top + drag.y - event.clientY;
-        },
-        onLostPointerCapture: ()=>{
-            dragRef.current = null;
-        },
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                className: "adk-artboard-float-bar-wrap",
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-artboard-float-bar",
-                    style: {
-                        position: 'relative'
-                    },
-                    children: [
-                        payload.pages && payload.pages.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("select", {
-                            className: "adk-tool-select",
-                            "aria-label": "画板页面",
-                            value: activePage,
-                            onChange: (event)=>{
-                                setExpandedVariantId(null);
-                                setPickedElement(null);
-                                void onCommitEdit({
-                                    kind: 'artboard_select_page',
-                                    pageId: event.target.value
-                                });
-                            },
-                            children: payload.pages.map((page)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                    value: page.id,
-                                    children: page.name
-                                }, page.id))
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                            className: "adk-tool-sep"
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-tool-btn",
-                            "aria-pressed": !handMode && !pinMode,
-                            "data-active": !handMode && !pinMode,
-                            onClick: ()=>{
-                                setHandMode(false);
-                                if (pinMode) onTogglePinMode();
-                            },
-                            children: "选择"
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-tool-btn",
-                            "aria-pressed": handMode,
-                            "data-active": handMode,
-                            onClick: ()=>{
-                                setHandMode(true);
-                                if (pinMode) onTogglePinMode();
-                            },
-                            children: "抓手"
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-tool-btn",
-                            title: "画板评论",
-                            "aria-pressed": pinMode,
-                            "data-active": pinMode,
-                            onClick: ()=>{
-                                setHandMode(false);
-                                onTogglePinMode();
-                            },
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPin, {
-                                size: 14
-                            })
-                        }),
-                        payload.roundStatus === 'submitted' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-btn adk-btn-sm",
-                            onClick: ()=>void onCommitEdit({
-                                    kind: 'artboard_withdraw'
-                                }),
-                            children: "撤回重选"
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
-                            title: "导出与令牌信息",
-                            onClick: ()=>setShowToolbarMenu((v)=>!v),
-                            children: "\xb7\xb7\xb7"
-                        }),
-                        showToolbarMenu && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            className: "adk-doc-card",
-                            style: {
-                                position: 'absolute',
-                                top: 38,
-                                right: 0,
-                                zIndex: 45,
-                                padding: 4,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 2,
-                                minWidth: 164
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                    type: "button",
-                                    className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                    style: {
-                                        justifyContent: 'flex-start'
-                                    },
-                                    onClick: ()=>{
-                                        setShowToolbarMenu(false);
-                                        const { kind: _k, ...canvas } = payload;
-                                        const blob = new Blob([
-                                            JSON.stringify(canvas, null, 2)
-                                        ], {
-                                            type: 'application/json'
-                                        });
-                                        const url = URL.createObjectURL(blob);
-                                        const a = document.createElement('a');
-                                        a.href = url;
-                                        a.download = `${artifact.title || 'canvas'}.json`;
-                                        a.click();
-                                        setTimeout(()=>URL.revokeObjectURL(url), 500);
-                                    },
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
-                                            size: 12
-                                        }),
-                                        "导出 canvas.json"
-                                    ]
-                                }),
-                                payload.sharedTokensCss && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        padding: '4px 8px',
-                                        fontSize: 11,
-                                        color: 'var(--adk-muted)'
-                                    },
-                                    children: "已挂载 tokens.css 共享变量"
-                                })
-                            ]
-                        })
-                    ]
-                })
-            }),
-            payload.prompt && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    fontSize: 13,
-                    color: 'var(--adk-ink-2)',
-                    lineHeight: 1.5,
-                    padding: '0 2px'
-                },
-                children: payload.prompt
-            }),
-            pageNotes.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    display: 'flex',
-                    gap: 10,
-                    flexWrap: 'wrap'
-                },
-                children: pageNotes.map((n)=>n.kind === 'title' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            flex: '1 1 100%',
-                            padding: '2px 2px 4px'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    fontSize: 16,
-                                    fontWeight: 700,
-                                    color: 'var(--adk-ink)'
-                                },
-                                children: n.text
-                            }),
-                            n.description && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    fontSize: 12.5,
-                                    color: 'var(--adk-muted)',
-                                    marginTop: 3
-                                },
-                                children: n.description
-                            })
-                        ]
-                    }, n.id) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            flex: '0 1 320px',
-                            padding: '9px 12px',
-                            borderRadius: 9,
-                            border: '1px solid rgba(217, 119, 6, 0.25)',
-                            background: n.color || '#fef3c7',
-                            color: '#451a03',
-                            fontSize: 12,
-                            lineHeight: 1.5,
-                            boxShadow: 'var(--adk-shadow-sm)'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    fontWeight: 600
-                                },
-                                children: n.text
-                            }),
-                            n.description && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    fontSize: 11.5,
-                                    opacity: 0.85,
-                                    marginTop: 3
-                                },
-                                children: n.description
-                            })
-                        ]
-                    }, n.id))
-            }),
-            pageEdges.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                className: "adk-note-callout",
-                style: {
-                    display: 'flex',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                    alignItems: 'center'
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                        style: {
-                            fontSize: 11.5,
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.06em',
-                            opacity: 0.75
-                        },
-                        children: "Flow"
-                    }),
-                    pageEdges.map((e, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                            className: "adk-badge",
-                            children: [
-                                e.from,
-                                " → ",
-                                e.label ? `${e.label} → ` : '',
-                                e.to
-                            ]
-                        }, i))
-                ]
-            }),
-            pickedElement && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    padding: '9px 12px',
-                    borderRadius: 10,
-                    border: '1px solid var(--adk-accent)',
-                    background: 'var(--adk-accent-soft)',
-                    fontSize: 12
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                        children: [
-                            "已拾取 ",
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                                children: pickedElement.selector
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("select", {
-                        value: tweakProp,
-                        onChange: (e)=>setTweakProp(e.target.value),
-                        className: "adk-input",
-                        style: {
-                            width: 140
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "color",
-                                children: "color"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "backgroundColor",
-                                children: "backgroundColor"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "fontSize",
-                                children: "fontSize"
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("option", {
-                                value: "padding",
-                                children: "padding"
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                        type: "text",
-                        placeholder: "例如 #c9643b 或 16px",
-                        value: tweakVal,
-                        onChange: (e)=>setTweakVal(e.target.value),
-                        className: "adk-input",
-                        style: {
-                            width: 150
-                        }
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                        type: "button",
-                        className: "adk-btn adk-btn-primary adk-btn-sm",
-                        onClick: ()=>void applyCssTweak(),
-                        children: "预览微调"
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                        type: "button",
-                        className: "adk-btn adk-btn-sm",
-                        onClick: ()=>{
-                            const iframe = iframeRefs.current.get(pickedElement.variantId);
-                            iframe?.contentWindow?.postMessage({
-                                target: 'dsh-craft-iframe',
-                                type: 'REMOVE_ELEMENT',
-                                selector: pickedElement.selector
-                            }, '*');
-                            void onCommitEdit({
-                                kind: 'artboard_remove_element',
-                                variantId: pickedElement.variantId,
-                                selector: pickedElement.selector,
-                                text: pickedElement.quote
-                            });
-                        },
-                        children: "移除元素"
-                    })
-                ]
-            }),
-            isFlowCanvas ? (()=>{
-                const FLOW_SCALE = 0.52;
-                const NODE_W_DEFAULT = 300;
-                const NODE_H_DEFAULT = 190;
-                const COND_W = 200;
-                const COND_H = 56;
-                const boxes = new Map();
-                visibleVariants.forEach((v, idx)=>{
-                    const sx = v.x !== undefined ? v.x * FLOW_SCALE : 32 + idx * 360;
-                    const sy = v.y !== undefined ? v.y * FLOW_SCALE : 40;
-                    const sw = Math.min(Math.max(Math.round((v.w || 640) * FLOW_SCALE), 260), 380);
-                    const sh = Math.min(Math.max(Math.round((v.h || 400) * FLOW_SCALE), 170), 260);
-                    boxes.set(v.id, {
-                        id: v.id,
-                        kind: 'variant',
-                        x: sx,
-                        y: sy,
-                        w: sw,
-                        h: sh,
-                        title: v.title,
-                        html: v.html,
-                        variant: v
-                    });
-                });
-                pageConditions.forEach((c, idx)=>{
-                    const sx = c.x !== undefined ? c.x * FLOW_SCALE : 32 + idx * 240;
-                    const sy = c.y !== undefined ? c.y * FLOW_SCALE : 90;
-                    boxes.set(c.id, {
-                        id: c.id,
-                        kind: 'condition',
-                        x: sx,
-                        y: sy,
-                        w: COND_W,
-                        h: COND_H,
-                        title: c.text
-                    });
-                });
-                const allBoxes = [
-                    ...boxes.values()
-                ];
-                const minX = Math.min(0, ...allBoxes.map((b)=>b.x)) - 24;
-                const minY = Math.min(0, ...allBoxes.map((b)=>b.y)) - 24;
-                const maxX = Math.max(820, ...allBoxes.map((b)=>b.x + b.w)) + 48;
-                const maxY = Math.max(440, ...allBoxes.map((b)=>b.y + b.h)) + 48;
-                const canvasW = maxX - minX;
-                const canvasH = maxY - minY;
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                    className: "adk-flow-stage adk-dot-canvas",
-                    style: {
-                        padding: 16
-                    },
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            position: 'relative',
-                            width: canvasW,
-                            height: canvasH,
-                            margin: '0 auto'
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("svg", {
-                                width: canvasW,
-                                height: canvasH,
-                                style: {
-                                    position: 'absolute',
-                                    inset: 0,
-                                    pointerEvents: 'none'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("defs", {
-                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("marker", {
-                                            id: "adk-flow-arrow",
-                                            markerWidth: "9",
-                                            markerHeight: "9",
-                                            refX: "8",
-                                            refY: "4.5",
-                                            orient: "auto",
-                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
-                                                d: "M0,1 L8,4.5 L0,8 Z",
-                                                fill: "var(--adk-accent)"
-                                            })
-                                        })
-                                    }),
-                                    pageEdges.map((edge, eIdx)=>{
-                                        const fromBox = boxes.get(edge.from);
-                                        const toBox = boxes.get(edge.to);
-                                        if (!fromBox || !toBox) return null;
-                                        const x1 = fromBox.x - minX + fromBox.w;
-                                        const y1 = fromBox.y - minY + fromBox.h / 2;
-                                        const x2 = toBox.x - minX;
-                                        const y2 = toBox.y - minY + toBox.h / 2;
-                                        const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
-                                        const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-                                        const midX = (x1 + x2) / 2;
-                                        const midY = (y1 + y2) / 2;
-                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("path", {
-                                                    d: d,
-                                                    fill: "none",
-                                                    stroke: "var(--adk-accent)",
-                                                    strokeWidth: 1.8,
-                                                    markerEnd: "url(#adk-flow-arrow)"
-                                                }),
-                                                edge.label && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("g", {
-                                                    transform: `translate(${midX}, ${midY})`,
-                                                    children: [
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("rect", {
-                                                            x: -Math.min(120, edge.label.length * 6 + 12),
-                                                            y: -11,
-                                                            width: Math.min(240, edge.label.length * 12 + 24),
-                                                            height: 22,
-                                                            rx: 11,
-                                                            fill: "var(--adk-surface)",
-                                                            stroke: "var(--adk-border-strong)"
-                                                        }),
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("text", {
-                                                            textAnchor: "middle",
-                                                            dominantBaseline: "central",
-                                                            fontSize: 11,
-                                                            fontWeight: 500,
-                                                            fill: "var(--adk-ink)",
-                                                            children: edge.label
-                                                        })
-                                                    ]
-                                                })
-                                            ]
-                                        }, edge.id || eIdx);
-                                    })
-                                ]
-                            }),
-                            allBoxes.map((box)=>{
-                                if (box.kind === 'condition') {
-                                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                        style: {
-                                            position: 'absolute',
-                                            left: box.x - minX,
-                                            top: box.y - minY,
-                                            width: box.w,
-                                            minHeight: box.h,
-                                            padding: '10px 14px',
-                                            borderRadius: 999,
-                                            border: '1.5px solid #d97706',
-                                            background: '#fef3c7',
-                                            color: '#78350f',
-                                            fontSize: 12,
-                                            fontWeight: 600,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            textAlign: 'center',
-                                            boxShadow: '0 6px 18px rgba(0,0,0,0.08)'
-                                        },
-                                        children: [
-                                            "◆ ",
-                                            box.title
-                                        ]
-                                    }, box.id);
-                                }
-                                const v = box.variant;
-                                const wrappedHtml = injectIframeBridge(v.html, {
-                                    variantId: v.id,
-                                    props: v.props,
-                                    sharedTokensCss: payload.sharedTokensCss
-                                });
-                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    className: "adk-variant-card",
-                                    style: {
-                                        position: 'absolute',
-                                        left: box.x - minX,
-                                        top: box.y - minY,
-                                        width: box.w
-                                    },
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            className: "adk-variant-head",
-                                            style: {
-                                                padding: '6px 10px'
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                                    style: {
-                                                        fontSize: 12,
-                                                        overflow: 'hidden',
-                                                        textOverflow: 'ellipsis',
-                                                        whiteSpace: 'nowrap'
-                                                    },
-                                                    children: v.title
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                    type: "button",
-                                                    className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
-                                                    onClick: ()=>setExpandedVariantId(v.id),
-                                                    title: "放大查看",
-                                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconExpand, {
-                                                        size: 11
-                                                    })
-                                                })
-                                            ]
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                            title: v.title,
-                                            sandbox: "allow-scripts",
-                                            srcDoc: wrappedHtml,
-                                            style: {
-                                                width: v.w || NODE_W_DEFAULT * 2,
-                                                height: v.h || NODE_H_DEFAULT * 2,
-                                                transform: `scale(${box.w / (v.w || NODE_W_DEFAULT * 2)})`,
-                                                transformOrigin: 'top left',
-                                                border: 0,
-                                                background: '#fff',
-                                                pointerEvents: 'none'
-                                            }
-                                        })
-                                    ]
-                                }, box.id);
-                            })
-                        ]
-                    })
-                });
-            })() : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 24
-                },
-                children: [
-                    activeGroups.map(({ group, variants })=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
-                            className: "adk-artboard-group",
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    className: "adk-artboard-group-head",
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-badge adk-badge-dark",
-                                            children: group.id
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                            style: {
-                                                fontSize: 14,
-                                                color: 'var(--adk-ink)'
-                                            },
-                                            children: group.title
-                                        }),
-                                        group.mode === 'choose' && group.recommendedVariantId && payload.roundStatus === 'draft' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                            type: "button",
-                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                            onClick: ()=>{
-                                                const variantId = group.recommendedVariantId;
-                                                if (variantId) void onCommitEdit({
-                                                    kind: 'artboard_select',
-                                                    variantId,
-                                                    groupId: group.id
-                                                });
-                                            },
-                                            children: "按推荐"
-                                        }),
-                                        group.verdict && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: `adk-badge ${group.verdict === 'pass' ? 'adk-badge-ok' : group.verdict === 'reject' ? 'adk-badge-warn' : ''}`,
-                                            children: group.verdict
-                                        })
-                                    ]
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    className: "adk-artboard-grid",
-                                    style: expandedVariantId ? {
-                                        gridTemplateColumns: '1fr'
-                                    } : undefined,
-                                    children: variants.map((variant)=>renderVariantItem(variant, group))
-                                })
-                            ]
-                        }, group.id)),
-                    ungroupedVariants.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        className: "adk-artboard-grid",
-                        style: expandedVariantId ? {
-                            gridTemplateColumns: '1fr'
-                        } : undefined,
-                        children: ungroupedVariants.map((variant)=>renderVariantItem(variant))
-                    })
-                ]
-            }),
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                className: "adk-floating-dock-wrap",
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    className: "adk-floating-dock adk-tabular",
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                            children: artifact.title
-                        }),
-                        choiceCount > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                            children: [
-                                "已选 ",
-                                chosenCount,
-                                "/",
-                                choiceCount
-                            ]
-                        }),
-                        payload.roundStatus === 'submitted' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                            children: "已提交"
-                        }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-btn adk-btn-primary adk-btn-sm",
-                            disabled: submitting,
-                            onClick: ()=>void onSubmitRound(),
-                            children: submitting ? '提交中…' : '提交'
-                        })
-                    ]
-                })
-            })
-        ]
-    });
-};
-
-;// CONCATENATED MODULE: ./src/client/components/HaklexEmbedFrame.tsx
-
-
-
-const API_EMBED_URL = `/api${CRAFT_EMBED_API_ROUTE}`;
-let cachedTransportModePromise = null;
-/**
- * Probe which DSH HTTP mount serves the React 19 embed bundle:
- * 1) Direct Artideck-style paths (`/document/<id>` & `/whiteboard/<id>`) on `webServer`
- * 2) Fallback `/dsh-craft-embed` on `webServer`
- * 3) Authenticated Connection Fetch route `/api/dsh-craft/embed`
- */ function resolveTransportMode() {
-    if (!cachedTransportModePromise) {
-        cachedTransportModePromise = (async ()=>{
-            try {
-                const res = await fetch(`${CRAFT_DOCUMENT_WEB_PATH}/probe`, {
-                    method: 'HEAD',
-                    credentials: 'same-origin'
-                });
-                if (res.ok) return 'clean-path';
-            } catch  {
-            // Try next route.
-            }
-            try {
-                const res = await fetch(CRAFT_EMBED_WEB_PATH, {
-                    method: 'HEAD',
-                    credentials: 'same-origin'
-                });
-                if (res.ok) return 'embed-prefix';
-            } catch  {
-            // Try next route.
-            }
-            return 'api-route';
-        })();
-    }
-    return cachedTransportModePromise;
-}
-const HaklexEmbedFrame = ({ mode, artifactId, title, state, onEmbedMessage })=>{
-    const [embedUrl, setEmbedUrl] = (0,external_react_namespaceObject.useState)(null);
-    const [ready, setReady] = (0,external_react_namespaceObject.useState)(false);
-    const iframeRef = (0,external_react_namespaceObject.useRef)(null);
-    const latestStateRef = (0,external_react_namespaceObject.useRef)(state);
-    latestStateRef.current = state;
-    const onMessageRef = (0,external_react_namespaceObject.useRef)(onEmbedMessage);
-    onMessageRef.current = onEmbedMessage;
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        let cancelled = false;
-        void resolveTransportMode().then((transport)=>{
-            if (cancelled) return;
-            const encodedId = encodeURIComponent(artifactId);
-            if (transport === 'clean-path') {
-                const base = mode === 'whiteboard' ? CRAFT_WHITEBOARD_WEB_PATH : CRAFT_DOCUMENT_WEB_PATH;
-                setEmbedUrl(`${base}/${encodedId}`);
-            } else if (transport === 'embed-prefix') {
-                setEmbedUrl(`${CRAFT_EMBED_WEB_PATH}?mode=${mode}&id=${encodedId}`);
-            } else {
-                setEmbedUrl(`${API_EMBED_URL}?mode=${mode}&id=${encodedId}`);
-            }
-        });
-        return ()=>{
-            cancelled = true;
-        };
-    }, [
-        mode,
-        artifactId
-    ]);
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        const handler = (e)=>{
-            const win = iframeRef.current?.contentWindow;
-            if (win && e.source !== win) return;
-            const msg = e.data;
-            if (!msg || msg.source !== 'dsh-craft-embed') return;
-            if (msg.type === 'READY') {
-                setReady(true);
-                iframeRef.current?.contentWindow?.postMessage({
-                    source: 'dsh-craft-parent',
-                    type: 'SYNC_STATE',
-                    state: latestStateRef.current
-                }, '*');
-                return;
-            }
-            onMessageRef.current(msg);
-        };
-        window.addEventListener('message', handler);
-        return ()=>window.removeEventListener('message', handler);
-    }, []);
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        if (!ready) return;
-        iframeRef.current?.contentWindow?.postMessage({
-            source: 'dsh-craft-parent',
-            type: 'SYNC_STATE',
-            state
-        }, '*');
-    }, [
-        ready,
-        state
-    ]);
-    if (!embedUrl) {
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            style: {
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--adk-muted)',
-                fontSize: 13
-            },
-            children: "正在连接服务..."
-        });
-    }
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-        ref: iframeRef,
-        title: title,
-        src: embedUrl,
-        sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads",
-        style: {
-            flex: 1,
-            width: '100%',
-            height: '100%',
-            minHeight: 0,
-            border: 0,
-            display: 'block',
-            background: 'var(--adk-surface)'
-        }
-    });
-};
-
-;// CONCATENATED MODULE: ./src/client/components/DocumentView.tsx
-
-
-
-
-
-
-const DocumentView = ({ artifact, payload, autoWhiteboards, onCommitEdit, onRequestComment, onOpenReferencedArtifact })=>{
-    const mergedWhiteboards = (0,external_react_namespaceObject.useMemo)(()=>({
-            ...autoWhiteboards ?? {},
-            ...payload.embeddedWhiteboards ?? {}
-        }), [
-        autoWhiteboards,
-        payload.embeddedWhiteboards
-    ]);
-    const blocks = (0,external_react_namespaceObject.useMemo)(()=>{
-        if (payload.blocks && payload.blocks.length > 0) return payload.blocks;
-        return parseDocXml(payload.xml).blocks;
-    }, [
-        payload.blocks,
-        payload.xml
-    ]);
-    const [linkedWhiteboard, setLinkedWhiteboard] = (0,external_react_namespaceObject.useState)(null);
-    const whiteboardDialogRef = (0,external_react_namespaceObject.useRef)(null);
-    const colorScheme = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
-    const embedState = (0,external_react_namespaceObject.useMemo)(()=>({
-            mode: 'document',
-            artifactId: artifact.id,
-            title: artifact.title,
-            rev: artifact.rev,
-            xml: payload.xml,
-            comments: artifact.comments,
-            autoWhiteboards: mergedWhiteboards,
-            theme: colorScheme
-        }), [
-        artifact.id,
-        artifact.title,
-        artifact.rev,
-        payload.xml,
-        artifact.comments,
-        mergedWhiteboards,
-        colorScheme
-    ]);
-    const handleOpenRef = async (artifactId, rawKind)=>{
-        const matchedRef = blocks.flatMap((b)=>b.refs ?? []).find((r)=>r.artifactId === artifactId);
-        const candidateKind = matchedRef?.targetKind ?? rawKind;
-        const validKind = candidateKind === 'slides' || candidateKind === 'artboard' || candidateKind === 'html' || candidateKind === 'document' || candidateKind === 'whiteboard' || candidateKind === 'verify' ? candidateKind : undefined;
-        const wbScene = mergedWhiteboards[artifactId];
-        if (onOpenReferencedArtifact && validKind) {
-            const opened = await onOpenReferencedArtifact([
-                artifactId
-            ], validKind);
-            if (opened) return;
-        }
-        if (wbScene) {
-            setLinkedWhiteboard({
-                ref: matchedRef ?? {
-                    targetKind: validKind ?? 'whiteboard',
-                    artifactId
-                },
-                scene: wbScene
-            });
-            requestAnimationFrame(()=>whiteboardDialogRef.current?.showModal());
-        }
-    };
-    const handleEmbedMessage = (msg)=>{
-        switch(msg.type){
-            case 'DOC_EDIT':
-                if (typeof msg.xml === 'string') {
-                    void onCommitEdit({
-                        kind: 'doc_xml_replace',
-                        xml: msg.xml
-                    });
-                }
-                break;
-            case 'ASK_SELECT':
-                if (typeof msg.blockId === 'string' && typeof msg.askId === 'string' && typeof msg.chosenValue === 'string') {
-                    void onCommitEdit({
-                        kind: 'doc_ask_select',
-                        blockId: msg.blockId,
-                        askId: msg.askId,
-                        chosenValue: msg.chosenValue
-                    });
-                }
-                break;
-            case 'REQUEST_COMMENT':
-                if (msg.anchor && typeof msg.anchor === 'object') {
-                    onRequestComment(msg.anchor);
-                }
-                break;
-            case 'OPEN_REF':
-                if (typeof msg.artifactId === 'string') {
-                    void handleOpenRef(msg.artifactId, typeof msg.targetKind === 'string' ? msg.targetKind : undefined);
-                }
-                break;
-            case 'ATTACH_WHITEBOARD':
-                if (typeof msg.whiteboardId === 'string' && msg.scene && typeof msg.scene === 'object') {
-                    void onCommitEdit({
-                        kind: 'doc_attach_whiteboard',
-                        whiteboardId: msg.whiteboardId,
-                        scene: msg.scene
-                    });
-                }
-                break;
-        }
-    };
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-        className: "adk-doc-shell",
-        children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(HaklexEmbedFrame, {
-                mode: "document",
-                artifactId: artifact.id,
-                title: artifact.title || '文档编辑器',
-                state: embedState,
-                onEmbedMessage: handleEmbedMessage
-            }),
-            linkedWhiteboard && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("dialog", {
-                className: "adk-doc-whiteboard-dialog adk-doc-card",
-                ref: whiteboardDialogRef,
-                "aria-label": linkedWhiteboard.ref.label ?? '引用白板',
-                onClose: ()=>setLinkedWhiteboard(null),
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        className: "adk-doc-whiteboard-dialog-header",
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                            type: "button",
-                            className: "adk-tool-btn",
-                            "aria-label": "关闭白板",
-                            onClick: ()=>whiteboardDialogRef.current?.close(),
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
-                                size: 16
-                            })
-                        })
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                        scene: linkedWhiteboard.scene,
-                        frameId: linkedWhiteboard.ref.frame,
-                        title: linkedWhiteboard.ref.label ?? linkedWhiteboard.ref.artifactId
-                    })
-                ]
-            })
-        ]
-    });
-};
-
 ;// CONCATENATED MODULE: ./src/client/components/HtmlBenchView.tsx
 
 
@@ -9171,19 +10024,27 @@ function describeAnchor(anchor) {
         case 'element':
             return `${anchor.variantId} · ${anchor.selector}`;
         case 'block':
-            return `块 #${anchor.blockId}${anchor.target && anchor.quote ? ` · ${anchor.quote}` : ''}`;
+            return anchor.quote ? `“${anchor.quote}”` : `块 #${anchor.blockId}`;
         case 'whiteboard_node':
             return anchor.elementId ? `白板 ${anchor.pageId} · ${anchor.elementId}` : `白板 ${anchor.pageId}`;
         case 'verify_item':
             return `验收项 ${anchor.itemId}`;
     }
 }
-const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment, onReplyComment })=>{
+const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId, onCreateComment, onReplyComment })=>{
     const [filter, setFilter] = (0,external_react_namespaceObject.useState)('all');
     const [draftBody, setDraftBody] = (0,external_react_namespaceObject.useState)('');
     const [replyDrafts, setReplyDrafts] = (0,external_react_namespaceObject.useState)({});
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
+    const [saveFailed, setSaveFailed] = (0,external_react_namespaceObject.useState)(false);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        setDraftBody('');
+        setSaveFailed(false);
+    }, [
+        pendingAnchor
+    ]);
     const visible = comments.filter((c)=>{
+        if (c.id === focusedCommentId) return true;
         if (filter === 'open') return c.status === 'open';
         if (filter === 'agent') return c.status === 'open' && c.waitingOn === 'agent';
         if (filter === 'resolved') return c.status === 'resolved';
@@ -9193,8 +10054,12 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment,
         e.preventDefault();
         if (!pendingAnchor || !draftBody.trim() || submitting) return;
         setSubmitting(true);
+        setSaveFailed(false);
         try {
-            await onCreateComment(pendingAnchor, draftBody.trim());
+            if (!await onCreateComment(pendingAnchor, draftBody.trim())) {
+                setSaveFailed(true);
+                return;
+            }
             setDraftBody('');
             onCancelPending();
         } finally{
@@ -9205,8 +10070,12 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment,
         const body = (replyDrafts[commentId] ?? '').trim();
         if (!body || submitting) return;
         setSubmitting(true);
+        setSaveFailed(false);
         try {
-            await onReplyComment(commentId, body);
+            if (!await onReplyComment(commentId, body)) {
+                setSaveFailed(true);
+                return;
+            }
             setReplyDrafts((prev)=>({
                     ...prev,
                     [commentId]: ''
@@ -9223,6 +10092,14 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment,
             minHeight: 0
         },
         children: [
+            saveFailed && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                role: "alert",
+                style: {
+                    color: 'var(--adk-err)',
+                    padding: '8px 12px'
+                },
+                children: "批注保存失败，请重试。"
+            }),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 style: {
                     padding: '9px 12px',
@@ -9342,8 +10219,13 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, onCreateComment,
                     },
                     children: "暂无批注。开启「批注模式」点击画布或页面元素即可添加定点批注。"
                 }) : visible.map((c)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        ref: c.id === focusedCommentId ? (node)=>{
+                            node?.scrollIntoView({
+                                block: 'nearest'
+                            });
+                        } : undefined,
                         style: {
-                            border: '1px solid var(--adk-border)',
+                            border: c.id === focusedCommentId ? '1px solid var(--adk-accent)' : '1px solid var(--adk-border)',
                             borderRadius: 10,
                             padding: 11,
                             display: 'flex',
@@ -9859,55 +10741,97 @@ function serializeSlidesToXml(payload, title) {
     return lines.join('\n');
 }
 
-;// CONCATENATED MODULE: ./src/client/utils/exportPdf.ts
-/**
- * Print-based PDF exporter using dedicated 1280×720 page breaks and skipping hidden slides.
- */ function exportSlidesToPdf(title, payload) {
-    if (typeof document === 'undefined' || typeof window === 'undefined') return;
-    const visible = payload.slides.filter((s)=>!s.hidden);
-    const existing = document.getElementById('adk-print-root');
-    if (existing) existing.remove();
-    const root = document.createElement('div');
-    root.id = 'adk-print-root';
-    for (const slide of visible){
-        const page = document.createElement('section');
-        page.className = 'adk-print-slide adk-slide-canvas';
-        page.dataset.theme = payload.theme === 'dark' ? 'dark' : 'light';
-        for (const block of slide.blocks){
-            const el = document.createElement('div');
-            el.style.whiteSpace = 'pre-wrap';
-            if (block.type === 'title') {
-                el.style.fontSize = `${block.style?.size ?? 44}px`;
-                el.style.fontWeight = String(block.style?.weight ?? 700);
-            } else if (block.type === 'subtitle') {
-                el.style.fontSize = `${block.style?.size ?? 24}px`;
-                el.style.opacity = '0.8';
-            } else {
-                el.style.fontSize = `${block.style?.size ?? 20}px`;
-            }
-            if (block.type === 'bullets' && block.items?.length) {
-                el.textContent = block.items.map((it)=>`• ${it}`).join('\n');
-            } else {
-                el.textContent = block.content;
-            }
-            page.appendChild(el);
-        }
-        root.appendChild(page);
-    }
-    const prevTitle = document.title;
-    document.title = title;
-    document.body.appendChild(root);
+;// CONCATENATED MODULE: ./src/client/utils/exportPdf.tsx
+
+
+
+
+
+async function exportSlidePages(title, payload, format, autoWhiteboards) {
+    if (document.getElementById('adk-print-root')) return;
+    const slides = payload.slides.filter((slide)=>!slide.hidden);
+    const holder = document.createElement('div');
+    holder.id = 'adk-print-root';
+    holder.setAttribute('aria-hidden', 'true');
+    document.body.append(holder);
+    const root = (0,client_namespaceObject.createRoot)(holder);
+    const previousTitle = document.title;
     const cleanup = ()=>{
-        root.remove();
-        document.title = prevTitle;
         window.removeEventListener('afterprint', cleanup);
+        root.unmount();
+        holder.remove();
+        document.title = previousTitle;
     };
-    window.addEventListener('afterprint', cleanup);
-    window.print();
+    try {
+        (0,external_react_dom_namespaceObject.flushSync)(()=>root.render(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("style", {
+                        children: `@page { size: ${(/* inlined export .SLIDE_WIDTH */1280)}px ${getSlideHeight(payload)}px; margin: 0; }`
+                    }),
+                    slides.flatMap((slide)=>{
+                        const max = getSlideMaxSteps(slide);
+                        const steps = format === 'step-pdf' ? Array.from({
+                            length: max
+                        }, (_, i)=>i + 1) : [
+                            max
+                        ];
+                        return steps.map((stepIndex)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("section", {
+                                className: "adk-print-slide",
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
+                                    slide: slide,
+                                    payload: payload,
+                                    stepIndex: stepIndex,
+                                    autoWhiteboards: autoWhiteboards,
+                                    pageNumber: payload.slides.indexOf(slide) + 1
+                                })
+                            }, `${slide.slideId}:${stepIndex}`));
+                    })
+                ]
+            })));
+        await Promise.all([
+            ...holder.querySelectorAll('img')
+        ].map((image)=>image.decode().catch(()=>{})));
+        await document.fonts.ready;
+        if (format === 'png') {
+            const [{ toBlob }, { default: JSZip }] = await Promise.all([
+                Promise.resolve(/* import() eager */).then(() => __rspack_context.r("S")),
+                Promise.resolve(/* import() eager */).then(() => __rspack_context.t("SV", 23))
+            ]);
+            const zip = new JSZip();
+            const pages = holder.querySelectorAll('.adk-slide-canvas');
+            for (const [index, page] of pages.entries()){
+                const image = await toBlob(page, {
+                    pixelRatio: 1,
+                    width: (/* inlined export .SLIDE_WIDTH */1280),
+                    height: getSlideHeight(payload)
+                });
+                if (!image) throw new Error('无法生成幻灯片图片');
+                zip.file(`slide-${String(index + 1).padStart(2, '0')}.png`, image);
+            }
+            const url = URL.createObjectURL(await zip.generateAsync({
+                type: 'blob'
+            }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${title || 'slides'}-png.zip`;
+            link.click();
+            setTimeout(()=>URL.revokeObjectURL(url), 1000);
+            cleanup();
+            return;
+        }
+        document.title = title;
+        window.addEventListener('afterprint', cleanup, {
+            once: true
+        });
+        window.print();
+    } catch (error) {
+        cleanup();
+        throw error;
+    }
 }
 
 // EXTERNAL MODULE: ./node_modules/jszip/dist/jszip.min.js
-var jszip_min = __rspack_context.r("S");
+var jszip_min = __rspack_context.r("SV");
 var jszip_min_default = /*#__PURE__*/__rspack_context.n(jszip_min);
 ;// CONCATENATED MODULE: ./node_modules/pptxgenjs/dist/pptxgen.es.js
 /* PptxGenJS 4.0.1 @ 2025-06-25T23:35:35.098Z */
@@ -17503,7 +18427,8 @@ function defaultSlotBox(slide, block, indexInSlot, slideHIn) {
 
 
 
-const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjustments, autoWhiteboards, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onReportDiagnostics, onOpenReferencedArtifact })=>{
+
+const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjustments, autoWhiteboards, standalone, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onReportDiagnostics, onOpenReferencedArtifact })=>{
     const [viewMode, setViewMode] = (0,external_react_namespaceObject.useState)('editor');
     const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeSlidesToXml(payload, artifact.title), [
         payload,
@@ -17517,13 +18442,13 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
     const [presenterMode, setPresenterMode] = (0,external_react_namespaceObject.useState)('off');
     const [showNotes, setShowNotes] = (0,external_react_namespaceObject.useState)(false);
     const [showExportMenu, setShowExportMenu] = (0,external_react_namespaceObject.useState)(false);
+    const [exportError, setExportError] = (0,external_react_namespaceObject.useState)();
     const [editingBlockId, setEditingBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [draftText, setDraftText] = (0,external_react_namespaceObject.useState)('');
     const [notesDraft, setNotesDraft] = (0,external_react_namespaceObject.useState)('');
     const [scale, setScale] = (0,external_react_namespaceObject.useState)(0.65);
     const [overflowSlides, setOverflowSlides] = (0,external_react_namespaceObject.useState)(new Set());
     const viewportRef = (0,external_react_namespaceObject.useRef)(null);
-    const filmstripRef = (0,external_react_namespaceObject.useRef)(null);
     const canvasRef = (0,external_react_namespaceObject.useRef)(null);
     const dragRef = (0,external_react_namespaceObject.useRef)(null);
     const activeIndex = (0,external_react_namespaceObject.useMemo)(()=>{
@@ -17534,6 +18459,9 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
         selectedSlideId
     ]);
     const activeSlide = payload.slides[activeIndex] ?? payload.slides[0];
+    const stageHeight = getSlideHeight(payload);
+    const visibleSlides = payload.slides.filter((slide)=>!slide.hidden);
+    const initialVisibleIndex = Math.max(0, visibleSlides.findIndex((slide)=>slide.slideId === activeSlide.slideId));
     (0,external_react_namespaceObject.useEffect)(()=>{
         setNotesDraft(activeSlide.notes);
         setEditingBlockId(null);
@@ -17547,7 +18475,7 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
         if (!el) return;
         const update = ()=>{
             const rect = el.getBoundingClientRect();
-            const nextScale = Math.min(Math.max((rect.width - 40) / 1280, 0.05), Math.max((rect.height - 48) / 720, 0.05), 1.08);
+            const nextScale = Math.min(Math.max((rect.width - 40) / (/* inlined export .SLIDE_WIDTH */1280), 0.05), Math.max((rect.height - 48) / stageHeight, 0.05), 1.08);
             setScale(Number.isFinite(nextScale) ? nextScale : 0.65);
         };
         update();
@@ -17556,16 +18484,9 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
         return ()=>ro.disconnect();
     }, [
         viewMode,
-        showNotes
-    ]);
-    (0,external_react_namespaceObject.useEffect)(()=>{
-        filmstripRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({
-            block: 'nearest',
-            inline: 'nearest'
-        });
-    }, [
-        activeIndex,
-        viewMode
+        showNotes,
+        stageHeight,
+        presenterMode
     ]);
     // Keyboard slide navigation when not actively typing.
     (0,external_react_namespaceObject.useEffect)(()=>{
@@ -17575,7 +18496,11 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) {
                 return;
             }
-            if (e.key === 'ArrowLeft' && activeIndex > 0) {
+            if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.key.toLowerCase() === 'g') {
+                e.preventDefault();
+                setViewMode((mode)=>mode === 'grid' ? 'editor' : 'grid');
+            } else if (e.key === 'ArrowLeft' && activeIndex > 0) {
                 e.preventDefault();
                 onSelectSlide(payload.slides[activeIndex - 1].slideId);
             } else if (e.key === 'ArrowRight' && activeIndex < payload.slides.length - 1) {
@@ -17610,7 +18535,7 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                 severity: 'warning',
                 source: 'browser',
                 location: activeSlide.slideId,
-                message: `Slide "${activeSlide.slideId}" overflows 1280×720 canvas (${el.scrollWidth}×${el.scrollHeight}).`
+                message: `Slide "${activeSlide.slideId}" overflows ${(/* inlined export .SLIDE_WIDTH */1280)}×${stageHeight} canvas (${el.scrollWidth}×${el.scrollHeight}).`
             });
         }
         if (artifact.diagnostics.browserCheckedRev < artifact.rev) {
@@ -17620,17 +18545,44 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
         activeSlide,
         artifact.rev,
         artifact.diagnostics.browserCheckedRev,
-        onReportDiagnostics
+        onReportDiagnostics,
+        stageHeight,
+        viewMode
     ]);
-    const isDark = payload.theme === 'dark' || payload.theme === 'auto' && typeof document !== 'undefined' && document.documentElement.dataset.craftTheme === 'dark';
-    const openDualPresenter = ()=>{
-        setPresenterMode('presenter');
-        if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-            url.searchParams.set('craft-audience', artifact.id);
-            url.searchParams.set('sessionId', artifact.sessionId);
-            window.open(url.toString(), `adk-audience-${artifact.id}`, 'width=1280,height=760');
+    const runExport = async (format)=>{
+        setShowExportMenu(false);
+        setExportError(undefined);
+        try {
+            if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
+            else await exportSlidePages(artifact.title, payload, format, autoWhiteboards);
+        } catch (err) {
+            setExportError(err instanceof Error ? err.message : String(err));
         }
+    };
+    const addTextBox = async ()=>{
+        const blockId = `text-${crypto.randomUUID().slice(0, 8)}`;
+        const content = '新文本框';
+        const result = await onCommitEdit({
+            kind: 'slides_block_add',
+            slideId: activeSlide.slideId,
+            block: {
+                blockId,
+                type: 'text',
+                content,
+                slot: 'main',
+                style: {
+                    x: 460,
+                    y: 290,
+                    w: 360
+                }
+            }
+        });
+        if (!result) return;
+        if (pinMode) onTogglePinMode();
+        setViewMode('editor');
+        onSelectBlock(blockId);
+        setDraftText(content);
+        setEditingBlockId(blockId);
     };
     const commitBlockText = async (block, text)=>{
         setEditingBlockId(null);
@@ -17667,180 +18619,144 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
             slideIds: ids
         });
     };
-    const renderBlockContent = (block)=>{
+    const blockProps = (block)=>({
+            className: 'adk-slide-editable',
+            style: {
+                outline: selectedBlockId === block.blockId ? '2px solid var(--adk-accent)' : undefined,
+                outlineOffset: 3
+            },
+            onClick: (event)=>{
+                event.stopPropagation();
+                onSelectBlock(block.blockId);
+                if (pinMode) {
+                    onRequestComment({
+                        kind: 'slide_block',
+                        slideId: activeSlide.slideId,
+                        blockIds: [
+                            block.blockId
+                        ],
+                        quote: block.content.slice(0, 120)
+                    });
+                }
+            },
+            onDoubleClick: (event)=>{
+                event.stopPropagation();
+                if (pinMode || event.target.closest('button, input, textarea, a')) return;
+                setEditingBlockId(block.blockId);
+                setDraftText(block.type === 'bullets' && block.items ? block.items.join('\n') : block.content);
+            },
+            onMouseDown: (event)=>{
+                if (event.button !== 0 || pinMode || editingBlockId || event.target.closest('button, input, textarea, a')) return;
+                const canvas = canvasRef.current?.getBoundingClientRect();
+                if (!canvas) return;
+                const box = event.currentTarget.getBoundingClientRect();
+                const zoom = activeSlide.zoom ?? 1;
+                dragRef.current = {
+                    element: event.currentTarget,
+                    blockId: block.blockId,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    origX: (box.left - canvas.left) / (scale * zoom),
+                    origY: (box.top - canvas.top) / (scale * zoom),
+                    width: box.width / (scale * zoom),
+                    zoom
+                };
+            }
+        });
+    const renderEditableContent = (block, content)=>{
         if (editingBlockId === block.blockId) {
             return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
-                value: draftText,
                 autoFocus: true,
-                onChange: (e)=>setDraftText(e.target.value),
+                "aria-label": "编辑文本",
+                className: "adk-slide-text-edit",
+                value: draftText,
+                onFocus: (event)=>event.currentTarget.select(),
+                onChange: (event)=>setDraftText(event.target.value),
                 onBlur: ()=>void commitBlockText(block, draftText),
-                onKeyDown: (e)=>{
-                    if (e.key === 'Escape') setEditingBlockId(null);
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                        void commitBlockText(block, draftText);
+                onKeyDown: (event)=>{
+                    if (event.key === 'Escape') {
+                        event.stopPropagation();
+                        setEditingBlockId(null);
+                    } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                        event.preventDefault();
+                        event.currentTarget.blur();
                     }
-                },
-                style: {
-                    width: '100%',
-                    minHeight: 84,
-                    font: 'inherit',
-                    color: 'inherit',
-                    background: 'var(--adk-accent-soft)',
-                    border: '1.5px solid var(--adk-accent)',
-                    borderRadius: 8,
-                    padding: 10,
-                    outline: 'none'
                 }
             });
         }
-        if (block.type === 'title') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h1", {
-                style: {
-                    margin: 0,
-                    fontSize: block.style?.size ?? (activeSlide.layout === 'cover' ? 84 : 48),
-                    fontWeight: block.style?.weight ?? 700,
-                    letterSpacing: '-0.025em',
-                    lineHeight: 1.12
-                },
-                children: block.content
-            });
-        }
-        if (block.type === 'subtitle') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
-                style: {
-                    margin: 0,
-                    fontSize: block.style?.size ?? (activeSlide.layout === 'cover' ? 30 : 23),
-                    opacity: 0.72,
-                    lineHeight: 1.45
-                },
-                children: block.content
-            });
-        }
-        if (block.type === 'label') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    fontSize: 13,
-                    fontWeight: 600,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.12em',
-                    color: payload.accentColor || 'var(--adk-accent)'
-                },
-                children: block.content
-            });
-        }
-        if (block.type === 'bullets' && block.items) {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("ul", {
-                style: {
-                    margin: 0,
-                    paddingLeft: 26,
-                    fontSize: block.style?.size ?? 22,
-                    lineHeight: 1.6
-                },
-                children: block.items.map((it, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("li", {
-                        style: {
-                            marginBottom: 4
-                        },
-                        children: it
-                    }, i))
-            });
-        }
-        if (block.type === 'code' || block.type === 'magic_move') {
-            const code = block.type === 'magic_move' && block.magicSteps?.length ? block.magicSteps[block.magicSteps.length - 1] : block.content;
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                style: {
-                    margin: 0,
-                    padding: 20,
-                    borderRadius: 10,
-                    background: isDark ? '#0c0e13' : '#f1f1ef',
-                    border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(24,24,27,0.08)',
-                    fontSize: 16,
-                    lineHeight: 1.55,
-                    overflow: 'auto'
-                },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                    children: code
-                })
-            });
-        }
-        if (block.type === 'artifact_embed' && block.embedTarget) {
-            const wbScene = autoWhiteboards?.[block.embedTarget.artifactId];
-            if (wbScene) {
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                    scene: wbScene,
-                    frameId: block.embedTarget.frame,
-                    title: `Whiteboard · ${block.embedTarget.artifactId}`,
-                    onOpenFull: onOpenReferencedArtifact ? ()=>onOpenReferencedArtifact(block.embedTarget.artifactId) : undefined
-                });
-            }
-        }
-        if (block.type === 'metric') {
-            const [val = '', ...rest] = block.content.split('\n');
-            const isHero = (block.style?.size ?? 0) >= 50;
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                style: {
-                    padding: isHero ? '6px 0 14px' : '16px 20px',
-                    borderRadius: 10,
-                    borderLeft: isHero ? undefined : `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
-                    background: isHero ? undefined : isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)'
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            fontSize: isHero ? 56 : 34,
-                            fontWeight: 700,
-                            color: payload.accentColor || 'var(--adk-accent)'
-                        },
-                        children: val
-                    }),
-                    rest.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            fontSize: isHero ? 20 : 16,
-                            opacity: 0.78,
-                            marginTop: 4
-                        },
-                        children: rest.join(' ')
-                    })
-                ]
-            });
-        }
-        if (block.type === 'callout') {
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    padding: '16px 20px',
-                    borderRadius: 10,
-                    borderLeft: `3px solid ${payload.accentColor || 'var(--adk-accent)'}`,
-                    background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(24,24,27,0.035)',
-                    fontSize: block.style?.size ?? 22,
-                    lineHeight: 1.45
-                },
-                children: block.content
-            });
-        }
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-            style: {
-                fontSize: block.style?.size ?? 21,
-                lineHeight: 1.58,
-                whiteSpace: 'pre-wrap'
-            },
+        const count = artifact.comments.filter((comment)=>comment.status === 'open' && comment.anchor.kind === 'slide_block' && comment.anchor.slideId === activeSlide.slideId && comment.anchor.blockIds.includes(block.blockId)).length;
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
             children: [
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                    children: block.content
-                }),
-                block.embedTarget && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                    type: "button",
-                    className: "adk-ref-chip",
-                    style: {
-                        marginLeft: 8
-                    },
-                    onClick: (e)=>{
-                        e.stopPropagation();
-                        onOpenReferencedArtifact?.(block.embedTarget.artifactId);
-                    },
-                    children: block.embedTarget.artifactId
+                content,
+                count > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                    className: "adk-slide-block-comments adk-badge",
+                    children: [
+                        count,
+                        " 批注"
+                    ]
                 })
             ]
         });
     };
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        const move = (event)=>{
+            const drag = dragRef.current;
+            if (!drag) return;
+            const dx = (event.clientX - drag.startX) / (scale * drag.zoom);
+            const dy = (event.clientY - drag.startY) / (scale * drag.zoom);
+            if (Math.hypot(dx, dy) < 4) return;
+            drag.element.style.translate = `${dx}px ${dy}px`;
+        };
+        const end = (event)=>{
+            const drag = dragRef.current;
+            if (!drag) return;
+            dragRef.current = null;
+            drag.element.style.translate = '';
+            const dx = (event.clientX - drag.startX) / (scale * drag.zoom);
+            const dy = (event.clientY - drag.startY) / (scale * drag.zoom);
+            if (Math.hypot(dx, dy) < 4) return;
+            const style = {
+                x: Math.max(0, Math.min(1200, Math.round(drag.origX + dx))),
+                y: Math.max(0, Math.min(680, Math.round(drag.origY + dy))),
+                w: Math.max(20, Math.min((/* inlined export .SLIDE_WIDTH */1280), Math.round(drag.width)))
+            };
+            onSelectBlock(drag.blockId);
+            void onCommitEdit({
+                kind: 'slides_block_edit',
+                slideId: activeSlide.slideId,
+                blockId: drag.blockId,
+                free: true,
+                patch: {
+                    style
+                }
+            });
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', end);
+        return ()=>{
+            window.removeEventListener('mousemove', move);
+            window.removeEventListener('mouseup', end);
+        };
+    }, [
+        activeSlide.slideId,
+        onCommitEdit,
+        onSelectBlock,
+        scale
+    ]);
+    if (presenterMode !== 'off') {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PresenterView, {
+            artifactId: artifact.id,
+            title: artifact.title,
+            payload: payload,
+            autoWhiteboards: autoWhiteboards,
+            role: presenterMode,
+            inline: true,
+            initialSlideIndex: initialVisibleIndex,
+            onOpenAudience: (index)=>openAudienceWindow(artifact, index, standalone),
+            onSelectSlide: onSelectSlide,
+            onClose: ()=>setPresenterMode('off')
+        });
+    }
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-slides-shell",
         children: [
@@ -17888,11 +18804,36 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
                                 className: "adk-tool-btn",
+                                "aria-label": "选择",
+                                title: "选择",
+                                "aria-pressed": !pinMode,
+                                "data-active": !pinMode,
+                                onClick: ()=>{
+                                    if (pinMode) onTogglePinMode();
+                                },
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPointer, {
+                                    size: 15
+                                })
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                "aria-label": "评论",
                                 title: "评论",
                                 "aria-pressed": pinMode,
                                 "data-active": pinMode,
                                 onClick: onTogglePinMode,
-                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPin, {
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                                    size: 15
+                                })
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-tool-btn",
+                                "aria-label": "加文本框",
+                                title: "加文本框",
+                                onClick: ()=>void addTextBox(),
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconTextBox, {
                                     size: 15
                                 })
                             }),
@@ -17908,7 +18849,8 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
                                 className: "adk-tool-btn",
-                                title: "演讲者备注",
+                                title: "备注",
+                                "aria-label": "备注",
                                 "aria-pressed": showNotes,
                                 "data-active": showNotes,
                                 onClick: ()=>setShowNotes((visible)=>!visible),
@@ -18039,39 +18981,29 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                         ]
                                     }),
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("hr", {}),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        style: {
-                                            justifyContent: 'flex-start'
-                                        },
-                                        onClick: ()=>{
-                                            setShowExportMenu(false);
-                                            void exportSlidesToPptx(artifact.title, payload);
-                                        },
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
-                                                size: 12
-                                            }),
-                                            "导出 PowerPoint (.pptx)"
-                                        ]
+                                        onClick: ()=>void runExport('pdf'),
+                                        children: "PDF 文档"
                                     }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        style: {
-                                            justifyContent: 'flex-start'
-                                        },
-                                        onClick: ()=>{
-                                            setShowExportMenu(false);
-                                            exportSlidesToPdf(artifact.title, payload);
-                                        },
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
-                                                size: 12
-                                            }),
-                                            "导出 PDF (打印)"
-                                        ]
+                                        onClick: ()=>void runExport('step-pdf'),
+                                        children: "PDF（每步一页）"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                        onClick: ()=>void runExport('png'),
+                                        children: "PNG（每页一张）"
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                        type: "button",
+                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                        onClick: ()=>void runExport('pptx'),
+                                        children: "PowerPoint (.pptx)"
                                     }),
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                         type: "button",
@@ -18121,16 +19053,23 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                     })
                                 ]
                             }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
                                 className: "adk-btn adk-btn-sm",
-                                onClick: openDualPresenter,
+                                disabled: !visibleSlides.length,
+                                onClick: ()=>setPresenterMode('presenter'),
                                 title: "双屏演讲者模式",
-                                children: "演讲者模式"
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconSlides, {
+                                        size: 13
+                                    }),
+                                    " 演讲者模式"
+                                ]
                             }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
                                 className: "adk-btn adk-btn-primary adk-btn-sm",
+                                disabled: !visibleSlides.length,
                                 onClick: ()=>setPresenterMode('audience'),
                                 children: [
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconPlay, {
@@ -18142,6 +19081,11 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                         ]
                     })
                 ]
+            }),
+            exportError && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-slides-export-error",
+                role: "alert",
+                children: exportError
             }),
             viewMode === 'xml' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                 className: "adk-scroll-area",
@@ -18225,7 +19169,7 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                         children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
                                             slide: s,
                                             payload: payload,
-                                            stepIndex: 99,
+                                            stepIndex: getSlideMaxSteps(s),
                                             autoWhiteboards: autoWhiteboards
                                         })
                                     })
@@ -18361,193 +19305,32 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                             ref: viewportRef,
                             className: "adk-stage-viewport",
-                            onMouseMove: (e)=>{
-                                if (!dragRef.current) return;
-                                const dx = (e.clientX - dragRef.current.startX) / scale;
-                                const dy = (e.clientY - dragRef.current.startY) / scale;
-                                const el = document.getElementById(`adk-blk-${dragRef.current.blockId}`);
-                                if (el) {
-                                    el.style.left = `${Math.max(0, Math.round(dragRef.current.origX + dx))}px`;
-                                    el.style.top = `${Math.max(0, Math.round(dragRef.current.origY + dy))}px`;
-                                }
-                            },
-                            onMouseUp: (e)=>{
-                                if (!dragRef.current) return;
-                                const d = dragRef.current;
-                                dragRef.current = null;
-                                const dx = (e.clientX - d.startX) / scale;
-                                const dy = (e.clientY - d.startY) / scale;
-                                if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
-                                const nextX = Math.max(0, Math.min(1200, Math.round(d.origX + dx)));
-                                const nextY = Math.max(0, Math.min(680, Math.round(d.origY + dy)));
-                                void onCommitEdit({
-                                    kind: 'slides_edit',
-                                    slideId: activeSlide.slideId,
-                                    patch: {
-                                        free: true
-                                    }
-                                }).then(()=>onCommitEdit({
-                                        kind: 'slides_block_edit',
-                                        slideId: activeSlide.slideId,
-                                        blockId: d.blockId,
-                                        patch: {
-                                            style: {
-                                                x: nextX,
-                                                y: nextY,
-                                                w: 560
-                                            }
-                                        }
-                                    }));
-                            },
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                ref: canvasRef,
-                                className: "adk-slide-canvas",
-                                "data-theme": isDark ? 'dark' : 'light',
-                                "data-theme-preset": payload.themePreset,
-                                style: {
-                                    transform: `scale(${scale * (activeSlide.zoom ?? 1)})`,
-                                    cursor: pinMode ? 'crosshair' : 'default'
-                                },
-                                onClick: (e)=>{
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
+                                slide: activeSlide,
+                                payload: payload,
+                                stepIndex: getSlideMaxSteps(activeSlide),
+                                pageNumber: activeIndex + 1,
+                                autoWhiteboards: autoWhiteboards,
+                                canvasRef: canvasRef,
+                                scale: scale,
+                                cursor: pinMode ? 'crosshair' : undefined,
+                                onOpenReferencedArtifact: onOpenReferencedArtifact,
+                                blockProps: blockProps,
+                                renderBlock: renderEditableContent,
+                                onClick: (event)=>{
                                     if (!pinMode) {
                                         onSelectBlock(null);
                                         return;
                                     }
-                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const rect = event.currentTarget.getBoundingClientRect();
                                     onRequestComment({
                                         kind: 'slide_block',
                                         slideId: activeSlide.slideId,
-                                        blockIds: selectedBlockId ? [
-                                            selectedBlockId
-                                        ] : [],
-                                        xRatio: Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1),
-                                        yRatio: Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 1)
+                                        blockIds: [],
+                                        xRatio: Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1),
+                                        yRatio: Math.min(Math.max((event.clientY - rect.top) / rect.height, 0), 1)
                                     });
-                                },
-                                children: [
-                                    (()=>{
-                                        const renderEditableBlock = (block, bIdx)=>{
-                                            const selected = selectedBlockId === block.blockId;
-                                            const blockPins = artifact.comments.filter((c)=>c.status === 'open' && c.anchor.kind === 'slide_block' && c.anchor.slideId === activeSlide.slideId && c.anchor.blockIds.includes(block.blockId));
-                                            const st = block.style ?? {};
-                                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                id: `adk-blk-${block.blockId}`,
-                                                onClick: (e)=>{
-                                                    e.stopPropagation();
-                                                    onSelectBlock(block.blockId);
-                                                    if (pinMode) {
-                                                        onRequestComment({
-                                                            kind: 'slide_block',
-                                                            slideId: activeSlide.slideId,
-                                                            blockIds: [
-                                                                block.blockId
-                                                            ],
-                                                            quote: block.content.slice(0, 120)
-                                                        });
-                                                    }
-                                                },
-                                                onDoubleClick: (e)=>{
-                                                    e.stopPropagation();
-                                                    if (pinMode) return;
-                                                    setEditingBlockId(block.blockId);
-                                                    setDraftText(block.type === 'bullets' && block.items ? block.items.join('\n') : block.content);
-                                                },
-                                                onMouseDown: (e)=>{
-                                                    if (pinMode || editingBlockId === block.blockId) return;
-                                                    dragRef.current = {
-                                                        blockId: block.blockId,
-                                                        startX: e.clientX,
-                                                        startY: e.clientY,
-                                                        origX: st.x ?? 72,
-                                                        origY: st.y ?? 64 + bIdx * 96
-                                                    };
-                                                },
-                                                style: {
-                                                    position: activeSlide.free && st.x !== undefined ? 'absolute' : 'relative',
-                                                    left: activeSlide.free ? st.x : undefined,
-                                                    top: activeSlide.free ? st.y : undefined,
-                                                    width: activeSlide.free && st.w ? st.w === 'fill' ? 1208 - (st.x ?? 72) : st.w : undefined,
-                                                    outline: selected ? '2px solid var(--adk-accent)' : '1px dashed transparent',
-                                                    outlineOffset: 4,
-                                                    borderRadius: st.radius ?? 6,
-                                                    padding: st.pad ?? 4,
-                                                    opacity: st.opacity !== undefined ? st.opacity / 100 : undefined,
-                                                    textAlign: st.align,
-                                                    fontWeight: st.weight,
-                                                    lineHeight: st.leading,
-                                                    letterSpacing: st.tracking ? `${st.tracking}px` : undefined,
-                                                    border: st.border ? `1px ${st.border} currentColor` : undefined
-                                                },
-                                                children: [
-                                                    renderBlockContent(block),
-                                                    blockPins.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                        className: "adk-badge adk-badge-warn",
-                                                        style: {
-                                                            position: 'absolute',
-                                                            top: -12,
-                                                            right: -6
-                                                        },
-                                                        children: [
-                                                            blockPins.length,
-                                                            " 批注"
-                                                        ]
-                                                    })
-                                                ]
-                                            }, block.blockId);
-                                        };
-                                        if (!activeSlide.free && activeSlide.layout === 'two_column') {
-                                            const headers = activeSlide.blocks.filter((b)=>b.slot === 'header');
-                                            const lefts = activeSlide.blocks.filter((b)=>b.slot === 'left' || b.slot === 'main');
-                                            const rights = activeSlide.blocks.filter((b)=>b.slot === 'right');
-                                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                                                children: [
-                                                    headers.map((b, i)=>renderEditableBlock(b, i)),
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                        className: "adk-slide-two-col",
-                                                        children: [
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                                className: "adk-slide-col",
-                                                                children: lefts.map((b, i)=>renderEditableBlock(b, i))
-                                                            }),
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                                className: "adk-slide-col",
-                                                                children: rights.map((b, i)=>renderEditableBlock(b, i))
-                                                            })
-                                                        ]
-                                                    })
-                                                ]
-                                            });
-                                        }
-                                        if (!activeSlide.free && activeSlide.layout === 'fact') {
-                                            const hero = activeSlide.blocks.filter((b)=>b.type !== 'metric' || (b.style?.size ?? 0) >= 50);
-                                            const subs = activeSlide.blocks.filter((b)=>b.type === 'metric' && (b.style?.size ?? 0) < 50);
-                                            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                                                children: [
-                                                    hero.map((b, i)=>renderEditableBlock(b, i)),
-                                                    subs.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                        className: "adk-slide-fact-grid",
-                                                        children: subs.map((b, i)=>renderEditableBlock(b, i))
-                                                    })
-                                                ]
-                                            });
-                                        }
-                                        return activeSlide.blocks.map((b, i)=>renderEditableBlock(b, i));
-                                    })(),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                        className: "adk-slide-page-number",
-                                        "aria-hidden": "true",
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                                style: {
-                                                    color: payload.accentColor
-                                                },
-                                                children: activeIndex + 1
-                                            }),
-                                            " / ",
-                                            payload.slides.length
-                                        ]
-                                    })
-                                ]
+                                }
                             })
                         }),
                         showNotes && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -18595,89 +19378,16 @@ const SlidesView = ({ artifact, payload, pinMode, onTogglePinMode, onToggleAdjus
                                 })
                             ]
                         }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            className: "adk-filmstrip",
-                            ref: filmstripRef,
-                            role: "group",
-                            "aria-label": "幻灯片胶片带",
-                            children: payload.slides.map((s, idx)=>{
-                                const prevGroupId = idx > 0 ? payload.slides[idx - 1]?.groupId : undefined;
-                                const showGroupDivider = Boolean(s.groupId) && s.groupId !== prevGroupId;
-                                const grpTitle = showGroupDivider ? payload.groups.find((g)=>g.id === s.groupId)?.title ?? s.groupId : null;
-                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)((external_react_default()).Fragment, {
-                                    children: [
-                                        grpTitle && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                            className: "adk-film-group-divider",
-                                            title: grpTitle,
-                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                children: grpTitle
-                                            })
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                            type: "button",
-                                            className: "adk-film-item",
-                                            "aria-label": `第 ${idx + 1} 页${s.title ? `：${s.title}` : ''}`,
-                                            "aria-current": s.slideId === activeSlide.slideId ? 'page' : undefined,
-                                            "data-active": s.slideId === activeSlide.slideId,
-                                            "data-hidden": s.hidden,
-                                            onClick: ()=>onSelectSlide(s.slideId),
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                    className: "adk-film-frame",
-                                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                        style: {
-                                                            transform: 'scale(0.098)',
-                                                            transformOrigin: 'center center',
-                                                            pointerEvents: 'none'
-                                                        },
-                                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
-                                                            slide: s,
-                                                            payload: payload,
-                                                            stepIndex: 99,
-                                                            autoWhiteboards: autoWhiteboards
-                                                        })
-                                                    })
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                    className: "adk-film-label adk-tabular",
-                                                    children: [
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                            style: {
-                                                                overflow: 'hidden',
-                                                                textOverflow: 'ellipsis',
-                                                                whiteSpace: 'nowrap'
-                                                            },
-                                                            children: idx + 1
-                                                        }),
-                                                        overflowSlides.has(s.slideId) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                            title: "内容溢出 1280\xd7720",
-                                                            style: {
-                                                                width: 6,
-                                                                height: 6,
-                                                                borderRadius: '50%',
-                                                                background: 'var(--adk-warn)',
-                                                                flexShrink: 0
-                                                            }
-                                                        })
-                                                    ]
-                                                })
-                                            ]
-                                        })
-                                    ]
-                                }, s.slideId);
-                            })
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideFilmstrip, {
+                            slides: payload.slides,
+                            payload: payload,
+                            currentId: activeSlide.slideId,
+                            onSelect: onSelectSlide,
+                            autoWhiteboards: autoWhiteboards,
+                            overflowSlides: overflowSlides
                         })
                     ]
                 })
-            }),
-            presenterMode !== 'off' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PresenterView, {
-                artifactId: artifact.id,
-                title: artifact.title,
-                payload: payload,
-                autoWhiteboards: autoWhiteboards,
-                role: presenterMode,
-                initialSlideIndex: Math.max(0, payload.slides.filter((s)=>!s.hidden).findIndex((s)=>s.slideId === activeSlide.slideId)),
-                onClose: ()=>setPresenterMode('off')
             })
         ]
     });
@@ -19321,1388 +20031,11 @@ const HtmlTweaksPanel = ({ schema, values, onChange, onReset })=>{
     });
 };
 
-;// CONCATENATED MODULE: ./src/shared/verify-xml.ts
-
-function parseVerifyXml(xml, readEvidence) {
-    const top = parseXmlFragment(xml);
-    const root = top.find((n)=>typeof n !== 'string' && n.tag === 'verify');
-    const children = root ? root.children : top;
-    const summaryParts = [];
-    const refs = [];
-    const linkedArtifactIds = new Set();
-    const claims = [];
-    const gaps = [];
-    for (const node of children){
-        if (typeof node === 'string') continue;
-        if (node.tag === 'p') {
-            summaryParts.push(node.rawOuter);
-            continue;
-        }
-        if (node.tag === 'ref') {
-            const ref = parseRefAttrs(node);
-            if (ref) {
-                refs.push(ref);
-                linkedArtifactIds.add(ref.artifactId);
-            }
-            continue;
-        }
-        if (node.tag === 'claim') {
-            const id = node.attrs.id || `claim_${claims.length + 1}`;
-            const judge = node.attrs.judge === 'human' ? 'human' : 'agent';
-            const titleEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'title');
-            const resultEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'result');
-            const outputEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'output');
-            const askEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'ask');
-            const detailParts = node.children.filter((c)=>typeof c !== 'string' && (c.tag === 'p' || c.tag === 'table')).map((c)=>c.rawOuter);
-            for (const pNode of node.children){
-                if (typeof pNode === 'string') continue;
-                for (const sub of pNode.children){
-                    if (typeof sub !== 'string' && sub.tag === 'ref') {
-                        const parsedRef = parseRefAttrs(sub);
-                        if (parsedRef) {
-                            refs.push(parsedRef);
-                            linkedArtifactIds.add(parsedRef.artifactId);
-                        }
-                    }
-                }
-            }
-            const outputSrc = outputEl?.attrs.src;
-            const inlineOutput = outputEl ? extractPlainText(outputEl.children).trim() : '';
-            const rawOutput = (outputSrc ? readEvidence?.(outputSrc) : undefined) ?? (inlineOutput || undefined);
-            const resultText = resultEl ? extractPlainText(resultEl.children).trim() : undefined;
-            const copiedScalars = resultText ? [
-                resultText
-            ] : [];
-            claims.push({
-                id,
-                judge,
-                claim: titleEl ? extractPlainText(titleEl.children).trim() : id,
-                ...resultText ? {
-                    resultSummary: resultText
-                } : {},
-                copiedScalars,
-                ...node.attrs.from ? {
-                    from: node.attrs.from
-                } : {},
-                ...node.attrs.capturedAt ? {
-                    capturedAt: node.attrs.capturedAt
-                } : {},
-                status: judge === 'human' ? 'unverified' : rawOutput ? 'verified' : 'unverified',
-                ...rawOutput ? {
-                    rawOutput
-                } : {},
-                ...outputSrc ? {
-                    outputSrc
-                } : {},
-                ...detailParts.length > 0 ? {
-                    detailXml: detailParts.join('\n')
-                } : {},
-                ...askEl ? {
-                    askText: extractPlainText(askEl.children).trim()
-                } : {},
-                userVerdict: 'pending',
-                humanLockedRejected: false
-            });
-            continue;
-        }
-        if (node.tag === 'gap') {
-            const id = node.attrs.id || `gap_${gaps.length + 1}`;
-            const titleEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'title');
-            const whyEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'why');
-            const needsEl = node.children.find((c)=>typeof c !== 'string' && c.tag === 'needs');
-            gaps.push({
-                id,
-                title: titleEl ? extractPlainText(titleEl.children).trim() : id,
-                why: whyEl ? extractPlainText(whyEl.children).trim() : '',
-                needs: needsEl ? extractPlainText(needsEl.children).trim() : '',
-                waived: false
-            });
-        }
-    }
-    return {
-        title: root?.attrs.title,
-        ...summaryParts.length > 0 ? {
-            summaryXml: summaryParts.join('\n')
-        } : {},
-        linkedArtifactIds: [
-            ...linkedArtifactIds
-        ],
-        refs,
-        claims,
-        gaps
-    };
-}
-function serializeVerifyToXml(payload, title) {
-    const lines = [
-        `<verify title="${escapeXmlAttr(title || 'Verify Report')}">`
-    ];
-    if (payload.summaryXml) {
-        lines.push(`  ${payload.summaryXml}`);
-    }
-    for (const c of payload.claims){
-        const attrs = [
-            `id="${escapeXmlAttr(c.id)}"`,
-            `judge="${c.judge}"`,
-            ...c.from ? [
-                `from="${escapeXmlAttr(c.from)}"`
-            ] : [],
-            ...c.capturedAt ? [
-                `capturedAt="${escapeXmlAttr(c.capturedAt)}"`
-            ] : []
-        ].join(' ');
-        lines.push(`  <claim ${attrs}>`);
-        lines.push(`    <title>${escapeXmlText(c.claim)}</title>`);
-        if (c.resultSummary) {
-            lines.push(`    <result><code>${escapeXmlText(c.resultSummary)}</code></result>`);
-        }
-        if (c.detailXml) {
-            lines.push(`    ${c.detailXml}`);
-        }
-        if (c.askText) {
-            lines.push(`    <ask>${escapeXmlText(c.askText)}</ask>`);
-        }
-        if (c.outputSrc || c.rawOutput) {
-            const src = c.outputSrc ?? `evidence/${c.id}.txt`;
-            lines.push(`    <output src="${escapeXmlAttr(src)}" />`);
-        }
-        lines.push('  </claim>');
-    }
-    for (const g of payload.gaps){
-        lines.push(`  <gap id="${escapeXmlAttr(g.id)}">`);
-        lines.push(`    <title>${escapeXmlText(g.title)}</title>`);
-        lines.push(`    <why>${escapeXmlText(g.why)}</why>`);
-        lines.push(`    <needs>${escapeXmlText(g.needs)}</needs>`);
-        lines.push('  </gap>');
-    }
-    for (const r of payload.refs ?? []){
-        const gAttr = r.group ? ` group="${escapeXmlAttr(r.group)}"` : '';
-        lines.push(`  <ref ${r.targetKind}="${escapeXmlAttr(r.artifactId)}"${gAttr} />`);
-    }
-    lines.push('</verify>');
-    return lines.join('\n');
-}
-
-;// CONCATENATED MODULE: ./src/client/components/doc/MathExpr.tsx
-
-
-const TEX_SYMBOLS = {
-    '\\min': 'min',
-    '\\max': 'max',
-    '\\log': 'log',
-    '\\ln': 'ln',
-    '\\exp': 'exp',
-    '\\sin': 'sin',
-    '\\cos': 'cos',
-    '\\lim': 'lim',
-    '\\cdot': '·',
-    '\\times': '×',
-    '\\div': '÷',
-    '\\pm': '±',
-    '\\le': '≤',
-    '\\leq': '≤',
-    '\\ge': '≥',
-    '\\geq': '≥',
-    '\\neq': '≠',
-    '\\ne': '≠',
-    '\\approx': '≈',
-    '\\equiv': '≡',
-    '\\to': '→',
-    '\\rightarrow': '→',
-    '\\leftarrow': '←',
-    '\\Rightarrow': '⇒',
-    '\\infty': '∞',
-    '\\sum': '∑',
-    '\\prod': '∏',
-    '\\alpha': 'α',
-    '\\beta': 'β',
-    '\\gamma': 'γ',
-    '\\delta': 'δ',
-    '\\epsilon': 'ε',
-    '\\theta': 'θ',
-    '\\lambda': 'λ',
-    '\\mu': 'μ',
-    '\\pi': 'π',
-    '\\sigma': 'σ',
-    '\\tau': 'τ',
-    '\\phi': 'φ',
-    '\\omega': 'ω',
-    '\\Delta': 'Δ',
-    '\\Sigma': 'Σ',
-    '\\Omega': 'Ω',
-    '\\ ': ' ',
-    '\\,': ' ',
-    '\\;': ' '
-};
-function formatMathUnicode(tex) {
-    let out = tex.trim();
-    for (const [cmd, sym] of Object.entries(TEX_SYMBOLS)){
-        out = out.split(cmd).join(sym);
-    }
-    out = out.replace(/\\text\{([^}]*)\}/g, '$1');
-    out = out.replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)');
-    out = out.replace(/\\sqrt\{([^}]*)\}/g, '√($1)');
-    out = out.replace(/\\left\(/g, '(').replace(/\\right\)/g, ')');
-    out = out.replace(/\\left\[/g, '[').replace(/\\right\]/g, ']');
-    return out;
-}
-const MathExpr = ({ tex, display })=>{
-    const formatted = (0,external_react_namespaceObject.useMemo)(()=>{
-        const clean = formatMathUnicode(tex);
-        const tokens = [];
-        const re = /([A-Za-z0-9\u0391-\u03C9)+]+)(?:_\{([^}]+)\}|_([A-Za-z0-9])|\^\{([^}]+)\}|\^([A-Za-z0-9]))/g;
-        let last = 0;
-        let m;
-        let k = 0;
-        while((m = re.exec(clean)) !== null){
-            if (m.index > last) tokens.push(clean.slice(last, m.index));
-            const base = m[1];
-            const sub = m[2] ?? m[3];
-            const sup = m[4] ?? m[5];
-            tokens.push(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                children: [
-                    base,
-                    sub && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sub", {
-                        style: {
-                            fontSize: '0.72em',
-                            lineHeight: 0
-                        },
-                        children: sub
-                    }),
-                    sup && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sup", {
-                        style: {
-                            fontSize: '0.72em',
-                            lineHeight: 0
-                        },
-                        children: sup
-                    })
-                ]
-            }, k++));
-            last = re.lastIndex;
-        }
-        if (last < clean.length) tokens.push(clean.slice(last));
-        return tokens;
-    }, [
-        tex
-    ]);
-    if (display) {
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            className: "adk-math-block",
-            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                className: "adk-math-expr",
-                children: formatted
-            })
-        });
-    }
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-        className: "adk-math-inline",
-        children: formatted
-    });
-};
-
-;// CONCATENATED MODULE: ./src/client/components/doc/RichInlineXml.tsx
-
-
-
-
-
-
-const RichInlineXml = ({ xml, ctx })=>{
-    const nodes = (0,external_react_namespaceObject.useMemo)(()=>doc_xml_parseXmlFragment(xml), [
-        xml
-    ]);
-    const renderNodes = (list, keyPrefix)=>list.map((node, idx)=>{
-            const k = `${keyPrefix}-${idx}`;
-            if (typeof node === 'string') return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
-                children: node
-            }, k);
-            switch(node.tag){
-                case 'p':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
-                        children: renderNodes(node.children, k)
-                    }, k);
-                case 'b':
-                case 'strong':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                        children: renderNodes(node.children, k)
-                    }, k);
-                case 'i':
-                case 'em':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("em", {
-                        children: renderNodes(node.children, k)
-                    }, k);
-                case 'u':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("u", {
-                        children: renderNodes(node.children, k)
-                    }, k);
-                case 's':
-                case 'del':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("del", {
-                        children: renderNodes(node.children, k)
-                    }, k);
-                case 'code':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                        className: "adk-inline-code",
-                        children: renderNodes(node.children, k)
-                    }, k);
-                case 'mark':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("mark", {
-                        className: "adk-inline-mark",
-                        children: renderNodes(node.children, k)
-                    }, k);
-                case 'a':
-                    {
-                        const safeHref = sanitizeSafeHref(node.attrs.href);
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
-                            href: safeHref,
-                            target: safeHref.startsWith('#') ? undefined : '_blank',
-                            rel: "noopener noreferrer",
-                            style: {
-                                color: 'var(--adk-accent)',
-                                textDecoration: 'underline'
-                            },
-                            children: renderNodes(node.children, k)
-                        }, k);
-                    }
-                case 'math':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(MathExpr, {
-                        tex: doc_xml_decodeXmlEntities(node.rawInner),
-                        display: node.attrs.display === 'block'
-                    }, k);
-                case 'footnote':
-                    {
-                        const r = node.attrs.ref ?? '1';
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("sup", {
-                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                type: "button",
-                                className: "adk-footnote-sup",
-                                onClick: ()=>ctx.onJumpFootnote?.(r),
-                                children: [
-                                    "[",
-                                    r,
-                                    "]"
-                                ]
-                            })
-                        }, k);
-                    }
-                case 'ref':
-                    {
-                        const ref = doc_xml_parseRefAttrs(node);
-                        if (!ref) return null;
-                        if (ref.embed && ref.targetKind === 'whiteboard') {
-                            const scene = ctx.embeddedWhiteboards?.[ref.artifactId];
-                            if (scene) {
-                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        margin: '10px 0'
-                                    },
-                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ExcalidrawRenderer, {
-                                        scene: scene,
-                                        frameId: ref.frame,
-                                        title: ref.label ?? `Whiteboard · ${ref.artifactId}`,
-                                        onOpenFull: ctx.onOpenRef ? ()=>ctx.onOpenRef?.(ref) : undefined
-                                    })
-                                }, k);
-                            }
-                        }
-                        const displayLabel = ref.label ?? ref.artifactId;
-                        const kindLabel = ref.targetKind === 'whiteboard' ? '白板' : ref.targetKind === 'verify' ? '验证报告' : ref.targetKind === 'report' ? '数据报表' : ref.targetKind === 'storyboard' ? '视频脚本' : kindDisplayName(ref.targetKind);
-                        const subTag = ref.subId ? `${ref.subId}` : kindLabel;
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                            type: "button",
-                            className: "adk-ref-chip",
-                            onClick: ()=>ctx.onOpenRef?.(ref),
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    style: {
-                                        color: 'var(--adk-accent)',
-                                        display: 'inline-flex',
-                                        alignItems: 'center'
-                                    },
-                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(KindGlyph, {
-                                        kind: ref.targetKind,
-                                        size: 12
-                                    })
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    children: displayLabel
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    className: "adk-ref-tag",
-                                    children: subTag
-                                })
-                            ]
-                        }, k);
-                    }
-                case 'ask':
-                    {
-                        const askId = node.attrs.id ?? k;
-                        const stored = ctx.asks?.find((a)=>a.askId === askId);
-                        const recommend = node.attrs.recommend ?? stored?.recommend;
-                        const chosen = stored?.chosenValue ?? node.attrs.chosen;
-                        const options = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'option').map((opt)=>({
-                                value: opt.attrs.value ?? '',
-                                label: opt.rawInner.trim() || opt.attrs.value || ''
-                            }));
-                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                            className: "adk-inline-ask",
-                            children: options.map((opt)=>{
-                                const isChosen = chosen === opt.value;
-                                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                    type: "button",
-                                    className: "adk-ask-pill",
-                                    "data-chosen": isChosen ? 'true' : undefined,
-                                    onClick: ()=>ctx.onSelectAsk?.(askId, opt.value),
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-radio-dot",
-                                            "data-checked": isChosen,
-                                            style: {
-                                                width: 12,
-                                                height: 12
-                                            }
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            children: opt.label
-                                        }),
-                                        recommend === opt.value && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-ask-rec",
-                                            children: "推荐"
-                                        }),
-                                        isChosen && stored?.submitted && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
-                                            size: 11
-                                        })
-                                    ]
-                                }, opt.value);
-                            })
-                        }, k);
-                    }
-                case 'br':
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("br", {}, k);
-                default:
-                    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)((external_react_default()).Fragment, {
-                        children: renderNodes(node.children, k)
-                    }, k);
-            }
-        });
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, {
-        children: renderNodes(nodes, 'root')
-    });
-};
-
-;// CONCATENATED MODULE: ./src/client/components/VerifyView.tsx
-
-
-
-
-
-
-const VerifyRichDetail = ({ xml, onOpenRef })=>{
-    const nodes = (0,external_react_namespaceObject.useMemo)(()=>doc_xml_parseXmlFragment(xml), [
-        xml
-    ]);
-    const ctx = (0,external_react_namespaceObject.useMemo)(()=>({
-            onOpenRef
-        }), [
-        onOpenRef
-    ]);
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-        style: {
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8
-        },
-        children: nodes.map((node, idx)=>{
-            if (typeof node === 'string') {
-                return node.trim() ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("p", {
-                    style: {
-                        margin: 0,
-                        fontSize: 13
-                    },
-                    children: node
-                }, idx) : null;
-            }
-            if (node.tag === 'table') {
-                const rows = node.children.filter((c)=>typeof c !== 'string' && c.tag === 'tr').map((tr)=>tr.children.filter((c)=>typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td'))).filter((r)=>r.length > 0);
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                    className: "adk-doc-table-wrap",
-                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("table", {
-                        className: "adk-doc-table",
-                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tbody", {
-                            children: rows.map((r, rIdx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("tr", {
-                                    children: r.map((cell, cIdx)=>{
-                                        const Tag = cell.tag === 'th' ? 'th' : 'td';
-                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(Tag, {
-                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                                                xml: cell.rawInner,
-                                                ctx: ctx
-                                            })
-                                        }, cIdx);
-                                    })
-                                }, rIdx))
-                        })
-                    })
-                }, idx);
-            }
-            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                style: {
-                    fontSize: 13,
-                    lineHeight: 1.55,
-                    color: 'var(--adk-ink-2)'
-                },
-                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(RichInlineXml, {
-                    xml: node.rawOuter,
-                    ctx: ctx
-                })
-            }, idx);
-        })
-    });
-};
-const VerifyView = ({ artifact, payload, onCommitEdit, onRequestComment, onOpenReferencedArtifact })=>{
-    const [viewMode, setViewMode] = (0,external_react_namespaceObject.useState)('report');
-    const [showActionMenu, setShowActionMenu] = (0,external_react_namespaceObject.useState)(false);
-    const [compareMode, setCompareMode] = (0,external_react_namespaceObject.useState)('side-by-side');
-    const [sliderPct, setSliderPct] = (0,external_react_namespaceObject.useState)(50);
-    const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeVerifyToXml(payload, artifact.title), [
-        payload,
-        artifact.title
-    ]);
-    const [xmlDraft, setXmlDraft] = (0,external_react_namespaceObject.useState)(currentXml);
-    (0,external_react_namespaceObject.useEffect)(()=>setXmlDraft(currentXml), [
-        currentXml
-    ]);
-    const xmlInputRef = (0,external_react_namespaceObject.useRef)(null);
-    const handleOpenRef = (ref)=>{
-        onOpenReferencedArtifact?.(ref.artifactId);
-    };
-    const [expandedClaims, setExpandedClaims] = (0,external_react_namespaceObject.useState)(()=>new Set());
-    const toggleClaim = (id)=>setExpandedClaims((prev)=>{
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            return next;
-        });
-    const hasVisualCompare = Boolean(payload.approvedVariantHtml || payload.builtUrlOrHtml);
-    const unanchoredClaims = new Set(artifact.diagnostics.staticIssues.filter((i)=>i.code === 'E_VERIFY_UNANCHORED' && i.location).map((i)=>i.location));
-    const humanClaims = payload.claims.filter((c)=>c.judge === 'human');
-    const agentClaims = payload.claims.filter((c)=>c.judge === 'agent');
-    const waitingCount = payload.gaps.filter((g)=>!g.waived).length + humanClaims.filter((c)=>c.userVerdict === 'pending').length;
-    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-        className: "adk-scroll-area adk-verify-scroll",
-        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-            className: "adk-verify-report",
-            children: [
-                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    style: {
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 10
-                    },
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 4
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h2", {
-                                    className: "adk-verify-title",
-                                    children: artifact.title
-                                }),
-                                viewMode === 'report' && payload.summaryXml && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(VerifyRichDetail, {
-                                    xml: payload.summaryXml,
-                                    onOpenRef: handleOpenRef
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    className: "adk-verify-status",
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                            style: {
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: 5,
-                                                fontWeight: 600,
-                                                color: payload.overallVerdict === 'pass' ? '#16a34a' : payload.overallVerdict === 'reject' ? '#dc2626' : '#d97706'
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                    style: {
-                                                        width: 7,
-                                                        height: 7,
-                                                        borderRadius: '50%',
-                                                        background: 'currentColor',
-                                                        display: 'inline-block'
-                                                    }
-                                                }),
-                                                payload.overallVerdict === 'pass' ? '已通过' : payload.overallVerdict === 'reject' ? '已驳回' : '未完成'
-                                            ]
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            children: "\xb7"
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                            children: [
-                                                payload.gaps.filter((g)=>!g.waived).length,
-                                                " 项未验证"
-                                            ]
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            children: "\xb7"
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                            children: [
-                                                humanClaims.filter((claim)=>claim.userVerdict === 'pending').length,
-                                                " 项等你"
-                                            ]
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            children: "\xb7"
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                            children: [
-                                                agentClaims.length,
-                                                " 项由 agent 核对"
-                                            ]
-                                        }),
-                                        (payload.refs ?? []).map((r, i)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                type: "button",
-                                                className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                                style: {
-                                                    padding: '0 4px',
-                                                    textDecoration: 'underline',
-                                                    fontSize: 12
-                                                },
-                                                onClick: ()=>handleOpenRef(r),
-                                                children: r.label ?? `${r.artifactId} · ${r.targetKind === 'artboard' ? '在画板看' : '打开引用'}`
-                                            }, i))
-                                    ]
-                                })
-                            ]
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                flexWrap: 'nowrap',
-                                position: 'relative'
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                    ref: xmlInputRef,
-                                    type: "file",
-                                    accept: ".xml,text/xml",
-                                    style: {
-                                        display: 'none'
-                                    },
-                                    onChange: async (e)=>{
-                                        const file = e.target.files?.[0];
-                                        e.target.value = '';
-                                        if (!file) return;
-                                        const xml = await file.text();
-                                        await onCommitEdit({
-                                            kind: 'verify_xml_replace',
-                                            xml
-                                        });
-                                    }
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    className: "adk-seg",
-                                    children: [
-                                        'pending',
-                                        'pass',
-                                        'reject'
-                                    ].map((v)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                            type: "button",
-                                            className: "adk-seg-btn",
-                                            "data-active": payload.overallVerdict === v,
-                                            onClick: ()=>void onCommitEdit({
-                                                    kind: 'verify_overall_verdict',
-                                                    verdict: v
-                                                }),
-                                            children: [
-                                                v === 'pass' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
-                                                    size: 12
-                                                }),
-                                                v === 'reject' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconClose, {
-                                                    size: 12
-                                                }),
-                                                v === 'pending' ? '待验收' : v === 'pass' ? '通过整份报告' : '打回整份报告'
-                                            ]
-                                        }, v))
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                    type: "button",
-                                    className: `adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm ${showActionMenu ? 'adk-btn-accent' : ''}`,
-                                    title: "导入 / 导出 / 源码",
-                                    onClick: ()=>setShowActionMenu((v)=>!v),
-                                    children: "\xb7\xb7\xb7"
-                                }),
-                                showActionMenu && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    className: "adk-doc-card",
-                                    style: {
-                                        position: 'absolute',
-                                        top: 32,
-                                        right: 0,
-                                        zIndex: 45,
-                                        padding: 4,
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: 2,
-                                        minWidth: 152
-                                    },
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                            type: "button",
-                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                            style: {
-                                                justifyContent: 'flex-start'
-                                            },
-                                            onClick: ()=>{
-                                                setShowActionMenu(false);
-                                                setViewMode(viewMode === 'xml' ? 'report' : 'xml');
-                                            },
-                                            children: viewMode === 'xml' ? '返回报告视图' : '查看 verify.xml'
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                            type: "button",
-                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                            style: {
-                                                justifyContent: 'flex-start'
-                                            },
-                                            onClick: ()=>{
-                                                setShowActionMenu(false);
-                                                xmlInputRef.current?.click();
-                                            },
-                                            children: "导入 verify.xml"
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                            type: "button",
-                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                            style: {
-                                                justifyContent: 'flex-start'
-                                            },
-                                            onClick: ()=>{
-                                                setShowActionMenu(false);
-                                                const blob = new Blob([
-                                                    currentXml
-                                                ], {
-                                                    type: 'application/xml'
-                                                });
-                                                const url = URL.createObjectURL(blob);
-                                                const a = document.createElement('a');
-                                                a.href = url;
-                                                a.download = `${artifact.title || 'verify'}.xml`;
-                                                a.click();
-                                                setTimeout(()=>URL.revokeObjectURL(url), 500);
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
-                                                    size: 12
-                                                }),
-                                                "导出 verify.xml"
-                                            ]
-                                        })
-                                    ]
-                                })
-                            ]
-                        })
-                    ]
-                }),
-                viewMode === 'xml' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    style: {
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 10
-                    },
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center'
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    style: {
-                                        fontSize: 12,
-                                        color: 'var(--adk-muted)'
-                                    },
-                                    children: "Artideck verify.xml 源码（保存后自动解析 Claim / Table / Gap / Ref）"
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                    type: "button",
-                                    className: "adk-btn adk-btn-primary adk-btn-sm",
-                                    onClick: async ()=>{
-                                        await onCommitEdit({
-                                            kind: 'verify_xml_replace',
-                                            xml: xmlDraft
-                                        });
-                                        setViewMode('report');
-                                    },
-                                    children: "应用 verify.xml"
-                                })
-                            ]
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
-                            className: "adk-notes-textarea",
-                            value: xmlDraft,
-                            onChange: (e)=>setXmlDraft(e.target.value),
-                            style: {
-                                minHeight: 460,
-                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                                fontSize: 12.5
-                            }
-                        })
-                    ]
-                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
-                    children: [
-                        hasVisualCompare && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                border: '1px solid var(--adk-border)',
-                                borderRadius: 12,
-                                background: 'var(--adk-surface)',
-                                padding: 14,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 12,
-                                boxShadow: 'var(--adk-shadow-sm)'
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        justifyContent: 'space-between',
-                                        alignItems: 'center',
-                                        gap: 8
-                                    },
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                            style: {
-                                                fontSize: 13
-                                            },
-                                            children: "视觉对照 (Approved vs Built)"
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            className: "adk-seg",
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                    type: "button",
-                                                    className: "adk-seg-btn",
-                                                    "data-active": compareMode === 'side-by-side',
-                                                    onClick: ()=>setCompareMode('side-by-side'),
-                                                    children: "并排对比"
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                    type: "button",
-                                                    className: "adk-seg-btn",
-                                                    "data-active": compareMode === 'slider',
-                                                    onClick: ()=>setCompareMode('slider'),
-                                                    children: "滑块对比"
-                                                })
-                                            ]
-                                        })
-                                    ]
-                                }),
-                                compareMode === 'side-by-side' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    className: "adk-verify-compare",
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                border: '1px solid var(--adk-border)',
-                                                borderRadius: 10,
-                                                overflow: 'hidden',
-                                                background: '#ffffff'
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                    style: {
-                                                        padding: '6px 10px',
-                                                        fontSize: 11.5,
-                                                        fontWeight: 600,
-                                                        background: 'var(--adk-surface-2)',
-                                                        color: 'var(--adk-ink-2)',
-                                                        borderBottom: '1px solid var(--adk-border)'
-                                                    },
-                                                    children: "Approved \xb7 设计基准"
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                                    title: "Approved",
-                                                    sandbox: "allow-scripts",
-                                                    srcDoc: payload.approvedVariantHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供批准设计稿</p>',
-                                                    style: {
-                                                        width: '100%',
-                                                        height: 320,
-                                                        border: 0,
-                                                        display: 'block',
-                                                        background: '#fff'
-                                                    }
-                                                })
-                                            ]
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                border: '1px solid var(--adk-border)',
-                                                borderRadius: 10,
-                                                overflow: 'hidden',
-                                                background: '#ffffff'
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                    style: {
-                                                        padding: '6px 10px',
-                                                        fontSize: 11.5,
-                                                        fontWeight: 600,
-                                                        background: 'var(--adk-surface-2)',
-                                                        color: 'var(--adk-ok)',
-                                                        borderBottom: '1px solid var(--adk-border)'
-                                                    },
-                                                    children: "Built \xb7 实际构建"
-                                                }),
-                                                payload.builtUrlOrHtml?.startsWith('http') ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                                    title: "Built",
-                                                    src: payload.builtUrlOrHtml,
-                                                    style: {
-                                                        width: '100%',
-                                                        height: 320,
-                                                        border: 0,
-                                                        display: 'block',
-                                                        background: '#fff'
-                                                    }
-                                                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                                    title: "Built",
-                                                    sandbox: "allow-scripts",
-                                                    srcDoc: payload.builtUrlOrHtml ?? '<p style="font-family:sans-serif;padding:16px;color:#71717a">未提供构建产物</p>',
-                                                    style: {
-                                                        width: '100%',
-                                                        height: 320,
-                                                        border: 0,
-                                                        display: 'block',
-                                                        background: '#fff'
-                                                    }
-                                                })
-                                            ]
-                                        })
-                                    ]
-                                }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    style: {
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: 10
-                                    },
-                                    children: [
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                            type: "range",
-                                            className: "adk-slider",
-                                            "aria-label": "通过滑块对比设计稿和构建结果",
-                                            min: 0,
-                                            max: 100,
-                                            value: sliderPct,
-                                            onChange: (e)=>setSliderPct(Number(e.target.value))
-                                        }),
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            style: {
-                                                position: 'relative',
-                                                height: 320,
-                                                borderRadius: 10,
-                                                overflow: 'hidden',
-                                                border: '1px solid var(--adk-border)'
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                                    title: "Built Layer",
-                                                    sandbox: "allow-scripts",
-                                                    src: payload.builtUrlOrHtml?.startsWith('http') ? payload.builtUrlOrHtml : undefined,
-                                                    srcDoc: payload.builtUrlOrHtml?.startsWith('http') ? undefined : payload.builtUrlOrHtml ?? '',
-                                                    style: {
-                                                        position: 'absolute',
-                                                        inset: 0,
-                                                        width: '100%',
-                                                        height: '100%',
-                                                        border: 0,
-                                                        background: '#fff'
-                                                    }
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                    style: {
-                                                        position: 'absolute',
-                                                        inset: 0,
-                                                        width: `${sliderPct}%`,
-                                                        overflow: 'hidden',
-                                                        borderRight: '2px solid var(--adk-accent)'
-                                                    },
-                                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("iframe", {
-                                                        title: "Approved Layer",
-                                                        sandbox: "allow-scripts",
-                                                        srcDoc: payload.approvedVariantHtml ?? '',
-                                                        style: {
-                                                            width: '100%',
-                                                            height: '100%',
-                                                            border: 0,
-                                                            background: '#fff'
-                                                        }
-                                                    })
-                                                })
-                                            ]
-                                        })
-                                    ]
-                                })
-                            ]
-                        }),
-                        (payload.gaps.length > 0 || humanClaims.length > 0) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 8
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    style: {
-                                        fontSize: 13,
-                                        fontWeight: 600,
-                                        color: 'var(--adk-ink-2)'
-                                    },
-                                    children: [
-                                        "等你 ",
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-tabular",
-                                            style: {
-                                                color: 'var(--adk-muted)'
-                                            },
-                                            children: waitingCount
-                                        })
-                                    ]
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    style: {
-                                        borderRadius: 12,
-                                        border: '1px solid var(--adk-border)',
-                                        background: 'var(--adk-surface)',
-                                        overflow: 'hidden'
-                                    },
-                                    children: [
-                                        payload.gaps.map((gap, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                style: {
-                                                    padding: '14px 16px',
-                                                    borderTop: idx > 0 ? '1px solid var(--adk-border)' : undefined,
-                                                    display: 'flex',
-                                                    justifyContent: 'space-between',
-                                                    alignItems: 'flex-start',
-                                                    gap: 12
-                                                },
-                                                children: [
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                        style: {
-                                                            display: 'flex',
-                                                            gap: 10
-                                                        },
-                                                        children: [
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                                style: {
-                                                                    color: gap.waived ? '#16a34a' : '#d97706',
-                                                                    fontWeight: 700,
-                                                                    fontSize: 14,
-                                                                    marginTop: 1
-                                                                },
-                                                                children: gap.waived ? '✓' : '⊖'
-                                                            }),
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                                children: [
-                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                                        style: {
-                                                                            fontWeight: 600,
-                                                                            fontSize: 13.5
-                                                                        },
-                                                                        children: gap.title
-                                                                    }),
-                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                                        style: {
-                                                                            fontSize: 12.5,
-                                                                            color: 'var(--adk-ink-2)',
-                                                                            marginTop: 4
-                                                                        },
-                                                                        children: gap.why
-                                                                    }),
-                                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                                        style: {
-                                                                            fontSize: 12,
-                                                                            color: 'var(--adk-muted)',
-                                                                            marginTop: 4
-                                                                        },
-                                                                        children: [
-                                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                                                                children: "需要："
-                                                                            }),
-                                                                            gap.needs
-                                                                        ]
-                                                                    })
-                                                                ]
-                                                            })
-                                                        ]
-                                                    }),
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                        type: "button",
-                                                        className: `adk-btn adk-btn-sm ${gap.waived ? 'adk-btn-primary' : ''}`,
-                                                        onClick: ()=>void onCommitEdit({
-                                                                kind: 'verify_gap_waive',
-                                                                gapId: gap.id,
-                                                                waived: !gap.waived
-                                                            }),
-                                                        children: gap.waived ? '已豁免' : '豁免'
-                                                    })
-                                                ]
-                                            }, gap.id)),
-                                        humanClaims.map((claim, idx)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                style: {
-                                                    padding: '14px 16px',
-                                                    borderTop: payload.gaps.length > 0 || idx > 0 ? '1px solid var(--adk-border)' : undefined,
-                                                    display: 'flex',
-                                                    flexDirection: 'column',
-                                                    gap: 8
-                                                },
-                                                children: [
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                        style: {
-                                                            display: 'flex',
-                                                            justifyContent: 'space-between',
-                                                            alignItems: 'center',
-                                                            gap: 10,
-                                                            flexWrap: 'wrap'
-                                                        },
-                                                        children: [
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                                style: {
-                                                                    fontWeight: 600,
-                                                                    fontSize: 13.5
-                                                                },
-                                                                children: claim.claim
-                                                            }),
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                                className: "adk-seg",
-                                                                children: [
-                                                                    'pass',
-                                                                    'reject'
-                                                                ].map((verdict)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                                        type: "button",
-                                                                        className: "adk-seg-btn",
-                                                                        "data-active": claim.userVerdict === verdict,
-                                                                        onClick: ()=>{
-                                                                            void onCommitEdit({
-                                                                                kind: 'verify_claim_verdict',
-                                                                                claimId: claim.id,
-                                                                                verdict
-                                                                            });
-                                                                            if (verdict === 'reject') {
-                                                                                onRequestComment({
-                                                                                    kind: 'verify_item',
-                                                                                    itemId: claim.id
-                                                                                });
-                                                                            }
-                                                                        },
-                                                                        children: verdict === 'pass' ? '✓ 通过' : '✕ 打回'
-                                                                    }, verdict))
-                                                            })
-                                                        ]
-                                                    }),
-                                                    claim.askText && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                        style: {
-                                                            fontSize: 12.5,
-                                                            color: 'var(--adk-ink-2)'
-                                                        },
-                                                        children: claim.askText
-                                                    }),
-                                                    (claim.from || claim.capturedAt) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                        style: {
-                                                            fontSize: 11.5,
-                                                            color: 'var(--adk-muted)'
-                                                        },
-                                                        children: [
-                                                            "来自 ",
-                                                            claim.from ?? 'human review',
-                                                            " ",
-                                                            claim.capturedAt ? `· ${claim.capturedAt}` : ''
-                                                        ]
-                                                    }),
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                        type: "button",
-                                                        className: "adk-verify-note-action",
-                                                        onClick: ()=>onRequestComment({
-                                                                kind: 'verify_item',
-                                                                itemId: claim.id
-                                                            }),
-                                                        children: "添加验收备注"
-                                                    })
-                                                ]
-                                            }, claim.id))
-                                    ]
-                                })
-                            ]
-                        }),
-                        agentClaims.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 8
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                    style: {
-                                        fontSize: 13,
-                                        fontWeight: 600,
-                                        color: 'var(--adk-ink-2)'
-                                    },
-                                    children: [
-                                        "命令已判定 ",
-                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-tabular",
-                                            style: {
-                                                color: 'var(--adk-muted)'
-                                            },
-                                            children: agentClaims.length
-                                        })
-                                    ]
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    children: agentClaims.map((claim, idx)=>{
-                                        const isOpen = expandedClaims.has(claim.id);
-                                        const unanchored = unanchoredClaims.has(claim.id);
-                                        const failed = claim.userVerdict === 'reject' || claim.status === 'failed';
-                                        const previous = agentClaims[idx - 1];
-                                        const showSource = claim.from && (!previous || previous.from !== claim.from || previous.capturedAt !== claim.capturedAt);
-                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                            children: [
-                                                showSource && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                    className: "adk-verify-source",
-                                                    children: [
-                                                        claim.from,
-                                                        claim.capturedAt && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("time", {
-                                                            children: claim.capturedAt
-                                                        })
-                                                    ]
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                                    type: "button",
-                                                    className: "adk-verify-evidence",
-                                                    "aria-expanded": isOpen,
-                                                    onClick: ()=>toggleClaim(claim.id),
-                                                    children: [
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                            className: "adk-verify-evidence-name",
-                                                            children: [
-                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                                    style: {
-                                                                        color: failed ? 'var(--adk-err)' : claim.status === 'verified' ? 'var(--adk-ok)' : 'var(--adk-warn)'
-                                                                    },
-                                                                    children: failed ? '✕' : claim.status === 'verified' ? '✓' : '•'
-                                                                }),
-                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                                    children: claim.claim
-                                                                }),
-                                                                unanchored && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                                    className: "adk-badge adk-badge-warn",
-                                                                    children: "未锚定"
-                                                                })
-                                                            ]
-                                                        }),
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("code", {
-                                                            children: claim.resultSummary
-                                                        }),
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                            className: "adk-verify-evidence-file",
-                                                            children: claim.outputSrc?.split('/').at(-1) ?? (claim.rawOutput ? `${claim.id}.txt` : '')
-                                                        })
-                                                    ]
-                                                }),
-                                                isOpen && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                    style: {
-                                                        padding: '10px 16px 14px 34px',
-                                                        borderTop: '1px solid var(--adk-border)',
-                                                        background: 'var(--adk-surface-2)',
-                                                        display: 'flex',
-                                                        flexDirection: 'column',
-                                                        gap: 10
-                                                    },
-                                                    children: [
-                                                        claim.detailXml && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(VerifyRichDetail, {
-                                                            xml: claim.detailXml,
-                                                            onOpenRef: handleOpenRef
-                                                        }),
-                                                        claim.rawOutput && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("pre", {
-                                                            style: {
-                                                                margin: 0,
-                                                                padding: 10,
-                                                                borderRadius: 8,
-                                                                background: 'rgba(22, 163, 74, 0.06)',
-                                                                border: '1px solid rgba(22, 163, 74, 0.2)',
-                                                                fontSize: 11.5,
-                                                                overflowX: 'auto'
-                                                            },
-                                                            children: claim.rawOutput
-                                                        }),
-                                                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                            style: {
-                                                                display: 'flex',
-                                                                justifyContent: 'space-between',
-                                                                alignItems: 'center'
-                                                            },
-                                                            children: [
-                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                                    style: {
-                                                                        fontSize: 11.5,
-                                                                        color: 'var(--adk-muted)'
-                                                                    },
-                                                                    children: [
-                                                                        claim.from ?? '',
-                                                                        " ",
-                                                                        claim.command ? `· ${claim.command}` : ''
-                                                                    ]
-                                                                }),
-                                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                                                    type: "button",
-                                                                    className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                                                    style: {
-                                                                        color: '#dc2626',
-                                                                        fontSize: 12
-                                                                    },
-                                                                    onClick: ()=>{
-                                                                        void onCommitEdit({
-                                                                            kind: 'verify_claim_verdict',
-                                                                            claimId: claim.id,
-                                                                            verdict: claim.userVerdict === 'reject' ? 'pass' : 'reject'
-                                                                        });
-                                                                        if (claim.userVerdict !== 'reject') {
-                                                                            onRequestComment({
-                                                                                kind: 'verify_item',
-                                                                                itemId: claim.id
-                                                                            });
-                                                                        }
-                                                                    },
-                                                                    children: claim.userVerdict === 'reject' ? '恢复通过这条检查' : '驳回这条检查'
-                                                                })
-                                                            ]
-                                                        })
-                                                    ]
-                                                })
-                                            ]
-                                        }, claim.id);
-                                    })
-                                })
-                            ]
-                        })
-                    ]
-                })
-            ]
-        })
-    });
-};
-
 ;// CONCATENATED MODULE: ./src/client/components/WhiteboardView.tsx
 
 
 
-const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComment, onTogglePinMode })=>{
+const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestComment, onOpenComment, onTogglePinMode })=>{
     const colorScheme = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
     const embedState = (0,external_react_namespaceObject.useMemo)(()=>({
             mode: 'whiteboard',
@@ -20754,14 +20087,6 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
                     });
                 }
                 break;
-            case 'WHITEBOARD_IMPORT_FILES':
-                if (Array.isArray(msg.pages)) {
-                    void onCommitEdit({
-                        kind: 'whiteboard_import_files',
-                        pages: msg.pages
-                    });
-                }
-                break;
             case 'WHITEBOARD_TOGGLE_PIN':
                 onTogglePinMode?.();
                 break;
@@ -20769,6 +20094,9 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
                 if (msg.anchor && typeof msg.anchor === 'object') {
                     onRequestComment(msg.anchor);
                 }
+                break;
+            case 'OPEN_COMMENT':
+                if (typeof msg.commentId === 'string') onOpenComment(msg.commentId);
                 break;
         }
     };
@@ -20803,8 +20131,7 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, onRequestCom
 
 
 
-
-const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = false, standalone = false, onClose, onExpandModal })=>{
+const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = false, standalone = false, audienceSlideIndex, onClose, onExpandModal })=>{
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
     const [history, setHistory] = (0,external_react_namespaceObject.useState)([]);
     const [autoWhiteboards, setAutoWhiteboards] = (0,external_react_namespaceObject.useState)({});
@@ -20816,7 +20143,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     ]);
     const { artifact, loading, error, conflictNotice, commitEdit, addComment, replyComment, submitFeedback, reportDiagnostics } = useArtifactSync(client, activeArtifactId);
     (0,external_react_namespaceObject.useEffect)(()=>{
-        if (artifact?.payload.kind !== 'document') return;
+        if (artifact?.payload.kind !== 'document' && artifact?.payload.kind !== 'slides') return;
         let cancelled = false;
         void client.listArtifacts({
             all: true
@@ -20878,6 +20205,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [drawerOpen, setDrawerOpen] = (0,external_react_namespaceObject.useState)(false);
     const [sidebarTab, setSidebarTab] = (0,external_react_namespaceObject.useState)('comments');
     const [pendingAnchor, setPendingAnchor] = (0,external_react_namespaceObject.useState)(null);
+    const [focusedCommentId, setFocusedCommentId] = (0,external_react_namespaceObject.useState)();
     const [selectedSlideId, setSelectedSlideId] = (0,external_react_namespaceObject.useState)(null);
     const [selectedBlockId, setSelectedBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
@@ -20895,10 +20223,11 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         artifact?.title,
         artifact?.payload.kind
     ]);
-    // Default collapsed drawer across all canvases (Document, Slides, Artboard, Whiteboard, Verify)
     // so every artifact opens in Artideck's clean full-width layout; auto-open Parameters on HTML when tweaks exist.
     (0,external_react_namespaceObject.useEffect)(()=>{
         setPinMode(false);
+        setPendingAnchor(null);
+        setFocusedCommentId(undefined);
         if (artifact?.payload.kind === 'html') {
             const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
             const openComments = artifact.comments.filter((c)=>c.status === 'open').length;
@@ -20915,7 +20244,9 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         compact
     ]);
     const handleRequestComment = (anchor)=>{
+        if (anchor.kind === 'whiteboard_node') setPinMode(false);
         setPendingAnchor(anchor);
+        setFocusedCommentId(undefined);
         setSidebarTab('comments');
         setDrawerOpen(true);
     };
@@ -20945,6 +20276,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     artifact: art,
                     payload: art.payload,
                     pinMode: pinMode,
+                    standalone: standalone,
                     onTogglePinMode: ()=>setPinMode((enabled)=>!enabled),
                     onToggleAdjustments: ()=>{
                         setDrawerOpen(sidebarTab !== 'tweaks' || !drawerOpen);
@@ -20963,18 +20295,6 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     onReportDiagnostics: reportDiagnostics,
                     onOpenReferencedArtifact: navigateToArtifact
                 });
-            case 'artboard':
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtboardView, {
-                    artifact: art,
-                    payload: art.payload,
-                    pinMode: pinMode,
-                    onCommitEdit: commitEdit,
-                    onRequestComment: handleRequestComment,
-                    onReportDiagnostics: reportDiagnostics,
-                    onTogglePinMode: ()=>setPinMode((enabled)=>!enabled),
-                    onSubmitRound: handleSubmitFeedback,
-                    submitting: submitting
-                });
             case 'html':
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(HtmlBenchView, {
                     artifact: art,
@@ -20991,6 +20311,9 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     autoWhiteboards: autoWhiteboards,
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
+                    onDismissComments: ()=>{
+                        if (sidebarTab === 'comments') setDrawerOpen(false);
+                    },
                     onOpenReferencedArtifact: openDocumentReference
                 });
             case 'whiteboard':
@@ -21000,15 +20323,17 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     pinMode: pinMode,
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
+                    onOpenComment: (id)=>{
+                        setFocusedCommentId(id);
+                        setSidebarTab('comments');
+                        setDrawerOpen(true);
+                    },
                     onTogglePinMode: ()=>setPinMode((enabled)=>!enabled)
                 });
-            case 'verify':
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(VerifyView, {
-                    artifact: art,
-                    payload: art.payload,
-                    onCommitEdit: commitEdit,
-                    onRequestComment: handleRequestComment,
-                    onOpenReferencedArtifact: navigateToArtifact
+            default:
+                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                    className: "adk-scroll-area",
+                    children: "此产物类型已暂停。"
                 });
         }
     };
@@ -21017,6 +20342,49 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const totalDiagnostics = (artifact?.diagnostics.staticIssues.length ?? 0) + (artifact?.diagnostics.runtimeIssues.length ?? 0);
     const openCommentsCount = artifact?.comments.filter((c)=>c.status === 'open').length ?? 0;
     const supportsTweaks = artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
+    const submitButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+        type: "button",
+        className: "adk-btn adk-btn-primary adk-btn-sm",
+        disabled: !artifact || submitting,
+        title: submitMessage ?? undefined,
+        onClick: ()=>void handleSubmitFeedback(),
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
+                size: 12
+            }),
+            submitting ? '提交中...' : '提交反馈'
+        ]
+    });
+    if (audienceSlideIndex !== undefined) {
+        if (artifact?.payload.kind === 'slides') {
+            return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PresenterView, {
+                artifactId: artifact.id,
+                title: artifact.title,
+                payload: artifact.payload,
+                autoWhiteboards: autoWhiteboards,
+                role: "audience",
+                mirror: true,
+                initialSlideIndex: audienceSlideIndex,
+                onClose: ()=>window.close()
+            });
+        }
+        return renderBodyPortal(/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+            className: "adk-audience-stage",
+            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-present-message",
+                role: "status",
+                children: [
+                    error ? `放映加载失败：${error}` : artifact ? '没有可放映的幻灯片' : '正在加载放映页面…',
+                    (error || artifact) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                        type: "button",
+                        className: "adk-btn adk-btn-sm",
+                        onClick: ()=>window.location.reload(),
+                        children: "重新加载"
+                    })
+                ]
+            })
+        }));
+    }
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full',
         style: standalone ? {
@@ -21128,6 +20496,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                     })
                                 ]
                             }),
+                            slidesPayload && submitButton,
                             !standalone && artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
                                 href: `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`,
                                 target: "_blank",
@@ -21184,7 +20553,8 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                             ]
                         }) : artifact ? renderMainContent(artifact) : null
                     }),
-                    artifact && drawerOpen && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                    artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        hidden: !drawerOpen,
                         className: compact ? 'adk-modal-sidebar adk-modal-sidebar-compact' : 'adk-modal-sidebar',
                         children: [
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -21260,14 +20630,11 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                 children: sidebarTab === 'comments' ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PinOverlay, {
                                     comments: artifact.comments,
                                     pendingAnchor: pendingAnchor,
+                                    focusedCommentId: focusedCommentId,
                                     onCancelPending: ()=>setPendingAnchor(null),
-                                    onCreateComment: async (anchor, body)=>{
-                                        await addComment(anchor, body);
-                                    },
-                                    onReplyComment: async (commentId, body)=>{
-                                        await replyComment(commentId, body);
-                                    }
-                                }) : slidesPayload ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideLookPanel, {
+                                    onCreateComment: async (anchor, body)=>Boolean(await addComment(anchor, body)),
+                                    onReplyComment: async (commentId, body)=>Boolean(await replyComment(commentId, body))
+                                }, artifact.id) : slidesPayload ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideLookPanel, {
                                     block: selectedSlideBlock,
                                     onChangeStyle: (stylePatch)=>{
                                         if (!selectedSlideBlock) return;
@@ -21302,7 +20669,12 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     })
                 ]
             }),
-            (artifact?.payload.kind !== 'artboard' || submitMessage) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            slidesPayload && submitMessage && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                role: "status",
+                className: "adk-slides-feedback-status",
+                children: submitMessage
+            }),
+            !slidesPayload && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 className: "adk-modal-footer",
                 children: [
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
@@ -21316,18 +20688,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                         },
                         children: submitMessage ?? '所有编辑与批注已即时保存；就绪后可提交给 Agent 处理。'
                     }),
-                    artifact?.payload.kind !== 'artboard' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                        type: "button",
-                        className: "adk-btn adk-btn-primary",
-                        disabled: !artifact || submitting,
-                        onClick: ()=>void handleSubmitFeedback(),
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconCheck, {
-                                size: 12
-                            }),
-                            submitting ? '提交中...' : '提交反馈'
-                        ]
-                    })
+                    submitButton
                 ]
             })
         ]
@@ -21353,9 +20714,19 @@ const WorkspaceModal = ({ client, artifactId, onClose })=>renderBodyPortal(/*#__
 
 
 
+
 const ArtifactCard = ({ client, meta, phase, isError, onOpenInRightSidebar })=>{
     const [modalOpen, setModalOpen] = (0,external_react_namespaceObject.useState)(false);
     const [quickPresentArtifact, setQuickPresentArtifact] = (0,external_react_namespaceObject.useState)(null);
+    if (phase === 'result' && !isError && !isActiveArtifactKind(meta.kind) && meta.artifactId) {
+        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            className: "adk-root adk-chat-card",
+            children: [
+                meta.title,
+                " \xb7 此产物暂不可用"
+            ]
+        });
+    }
     const handleQuickPresent = async ()=>{
         if (!client || !meta.artifactId) return;
         const latest = await client.getArtifact(meta.artifactId);
@@ -21539,6 +20910,8 @@ const ArtifactCard = ({ client, meta, phase, isError, onOpenInRightSidebar })=>{
 
 
 
+
+
 const CRAFT_RECIPES = [
     {
         id: 'slides',
@@ -21547,14 +20920,6 @@ const CRAFT_RECIPES = [
         subtitle: '结构化演示稿 · 双屏提词 · PPTX / PDF 导出',
         defaultTopic: 'DeepSeek Harness 插件架构与实战',
         template: '请围绕「{{TOPIC}}」设计一份 8 页 Slides 演示文稿：使用清晰现代的排版风格，每页结构简洁、信息密度适中并附带演说者备注（notes），使用 Craft Slides 工具展示。'
-    },
-    {
-        id: 'artboard',
-        badge: 'ARTBOARD',
-        title: 'Artboard 方案对比',
-        subtitle: '多套界面视觉变体同屏比较 · 定点批注迭代',
-        defaultTopic: 'AI 智能体工作台首页仪表盘',
-        template: '请为「{{TOPIC}}」设计 3 套不同视觉方向的 HTML 界面原型方案（极简瑞士网格风、深色专业控制台风、温暖编辑杂志风），并使用 Craft Artboard 工具同屏并排展示供我挑选与批注。'
     },
     {
         id: 'html',
@@ -21570,7 +20935,7 @@ const CRAFT_RECIPES = [
         title: 'Document 评审文档',
         subtitle: 'PRD / 设计书 / 调研报告 · 边栏批注与引用',
         defaultTopic: 'PulseWatch 边缘延迟与可用性监控架构',
-        template: '请撰写一份结构清晰的《{{TOPIC}}》设计评审文档：优先使用 Craft Document 的 Artideck LiteXML (`xml` 字段 `<doc>...</doc>`) 编写，包含章节标题 (`<h1>`/`<h2>`)、提示框 (`<alert type="note">`)、Mermaid 时序/流程图 (`<mermaid>`)、延迟或指标对比图表 (`<chart>`)、分步流程 (`<steps>`)、表格 (`<table>`)、行内决策问题 (`<ask>`) 与可折叠代码 (`<details><codeblock>`)。'
+        template: '请为「{{TOPIC}}」用 Craft Document 写一份设计评审文档。先用简短大纲创建卡片，再用文件工具补充正文并发布。只核对与结论有关的材料，按内容需要选用图、表或决策问题。'
     },
     {
         id: 'whiteboard',
@@ -21579,14 +20944,6 @@ const CRAFT_RECIPES = [
         subtitle: 'Excalidraw 多页画板 · 可自由拖拽绘制并被文档内嵌引用',
         defaultTopic: 'PulseWatch 系统拓扑与跨区容灾流转',
         template: '请使用 Craft Whiteboard 工具为「{{TOPIC}}」创建一个交互式 Excalidraw 白板（支持按 `frame` 分区与多页 `pages`），清晰绘制核心模块、箭头流向与关键节点说明，以便我在画布上拖拽调整或被 Document 内嵌引用。'
-    },
-    {
-        id: 'verify',
-        badge: 'VERIFY',
-        title: 'Verify 验收报告',
-        subtitle: '声明 × 真实日志核验 · Approved vs Built 对照',
-        defaultTopic: '当前仓库核心功能与构建质量检查',
-        template: '请对「{{TOPIC}}」进行系统性检查，整理已完成特性、运行验证命令并收集真实输出证据与潜在 Gap，通过 Craft Verify 工具输出一份可逐条核验的 QA 验收报告。'
     }
 ];
 function buildRecipePrompt(recipe, customTopic) {
@@ -21598,16 +20955,14 @@ function getItemCountLabel(artifact) {
     switch(p.kind){
         case 'slides':
             return `${p.slides.length} 页`;
-        case 'artboard':
-            return `${p.variants.length} 方案`;
         case 'document':
             return `${p.blocks.length} 块`;
         case 'whiteboard':
             return `${Math.max(1, p.pages.length)} 页画布`;
-        case 'verify':
-            return `${p.claims.length} 项`;
         case 'html':
             return `${Object.keys(p.tweakSchema ?? {}).length} 参数`;
+        default:
+            return '';
     }
 }
 function formatRelativeTime(iso) {
@@ -21652,67 +21007,8 @@ const ArtifactMiniPreview = ({ artifact })=>{
                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(SlideStaticStage, {
                     slide: p.slides[0],
                     payload: p,
-                    stepIndex: 99
+                    stepIndex: getSlideMaxSteps(p.slides[0])
                 })
-            })
-        });
-    }
-    if (p.kind === 'artboard') {
-        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-            style: {
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 6,
-                width: '88%'
-            },
-            children: p.variants.slice(0, 2).map((v, i)=>{
-                const picked = p.selectedVariantId ? p.selectedVariantId === v.id : i === 0;
-                return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                    style: {
-                        borderRadius: 6,
-                        border: `1.5px solid ${picked ? 'var(--adk-accent)' : 'var(--adk-border)'}`,
-                        background: 'var(--adk-surface)',
-                        padding: 7,
-                        height: 82,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 5
-                    },
-                    children: [
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                            style: {
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 4
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                    className: "adk-radio-dot",
-                                    "data-checked": picked,
-                                    style: {
-                                        width: 9,
-                                        height: 9
-                                    }
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        height: 5,
-                                        width: '58%',
-                                        borderRadius: 3,
-                                        background: 'var(--adk-border-strong)'
-                                    }
-                                })
-                            ]
-                        }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                            style: {
-                                flex: 1,
-                                borderRadius: 4,
-                                background: 'var(--adk-surface-subtle)'
-                            }
-                        })
-                    ]
-                }, v.id);
             })
         });
     }
@@ -21939,6 +21235,7 @@ const ArtifactInspectorOverlay = ({ rpc, fallbackClient, activeArtifact, present
                 title: presenterArtifact.title,
                 payload: presenterArtifact.payload,
                 role: "presenter",
+                onOpenAudience: (index)=>openAudienceWindow(presenterArtifact, index),
                 onClose: onClosePresenter
             })
         ]
@@ -22080,12 +21377,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                                 },
                                 children: [
                                     'all',
-                                    'slides',
-                                    'artboard',
-                                    'html',
-                                    'document',
-                                    'whiteboard',
-                                    'verify'
+                                    ...ACTIVE_ARTIFACT_KINDS
                                 ].map((k)=>{
                                     const count = countsByKind[k] ?? 0;
                                     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
@@ -23503,6 +22795,8 @@ html.dark {
   box-shadow: -8px 0 28px rgba(0, 0, 0, 0.12);
 }
 
+.adk-modal-sidebar[hidden] { display: none; }
+
 .adk-modal-footer {
   display: flex;
   align-items: center;
@@ -23537,7 +22831,7 @@ html.dark {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 41px;
+  height: 44px;
   padding: 0 14px;
   border-bottom: 1px solid var(--adk-border);
   background: var(--adk-surface);
@@ -23569,19 +22863,20 @@ html.dark {
 }
 
 .adk-film-group-divider {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 0 6px;
-  margin-right: 2px;
-  border-left: 2px solid var(--adk-border-strong);
+  display: block;
+  width: 100%;
+  height: 14px;
+  padding: 0 2px;
   font-size: 10.5px;
-  font-weight: 600;
-  color: var(--adk-ink-2);
+  color: var(--adk-muted);
+  text-align: left;
   white-space: nowrap;
-  flex-shrink: 0;
-  align-self: stretch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+
+.adk-film-overflow { width: 6px; height: 6px; border-radius: 50%; background: var(--adk-warn); }
+.adk-film-frame > .adk-slide-canvas { pointer-events: none; }
 
 .adk-slides-workspace {
   flex: 1;
@@ -23599,6 +22894,8 @@ html.dark {
   position: relative;
 }
 
+.adk-stage-viewport > .adk-slide-canvas { box-shadow: 0 0 0 1px var(--adk-border); }
+
 .adk-stage-viewport {
   flex: 1;
   display: flex;
@@ -23611,38 +22908,195 @@ html.dark {
   background: var(--adk-canvas);
 }
 
+#adk-print-root {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  pointer-events: none;
+}
+
+@media print {
+  body:has(> #adk-print-root) { margin: 0 !important; }
+  body:has(> #adk-print-root) > :not(#adk-print-root) { display: none !important; }
+  #adk-print-root { position: static; }
+  .adk-print-slide { break-inside: avoid; break-after: page; }
+  .adk-print-slide:last-child { break-after: auto; }
+}
+
+.adk-audience-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: #000;
+  color: #f4f4f5;
+  overflow: hidden;
+}
+
+.adk-audience-stage > .adk-present-stage { position: absolute; inset: 0; background: #000; }
+.adk-audience-controls {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(25, 26, 29, .94);
+  color: #f4f4f5;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.adk-audience-controls .adk-btn { color: inherit; }
+.adk-audience-controls .adk-btn:hover,
+.adk-audience-controls .adk-btn[aria-pressed='true'] { background: rgba(255, 255, 255, .14); }
+.adk-present-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.adk-presenter {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--adk-canvas);
+  color: var(--adk-ink);
+}
+.adk-presenter-overlay { position: fixed; inset: 0; z-index: 10000; }
+.adk-presenter .adk-slides-toolbar { justify-content: flex-start; }
+.adk-presenter-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.adk-presenter-actions { margin-left: auto; }
+.adk-presenter-connection { color: var(--adk-muted); font-size: 12px; white-space: nowrap; }
+.adk-presenter-connection::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 5px;
+  background: currentColor;
+}
+.adk-presenter-connection[data-connected='true']::before { color: var(--adk-ok); }
+.adk-presenter-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(246px, 29%); flex: 1; min-height: 0; }
+.adk-present-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.adk-present-stage[data-tool='pen'], .adk-present-stage[data-tool='laser'] { cursor: crosshair; touch-action: none; }
+.adk-presenter-rail { border-left: 1px solid var(--adk-border); background: var(--adk-surface); overflow-y: auto; }
+.adk-presenter-rail > section { padding: 12px 16px; border-bottom: 1px solid var(--adk-border); }
+.adk-presenter-rail h3 { color: var(--adk-muted); font-size: 12px; margin: 0 0 8px; }
+.adk-presenter-rail p { margin: 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+.adk-presenter-next { height: 150px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+@container (max-width: 660px) {
+  .adk-presenter-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(84px, 34%); }
+  .adk-presenter-rail { border-left: 0; border-top: 1px solid var(--adk-border); }
+}
+
+.adk-slide-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .adk-slide-canvas {
+  box-sizing: border-box;
   width: 1280px;
-  height: 720px;
   flex: none;
   transform-origin: center center;
-  border-radius: 0;
   overflow: hidden;
   position: relative;
-  padding: 58px 74px;
+  background: var(--slide-bg);
+  color: var(--slide-fg);
+  font: 22px/1.5 -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'PingFang SC', sans-serif;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  --slide-bg: #fbfbfa;
+  --slide-fg: #191918;
+  --slide-surface: rgba(0, 0, 0, 0.045);
+  --slide-muted: #595959;
+  --slide-faint: #767676;
+  --slide-accent: #0f766e;
+  --slide-info: #2563eb;
+}
+
+.adk-slide-canvas *, .adk-slide-canvas *::after, .adk-slide-canvas *::before { box-sizing: border-box; }
+
+.adk-slide-content {
+  position: relative;
+  height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 18px;
-  box-shadow: none;
+  gap: 22px;
+  padding: 58px 92px;
 }
 
 .adk-slide-canvas[data-theme='dark'] {
-  background:
-    radial-gradient(circle at 12% 16%, rgba(124, 58, 237, 0.16), transparent 44%),
-    radial-gradient(circle at 86% 12%, rgba(20, 184, 166, 0.14), transparent 46%),
-    linear-gradient(180deg, #17191e 0%, #111317 100%);
-  color: #f4f4f5;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  --slide-bg: #17191e;
+  --slide-fg: #f4f4f5;
+  --slide-muted: #b0b0b3;
+  --slide-faint: #95959c;
+  --slide-surface: rgba(255, 255, 255, 0.07);
+  --slide-accent: #5eead4;
+  --slide-info: #93c5fd;
 }
 
-.adk-slide-canvas[data-theme='light'] {
-  background:
-    radial-gradient(circle at 86% 10%, rgba(201, 100, 59, 0.08), transparent 45%),
-    linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
-  color: #18181b;
-  border: 1px solid rgba(24, 24, 27, 0.08);
+.adk-slide-block { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.adk-slide-block :is(h1, p, pre, blockquote) { margin: 0; font: inherit; }
+.adk-slide-block[data-block-kind='title'] { font-size: 48px; font-weight: 750; line-height: 1.12; }
+.adk-slide-canvas[data-layout='cover'] [data-block-kind='title'] { font-size: 84px; }
+.adk-slide-canvas[data-layout='statement'] [data-block-kind='title'] { font-size: 64px; }
+.adk-slide-block[data-block-kind='subtitle'] { font-size: 29px; color: var(--slide-muted); }
+.adk-slide-block[data-block-kind='label'] { font-size: 22px; font-weight: 600; color: var(--slide-muted); }
+.adk-slide-block[data-block-kind='label']::before {
+  content: '';
+  display: inline-block;
+  width: .85em;
+  height: .85em;
+  border-radius: 4px;
+  margin-right: .55em;
+  vertical-align: -.05em;
+  background: var(--slide-accent);
 }
+.adk-slide-block[data-block-kind='metric'] { font-size: 38px; padding: 18px 20px; background: var(--slide-surface); border-radius: 10px; }
+.adk-slide-block[data-block-kind='metric'] strong { display: block; color: var(--slide-accent); }
+.adk-slide-block[data-block-kind='metric'] small { display: block; font-size: 18px; color: var(--slide-muted); }
+.adk-slide-block ul { margin: 0; padding-inline-start: 1.25em; }
+.adk-slide-block pre, .adk-slide-block[data-block-kind='callout'] { padding: 18px; border-radius: 10px; background: var(--slide-surface); }
+.adk-slide-block pre { font: 18px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+.adk-slide-block blockquote { font-size: 1.25em; border-left: 3px solid var(--slide-accent); padding-left: 18px; }
+.adk-slide-block img { display: block; max-width: 100%; max-height: 460px; object-fit: contain; }
+.adk-slide-page-number strong { color: var(--slide-accent); }
+.adk-slide-editable:hover { outline: 1px dashed var(--adk-border-strong); outline-offset: 3px; }
+.adk-slide-text-edit {
+  display: block;
+  width: 100%;
+  min-height: 2em;
+  color: inherit;
+  font: inherit;
+  background: var(--slide-bg);
+  border: 0;
+  border-radius: 4px;
+  resize: vertical;
+}
+.adk-slide-block-comments { position: absolute; top: -12px; right: -6px; }
+.adk-slides-export-error { padding: 8px 14px; background: var(--adk-err-soft); color: var(--adk-err); font-size: 12px; }
+.adk-slides-feedback-status { padding: 5px 14px; background: var(--adk-surface); color: var(--adk-muted); font-size: 12px; }
 
 .adk-slide-canvas[data-theme='light'][data-theme-preset='paper'] {
   background:
@@ -25589,7 +25043,7 @@ function parseMetaFromProps(props) {
     const payload = rawArgs.payload && typeof rawArgs.payload === 'object' ? rawArgs.payload : {};
     return {
         artifactId: String(rawArgs.artifactId ?? rawArgs.id ?? ''),
-        kind: String(payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : props.toolName.includes('whiteboard') ? 'whiteboard' : props.toolName.includes('verify') ? 'verify' : 'artboard')),
+        kind: String(payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : props.toolName.includes('whiteboard') ? 'whiteboard' : props.toolName.includes('html') ? 'html' : 'artifact')),
         title: String(rawArgs.title ?? rawArgs.artifactId ?? props.toolName)
     };
 }
@@ -25598,23 +25052,16 @@ function mountAudienceMirrorIfRequested(rpc) {
     const params = new URLSearchParams(window.location.search);
     const artifactId = params.get('craft-audience');
     const sessionId = params.get('sessionId') ?? 'default';
-    if (!artifactId) return;
-    const client = createCraftClient(rpc, sessionId);
-    void client.getArtifact(artifactId).then((artifact)=>{
-        if (artifact.payload.kind !== 'slides') return;
-        const host = document.createElement('div');
-        host.id = 'adk-audience-root';
-        document.body.appendChild(host);
-        (0,client_namespaceObject.createRoot)(host).render(external_react_default().createElement(PresenterView, {
-            artifactId: artifact.id,
-            title: artifact.title,
-            payload: artifact.payload,
-            role: 'audience',
-            onClose: ()=>window.close()
-        }));
-    }).catch(()=>{
-    // Ignore standalone audience mount failure.
-    });
+    if (!artifactId || document.getElementById('adk-audience-root')) return;
+    const index = Number(params.get('slide'));
+    const container = document.createElement('div');
+    container.id = 'adk-audience-root';
+    document.body.appendChild(container);
+    (0,client_namespaceObject.createRoot)(container).render(external_react_default().createElement(WorkspaceSurface, {
+        artifactId,
+        client: createCraftClient(rpc, sessionId),
+        audienceSlideIndex: Number.isInteger(index) && index >= 0 ? index : 0
+    }));
 }
 const CRAFT_RIGHT_TAB_ID = 'dsh-craft';
 const CRAFT_RIGHT_TAB_KIND = 'craft';

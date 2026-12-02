@@ -13,6 +13,7 @@ interface WhiteboardViewProps {
   pinMode: boolean;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
+  onOpenComment: (commentId: string) => void;
   onTogglePinMode?: () => void;
 }
 
@@ -22,6 +23,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   pinMode,
   onCommitEdit,
   onRequestComment,
+  onOpenComment,
   onTogglePinMode,
 }) => {
   const colorScheme: 'light' | 'dark' =
@@ -81,18 +83,6 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
           });
         }
         break;
-      case 'WHITEBOARD_IMPORT_FILES':
-        if (Array.isArray(msg.pages)) {
-          void onCommitEdit({
-            kind: 'whiteboard_import_files',
-            pages: msg.pages as Array<{
-              id: string;
-              name: string;
-              scene: Record<string, unknown>;
-            }>,
-          });
-        }
-        break;
       case 'WHITEBOARD_TOGGLE_PIN':
         onTogglePinMode?.();
         break;
@@ -100,6 +90,9 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
         if (msg.anchor && typeof msg.anchor === 'object') {
           onRequestComment(msg.anchor as CommentAnchor);
         }
+        break;
+      case 'OPEN_COMMENT':
+        if (typeof msg.commentId === 'string') onOpenComment(msg.commentId);
         break;
     }
   };

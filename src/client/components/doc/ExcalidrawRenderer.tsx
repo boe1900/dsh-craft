@@ -10,10 +10,11 @@ export const ExcalidrawRenderer: React.FC<{
   scene: Record<string, unknown>;
   frameId?: string;
   title?: string;
+  controls?: boolean;
   onOpenFull?: () => void;
   onCommentElement?: (id: string, label: string) => void;
   commentedElementIds?: ReadonlySet<string>;
-}> = ({ scene, frameId, title, onOpenFull, onCommentElement, commentedElementIds }) => {
+}> = ({ scene, frameId, title, controls = true, onOpenFull, onCommentElement, commentedElementIds }) => {
   const [commentMode, setCommentMode] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
@@ -41,7 +42,7 @@ export const ExcalidrawRenderer: React.FC<{
           {title ?? 'Whiteboard'}
           {frameId && <span className="adk-badge" style={{ marginLeft: 8 }}>{frameId}</span>}
         </span>
-        <div style={{ display: 'flex', gap: 4 }}>
+        {controls && <div style={{ display: 'flex', gap: 4 }}>
           {onCommentElement && (
             <button
               type="button"
@@ -70,7 +71,7 @@ export const ExcalidrawRenderer: React.FC<{
             <IconExpand size={12} />
             {expanded ? '收起高度' : '放大查看'}
           </button>
-        </div>
+        </div>}
       </div>
       <div
         style={{

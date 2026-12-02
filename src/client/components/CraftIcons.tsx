@@ -105,6 +105,14 @@ export const IconPlay: React.FC<IconProps> = ({ size = 14, className }) => (
   </svg>
 );
 
+export const IconPointer: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseSvg(size, className)}><path d="m3 2 10 5-4.6 1.4L7 13 3 2Z" /></svg>
+);
+
+export const IconTextBox: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseSvg(size, className)}><path d="M3 3.5h10M8 3.5v9M5.5 12.5h5" /></svg>
+);
+
 export const IconDownload: React.FC<IconProps> = ({ size = 14, className }) => (
   <svg {...baseSvg(size, className)}>
     <path d="M8 2.5v7.5M5.2 7.4 8 10.2l2.8-2.8M3 13h10" />

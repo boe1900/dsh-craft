@@ -1,6 +1,13 @@
 import React from 'react';
-import type { Slide, SlidesPayload } from '../../shared/schema.js';
+import type { SlidesPayload } from '../../shared/schema.js';
+type Point = [number, number];
+type Stroke = {
+    color: string;
+    points: Point[];
+};
 export type PresenterSyncMessage = {
+    type: 'AUDIENCE_READY' | 'AUDIENCE_LEFT' | 'PRESENTATION_END';
+} | {
     type: 'SYNC_STATE';
     slideIndex: number;
     stepIndex: number;
@@ -13,37 +20,27 @@ export type PresenterSyncMessage = {
 } | {
     type: 'INK_ADD';
     slideId: string;
-    stroke: {
-        color: string;
-        points: Array<[number, number]>;
-    };
+    stroke: Stroke;
 } | {
     type: 'INK_RESET';
     slideId: string;
 };
+export declare function openAudienceWindow(artifact: {
+    id: string;
+    sessionId: string;
+}, index: number, standalone?: boolean): Window | null;
 interface PresenterViewProps {
     artifactId: string;
     title: string;
     payload: SlidesPayload;
     autoWhiteboards?: Record<string, unknown>;
     role: 'presenter' | 'audience';
+    inline?: boolean;
+    mirror?: boolean;
     initialSlideIndex?: number;
+    onOpenAudience?: (index: number) => Window | null;
+    onSelectSlide?: (slideId: string) => void;
     onClose?: () => void;
 }
-export declare function getSlideMaxSteps(slide: Slide): number;
-export declare const SlideStaticStage: React.FC<{
-    slide: Slide;
-    payload: SlidesPayload;
-    stepIndex: number;
-    autoWhiteboards?: Record<string, unknown>;
-    laser?: {
-        x: number;
-        y: number;
-    } | null;
-    inkStrokes?: Array<{
-        color: string;
-        points: Array<[number, number]>;
-    }>;
-}>;
 export declare const PresenterView: React.FC<PresenterViewProps>;
 export {};

@@ -7,6 +7,7 @@ interface DocumentViewProps {
     autoWhiteboards?: Record<string, unknown>;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
+    onDismissComments: () => void;
     onOpenReferencedArtifact?: (ids: string[], kind: Artifact['payload']['kind']) => Promise<boolean>;
 }
 export declare const DocumentView: React.FC<DocumentViewProps>;

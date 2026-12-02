@@ -2,10 +2,10 @@ export type DocGuideTopic = 'overview' | 'nodes' | 'charts' | 'workflow' | 'all'
 
 const OVERVIEW_GUIDE = `# Document 写作核心规范（Haklex LiteXML + Artideck 范式）
 
-1. **什么时候选 Document（vs Whiteboard / Artboard / Slides / HTML / Verify）**
+1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**
    - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → \`document\`
    - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → \`whiteboard\`（结构稳定后，用 \`document\` 嵌入引用：\`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>\`）
-   - 多视觉方向/UI 排版选择 → \`artboard\`；单个交互组件调参 → \`html\`；演示演讲 → \`slides\`；实测证据汇总 → \`verify\`
+   - 单个交互组件调参 → \`html\`；演示演讲 → \`slides\`
 
 2. **高表现力文档结构节奏**
    - \`<h1>\` 标题 → 简洁导语 \`<p>\` → 顶置 \`<alert type="note">\` 或 \`<banner type="info">\`（放跨产物 \`<ref>\` 与关键决策摘要）
@@ -49,7 +49,7 @@ const NODES_GUIDE = `# LiteXML 节点速查表
   \`<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>\`
 - 跨产物引用与嵌入式白板：
   \`<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>\`
-  \`<ref artboard="ui-options" group="layout" />\`、\`<ref document="other-doc" block="blk-id" />\`、\`<ref slides="deck-1" />\`、\`<ref verify="ver-1" />\`
+  \`<ref document="other-doc" block="blk-id" />\`、\`<ref slides="deck-1" />\`
 - 待补全占位：
   \`<pending intent="待补充真实压测指标与回滚验证输出" />\``;
 
@@ -87,11 +87,15 @@ const CHARTS_GUIDE = `# <chart> ChartSpec 完整规范（注意使用 series[].k
 
 const WORKFLOW_GUIDE = `# 文档增量修改与协同闭环工作流
 
-1. **Block ID 守则**：
+1. **从文件起稿和发布**
+   - 新长文调用 \`artifact_create\`，传标题、\`payload: { kind: "document" }\` 和短 \`outline\`。
+   - 用宿主文件工具把正文写到 \`draftXmlPath\`，从 \`xmlPath\` 读取已发布正文与块 ID。
+   - 用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布一组可读内容。用返回的 \`rev\` 继续。收到版本冲突时先读取并合并最新版本。
+2. **Block ID 守则**
    - 新建文档块时可省略 \`id\`，由引擎分配稳定 \`blockId\`。
-   - 后续修改必须先调用 \`artifact_get\` 读出最新状态、\`snapshotRev\`、\`pendingHumanChanges\` 与 \`comments\`，再调用 \`artifact_patch_doc\`（按 \`blockId\` 执行 \`replace\` / \`insertAfter\` / \`delete\`）。
+   - 收到用户反馈或版本冲突时，先调用 \`artifact_get\` 读出最新状态、\`snapshotRev\`、\`pendingHumanChanges\` 与 \`comments\`，再调用 \`artifact_patch_doc\`（按 \`blockId\` 执行 \`replace\` / \`insertAfter\` / \`delete\`）。
    - 保留原有 \`id\` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。
-2. **问询（Ask）与批注闭环**：
+3. **问询（Ask）与批注闭环**
    - 收到 \`[Craft 反馈]\` 后，确认用户已选择的 \`<ask>\` 选项与批注诉求。
    - 修改对应段落后，在 \`artifact_patch_doc\` 中通过 \`noteAsks\` 标记已消费的 \`askId\`，并通过 \`replyToComments\` 或 \`artifact_resolve_comments\` 回复说明具体改了什么并关闭线程。
    - 严禁替用户编造未提交的 \`<ask>\` 选择或验收结论。`;

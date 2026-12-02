@@ -133,7 +133,6 @@ export declare const TweakManifestSchema: z.ZodObject<{
         section?: string | undefined;
     }>]>>;
 }, "strip", z.ZodTypeAny, {
-    version: 1;
     controls: Record<string, {
         type: "color";
         default: string;
@@ -176,6 +175,7 @@ export declare const TweakManifestSchema: z.ZodObject<{
         label?: string | undefined;
         section?: string | undefined;
     }>;
+    version: 1;
 }, {
     controls: Record<string, {
         type: "color";

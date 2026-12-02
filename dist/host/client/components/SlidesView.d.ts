@@ -8,6 +8,7 @@ interface SlidesViewProps {
     onTogglePinMode: () => void;
     onToggleAdjustments: () => void;
     autoWhiteboards?: Record<string, unknown>;
+    standalone?: boolean;
     selectedSlideId: string | null;
     selectedBlockId: string | null;
     onSelectSlide: (slideId: string) => void;

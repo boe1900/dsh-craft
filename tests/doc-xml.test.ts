@@ -241,6 +241,14 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
       },
     });
     expect(afterEdit.pendingHumanChanges.some((c) => c.targetType === 'whiteboard_scene')).toBe(true);
+    const anchor = { kind: 'whiteboard_node', pageId: 'main', elementId: 'n-edge', x: 92, y: 125 } as const;
+    await store.addComment({
+      artifactId: wb.id,
+      expectedRev: afterEdit.rev,
+      anchor,
+      body: 'Check the edge node',
+    });
+    expect((await store.require(wb.id)).comments[0]?.anchor).toEqual(anchor);
   });
 
   it('preserves untouched XML losslessly on block edit, uses compact diff ledger, tolerates dirty < / &, and enforces URI/SVG sanitization', async () => {

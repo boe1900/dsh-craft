@@ -92,11 +92,6 @@ body,
   background: var(--dsh-surface-2);
 }
 
-.dsh-btn-ghost {
-  border-color: transparent;
-  background: transparent;
-}
-
 .dsh-btn-primary {
   background: #18181b;
   color: #ffffff;
@@ -129,41 +124,6 @@ body,
   background: var(--dsh-surface);
   color: inherit;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-
-.dsh-menu {
-  position: absolute;
-  top: 34px;
-  right: 0;
-  z-index: 60;
-  min-width: 168px;
-  padding: 4px;
-  border-radius: 10px;
-  border: 1px solid var(--dsh-border);
-  background: var(--dsh-surface);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dsh-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 6px 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dsh-menu-item:hover {
-  background: var(--dsh-surface-2);
 }
 
 /* ── Document Scroll & 3-Column Responsive Layout ────────────────────── */
@@ -225,23 +185,6 @@ body,
     column-gap: 20px;
   }
 
-  .dsh-doc-toc {
-    grid-column: 1;
-    grid-row: 2;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: 100%;
-    max-width: 148px;
-    overflow: hidden;
-    position: sticky;
-    top: 66px;
-    align-self: start;
-    justify-self: end;
-    padding: 36px 4px 0 14px;
-    box-sizing: border-box;
-  }
-
   .dsh-haklex-editor > .rich-editor__content-wrapper {
     grid-column: 2;
     grid-row: 2;
@@ -259,10 +202,29 @@ body,
   }
 }
 
+@container dsh-doc (min-width: 1200px) {
+  .dsh-doc-toc {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 36px;
+    position: sticky;
+    top: 66px;
+    align-self: start;
+    justify-self: end;
+    margin: 36px 18px 0 0;
+    max-height: calc(100vh - 86px);
+    overflow: auto;
+  }
+}
+
 .dsh-toc-line {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 22px;
   padding: 3px 0;
   border: 0;
   background: transparent;
@@ -298,18 +260,15 @@ body,
 }
 
 .dsh-toc-label {
-  opacity: 0;
+  display: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 110px;
-  transition: opacity 0.15s ease;
-  pointer-events: none;
 }
 
-.dsh-doc-toc:hover .dsh-toc-label,
-.dsh-toc-line[aria-current="location"] .dsh-toc-label {
-  opacity: 0.92;
+@container dsh-doc (min-width: 2080px) {
+  .dsh-doc-toc { width: 220px; }
+  .dsh-toc-label { display: block; }
 }
 
 /* Hover Block Comment Button */
@@ -336,22 +295,26 @@ body,
 }
 
 /* Floating Toolbar Comment Action */
-.dsh-float-comment-btn {
+.dsh-selection-comment-btn {
+  position: fixed;
+  z-index: 40;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 26px;
   padding: 0 9px;
   border-radius: 6px;
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--dsh-border);
+  background: var(--dsh-surface);
   color: var(--dsh-accent);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
-.dsh-float-comment-btn:hover {
+.dsh-selection-comment-btn:hover {
   background: var(--dsh-accent-soft);
 }
 
@@ -553,6 +516,10 @@ body,
   border-radius: 6px;
 }
 
+::highlight(craft-comment) {
+  background: rgba(245, 166, 36, 0.3);
+}
+
 /* Whiteboard Fullstage */
 .dsh-wb-stage {
   flex: 1 1 auto;
@@ -567,4 +534,20 @@ body,
   z-index: 35;
   cursor: crosshair;
   background: rgba(201, 100, 59, 0.04);
+}
+
+.dsh-wb-comment-pin {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  transform: translate(4px, -50%);
+  border: 1px solid var(--dsh-border);
+  border-radius: 50%;
+  background: var(--dsh-surface);
+  color: var(--dsh-accent);
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
 }

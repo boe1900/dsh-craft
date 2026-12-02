@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   listArtifactsOnDisk,
+  artifactDirPath,
   readArtifactAsync,
   readArtifactSync,
   writeArtifactSplitAtomic,
@@ -12,6 +13,7 @@ import { parseVerifyXml, serializeVerifyToXml } from '../shared/verify-xml.js';
 import { parseTweaksFromHtml, resolveTweakValues } from '../shared/tweaks.js';
 import {
   ArtifactSchema,
+  SlideBlockSchema,
   type Artifact,
   type ArtifactPayload,
   type ArtifactPayloadInput,
@@ -71,16 +73,24 @@ export interface StoreListener {
 }
 
 export class ArtifactStore {
+  readonly workspaceDir: string;
   private readonly rootDir: string;
   private readonly cache = new Map<string, Artifact>();
   private readonly listeners = new Set<StoreListener>();
+  private readonly documentWrites = new Map<string, Promise<void>>();
 
   constructor(workspaceRoot: string, artifactsSubdir = '.dsh-artifacts') {
-    this.rootDir = path.resolve(workspaceRoot, artifactsSubdir);
+    this.workspaceDir = path.resolve(workspaceRoot);
+    this.rootDir = path.resolve(this.workspaceDir, artifactsSubdir);
   }
 
   get baseDir(): string {
     return this.rootDir;
+  }
+
+  documentPaths(artifactId: string): { xmlPath: string; draftXmlPath: string } {
+    const dir = artifactDirPath(this.rootDir, 'document', artifactId);
+    return { xmlPath: path.join(dir, 'doc.xml'), draftXmlPath: path.join(dir, 'draft.xml') };
   }
 
   onUpdate(listener: StoreListener): () => void {
@@ -106,6 +116,7 @@ export class ArtifactStore {
   };
 
   async read(artifactId: string): Promise<Artifact | undefined> {
+    await this.documentWrites.get(artifactId);
     const parsed = await readArtifactAsync(this.rootDir, artifactId);
     if (parsed) this.cache.set(artifactId, parsed);
     return parsed;
@@ -121,11 +132,34 @@ export class ArtifactStore {
     return listArtifactsOnDisk(this.rootDir, sessionId);
   }
 
-  private async writeAtomic(artifact: Artifact): Promise<Artifact> {
-    const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact);
-    this.cache.set(normalized.id, normalized);
-    this.emitUpdate(normalized);
-    return normalized;
+  private async writeAtomic(artifact: Artifact, expectedRev?: number | null): Promise<Artifact> {
+    const save = async () => {
+      const normalized = await writeArtifactSplitAtomic(this.rootDir, artifact);
+      this.cache.set(normalized.id, normalized);
+      this.emitUpdate(normalized);
+      return normalized;
+    };
+    if (artifact.payload.kind !== 'document' || expectedRev === undefined) return save();
+
+    const queued = this.documentWrites.get(artifact.id) ?? Promise.resolve();
+    const write = queued.then(async () => {
+      const latest = await readArtifactAsync(this.rootDir, artifact.id);
+      if (expectedRev === null && latest) {
+        throw new Error(`Artifact "${artifact.id}" already exists. Update it with artifact_patch_doc.`);
+      }
+      if (expectedRev !== null && latest?.rev !== expectedRev) {
+        if (!latest) throw new Error(`Artifact "${artifact.id}" no longer exists.`);
+        throw new ConflictError(`Document "${artifact.id}" changed. Expected revision ${expectedRev}, found ${latest.rev}.`, latest);
+      }
+      return save();
+    });
+    const done = write.then(() => {}, () => {});
+    this.documentWrites.set(artifact.id, done);
+    try {
+      return await write;
+    } finally {
+      if (this.documentWrites.get(artifact.id) === done) this.documentWrites.delete(artifact.id);
+    }
   }
 
   private finalizeAgentArtifact(artifact: Artifact): Artifact {
@@ -271,7 +305,7 @@ export class ArtifactStore {
       comments: [],
     });
     const finalized = this.finalizeAgentArtifact(initial);
-    const saved = await this.writeAtomic(finalized);
+    const saved = await this.writeAtomic(finalized, null);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
   }
 
@@ -304,7 +338,7 @@ export class ArtifactStore {
       agentAckedSeq: current.humanEditSeq,
       comments: current.comments.map((c) => (c.unreadByAgent ? { ...c, unreadByAgent: false } : c)),
     };
-    const saved = await this.writeAtomic(updated);
+    const saved = await this.writeAtomic(updated, current.rev);
     return {
       artifact: saved,
       snapshotRev: saved.rev,
@@ -495,7 +529,8 @@ export class ArtifactStore {
 
   async patchDoc(input: {
     artifactId: string;
-    ops: DocPatchOp[];
+    ops?: DocPatchOp[];
+    xml?: string;
     noteAsks?: Array<{ blockId: string; askId: string }>;
     replyToComments?: CommentReplyInput[];
     snapshotRev?: number;
@@ -505,16 +540,25 @@ export class ArtifactStore {
     if (current.payload.kind !== 'document') {
       throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not document.`);
     }
+    if (input.xml !== undefined && input.snapshotRev !== current.rev) {
+      throw new ConflictError(
+        `Document "${input.artifactId}" changed. Review revision ${current.rev} and merge it into the draft before publishing.`,
+        current,
+      );
+    }
 
     const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
     if (unconsumed.length > 0 && !input.overwriteReason) {
       throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
     }
 
-    const blocks = [...current.payload.blocks];
+    const blocks = input.xml === undefined ? [...current.payload.blocks] : parseDocXml(input.xml).blocks;
+    if (input.xml !== undefined && new Set(blocks.map((block) => block.blockId)).size !== blocks.length) {
+      throw new Error('Document XML contains duplicate block IDs.');
+    }
     const overwriteWarnings: DiagnosticItem[] = [];
 
-    for (const op of input.ops) {
+    for (const op of input.ops ?? []) {
       if (op.op === 'replace') {
         const idx = blocks.findIndex((b) => b.blockId === op.block.blockId);
         if (idx === -1) throw new Error(`Document block "${op.block.blockId}" not found.`);
@@ -588,7 +632,7 @@ export class ArtifactStore {
         ...current.payload,
         kind: 'document',
         blocks,
-        xml: serializeDocToXml(blocks),
+        xml: input.xml !== undefined && !input.noteAsks?.length ? input.xml : serializeDocToXml(blocks),
       },
       comments: updatedComments,
     });
@@ -596,7 +640,7 @@ export class ArtifactStore {
       next.diagnostics.staticIssues.push(...overwriteWarnings);
     }
 
-    const saved = await this.writeAtomic(next);
+    const saved = await this.writeAtomic(next, current.rev);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
   }
 
@@ -749,7 +793,7 @@ export class ArtifactStore {
       updatedAt: new Date().toISOString(),
       comments: updatedComments,
     };
-    return this.writeAtomic(next);
+    return this.writeAtomic(next, current.rev);
   }
 
   async applyUserEdit(req: UserEditOperation): Promise<Artifact> {
@@ -809,13 +853,28 @@ export class ArtifactStore {
           return { ...s, ...m.patch };
         }),
       };
+    } else if (m.kind === 'slides_block_add' && current.payload.kind === 'slides') {
+      const block = SlideBlockSchema.parse(m.block);
+      const slide = current.payload.slides.find((item) => item.slideId === m.slideId);
+      if (!slide || slide.blocks.some((item) => item.blockId === block.blockId)) {
+        throw new Error('Slide is missing or block ID is already used.');
+      }
+      if (!slide.free) recordChange('slide', slide.slideId, 'free', slide.free, true);
+      recordChange('slide_block', `${slide.slideId}:${block.blockId}`, 'add', undefined, block);
+      nextPayload = {
+        ...current.payload,
+        slides: current.payload.slides.map((item) =>
+          item === slide ? { ...item, free: true, blocks: [...item.blocks, block] } : item),
+      };
     } else if (m.kind === 'slides_block_edit' && current.payload.kind === 'slides') {
       nextPayload = {
         ...current.payload,
         slides: current.payload.slides.map((s) => {
           if (s.slideId !== m.slideId) return s;
+          if (m.free && !s.free) recordChange('slide', s.slideId, 'free', s.free, true);
           return {
             ...s,
+            ...(m.free ? { free: true } : {}),
             blocks: s.blocks.map((b) => {
               if (b.blockId !== m.blockId) return b;
               for (const [k, v] of Object.entries(m.patch)) {
@@ -969,13 +1028,6 @@ export class ArtifactStore {
           p.id === m.pageId ? { ...p, scene: m.scene } : p,
         ),
       };
-    } else if (m.kind === 'whiteboard_import_files' && current.payload.kind === 'whiteboard') {
-      recordChange('whiteboard_scene', current.id, 'pages', undefined, m.pages.map((p) => p.id));
-      nextPayload = {
-        ...current.payload,
-        activePageId: m.pages[0]?.id ?? current.payload.activePageId,
-        pages: m.pages,
-      };
     } else if (m.kind === 'html_control_state' && current.payload.kind === 'html') {
       nextPayload = {
         ...current.payload,
@@ -1061,7 +1113,7 @@ export class ArtifactStore {
         staticIssues,
       },
     };
-    return this.writeAtomic(next);
+    return this.writeAtomic(next, current.rev);
   }
 
   async addComment(input: {
@@ -1097,7 +1149,7 @@ export class ArtifactStore {
       lastEditedBy: 'user',
       updatedAt: now,
       comments: [...current.comments, pin],
-    });
+    }, current.rev);
   }
 
   async replyCommentAsUser(input: {
@@ -1134,7 +1186,7 @@ export class ArtifactStore {
       lastEditedBy: 'user',
       updatedAt: now,
       comments,
-    });
+    }, current.rev);
   }
 
   async applyFeedbackSubmission(req: SubmitFeedbackRequest): Promise<Artifact> {
@@ -1210,7 +1262,7 @@ export class ArtifactStore {
       payload,
       comments,
     };
-    return this.writeAtomic(working);
+    return this.writeAtomic(working, req.expectedRev);
   }
 
   async reportRuntimeDiagnostics(req: ReportRuntimeDiagnosticsRequest): Promise<Artifact> {
@@ -1227,7 +1279,7 @@ export class ArtifactStore {
         browserCheckedRev: req.rev,
       },
     };
-    return this.writeAtomic(next);
+    return this.writeAtomic(next, current.rev);
   }
 }
 

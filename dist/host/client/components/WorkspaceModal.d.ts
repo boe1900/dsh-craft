@@ -5,6 +5,7 @@ export interface WorkspaceSurfaceProps {
     artifactId: string;
     compact?: boolean;
     standalone?: boolean;
+    audienceSlideIndex?: number;
     onClose?: () => void;
     onExpandModal?: () => void;
 }

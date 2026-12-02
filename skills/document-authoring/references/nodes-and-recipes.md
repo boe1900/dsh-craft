@@ -139,7 +139,6 @@ export function clampThreshold(ms: number): number {
 <p><ref whiteboard="pulsewatch-topology" frame="f-pipeline" embed="true">核心链路拓扑</ref></p>
 
 <!-- Inline links to other artifacts or sections -->
-<p>参考界面方案 <ref artboard="pulsewatch-screens" group="alert-policy">告警策略稿</ref> 与 <ref verify="pulsewatch-verify" />。</p>
 
 <!-- Explicit placeholder while draft is incomplete -->
 <pending intent="待补充 50k QPS 下的内存占用压测表" />

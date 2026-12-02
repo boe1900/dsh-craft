@@ -4,8 +4,9 @@ interface PinOverlayProps {
     comments: CommentPin[];
     pendingAnchor: CommentAnchor | null;
     onCancelPending: () => void;
-    onCreateComment: (anchor: CommentAnchor, body: string) => Promise<void>;
-    onReplyComment: (commentId: string, body: string) => Promise<void>;
+    focusedCommentId?: string;
+    onCreateComment: (anchor: CommentAnchor, body: string) => Promise<boolean>;
+    onReplyComment: (commentId: string, body: string) => Promise<boolean>;
 }
 export declare const PinOverlay: React.FC<PinOverlayProps>;
 export {};

@@ -1,0 +1,22 @@
+import React from 'react';
+import type { Slide, SlideBlock, SlidesPayload } from '../../shared/schema.js';
+export declare const SLIDE_WIDTH = 1280;
+export declare function getSlideHeight(payload: SlidesPayload): number;
+export declare function getSlideMaxSteps(slide: Slide): number;
+type SlideStageProps = {
+    slide: Slide;
+    payload: SlidesPayload;
+    stepIndex: number;
+    autoWhiteboards?: Record<string, unknown>;
+    pageNumber?: number;
+    canvasRef?: React.Ref<HTMLDivElement>;
+    scale?: number;
+    onClick?: React.MouseEventHandler<HTMLDivElement>;
+    onOpenReferencedArtifact?: (artifactId: string) => void;
+    cursor?: React.CSSProperties['cursor'];
+    blockProps?: (block: SlideBlock) => React.HTMLAttributes<HTMLDivElement>;
+    renderBlock?: (block: SlideBlock, content: React.ReactNode) => React.ReactNode;
+    children?: React.ReactNode;
+};
+export declare const SlideStaticStage: React.FC<SlideStageProps>;
+export {};

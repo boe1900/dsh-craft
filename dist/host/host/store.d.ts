@@ -18,11 +18,17 @@ export interface StoreListener {
     (artifact: Artifact): void;
 }
 export declare class ArtifactStore {
+    readonly workspaceDir: string;
     private readonly rootDir;
     private readonly cache;
     private readonly listeners;
+    private readonly documentWrites;
     constructor(workspaceRoot: string, artifactsSubdir?: string);
     get baseDir(): string;
+    documentPaths(artifactId: string): {
+        xmlPath: string;
+        draftXmlPath: string;
+    };
     onUpdate(listener: StoreListener): () => void;
     private emitUpdate;
     private lookupSync;
@@ -68,7 +74,8 @@ export declare class ArtifactStore {
     }>;
     patchDoc(input: {
         artifactId: string;
-        ops: DocPatchOp[];
+        ops?: DocPatchOp[];
+        xml?: string;
         noteAsks?: Array<{
             blockId: string;
             askId: string;

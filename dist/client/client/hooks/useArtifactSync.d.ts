@@ -406,6 +406,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                textOffset?: number | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;
@@ -805,6 +806,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                textOffset?: number | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;
@@ -1200,6 +1202,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                textOffset?: number | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;
@@ -1595,6 +1598,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 kind: "block";
                 blockId: string;
                 quote?: string | undefined;
+                textOffset?: number | undefined;
                 target?: {
                     kind: "mermaid";
                     elementId: string;

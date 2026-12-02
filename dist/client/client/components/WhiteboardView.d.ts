@@ -7,6 +7,7 @@ interface WhiteboardViewProps {
     pinMode: boolean;
     onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
     onRequestComment: (anchor: CommentAnchor) => void;
+    onOpenComment: (commentId: string) => void;
     onTogglePinMode?: () => void;
 }
 export declare const WhiteboardView: React.FC<WhiteboardViewProps>;

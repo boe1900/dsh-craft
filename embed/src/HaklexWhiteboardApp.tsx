@@ -1,14 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   convertSkeletons,
   createWhiteboardStore,
   exportToSvg,
+  getElementBounds,
+  hitTestElement,
+  sceneToScreen,
+  screenToScene,
+  useStore,
   type ExcalidrawElement,
   type SkeletonElement,
   WhiteboardEditor,
 } from '@haklex/rich-ext-whiteboard/editor';
 import { WhiteboardConfigProvider } from '@haklex/rich-ext-whiteboard';
-import { Download, FileUp, MessageSquare, Plus } from 'lucide-react';
+import { Download, MessageSquare, Plus } from 'lucide-react';
 import {
   type EmbedWhiteboardPage,
   postToParent,
@@ -80,31 +85,44 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.artifactId, activePage.id],
   );
+  const viewport = useStore(store, (s) => s.viewport);
+  const elements = useStore(store, (s) => s.elements);
 
-  const [notice, setNotice] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastRemoteSceneJsonRef = useRef<string>(JSON.stringify(activePage.scene ?? {}));
+  const lastRemoteSceneRef = useRef({ store, json: JSON.stringify(activePage.scene) });
+  const applyingRemoteRef = useRef(false);
 
   useEffect(() => {
-    const incomingJson = JSON.stringify(activePage.scene ?? {});
-    if (incomingJson === lastRemoteSceneJsonRef.current) return;
-    lastRemoteSceneJsonRef.current = incomingJson;
+    const incomingJson = JSON.stringify(activePage.scene);
+    const previous = lastRemoteSceneRef.current;
+    lastRemoteSceneRef.current = { store, json: incomingJson };
+    if (previous.store !== store || incomingJson === previous.json) return;
     const rawElements = Array.isArray((normalizedActiveScene as { elements?: unknown[] }).elements)
       ? ((normalizedActiveScene as { elements: ExcalidrawElement[] }).elements)
       : [];
-    store.applyRemote({ elements: rawElements });
+    applyingRemoteRef.current = true;
+    try {
+      store.applyRemote({ elements: rawElements });
+    } finally {
+      applyingRemoteRef.current = false;
+    }
   }, [activePage.scene, normalizedActiveScene, store]);
 
   useEffect(() => {
+    let saved = store.getState();
     const unsubscribe = store.subscribe(() => {
       if (store.isTransient()) return;
+      const current = store.getState();
+      if (current.elements === saved.elements && current.files === saved.files) return;
+      saved = current;
+      if (applyingRemoteRef.current) return;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
         const scene = store.getScene() as Record<string, unknown>;
         const nextJson = JSON.stringify(scene);
-        if (nextJson === lastRemoteSceneJsonRef.current) return;
-        lastRemoteSceneJsonRef.current = nextJson;
+        if (nextJson === lastRemoteSceneRef.current.json) return;
+        lastRemoteSceneRef.current = { store, json: nextJson };
         postToParent({
           source: 'dsh-craft-embed',
           type: 'WHITEBOARD_SCENE_UPDATE',
@@ -118,36 +136,6 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [store, activePage.id]);
-
-  const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (files.length === 0) return;
-
-    const imported: EmbedWhiteboardPage[] = [];
-    for (const f of files) {
-      try {
-        const parsed = JSON.parse(await f.text()) as Record<string, unknown>;
-        const base = f.name.replace(/\.(excalidraw|json)$/i, '') || `page-${imported.length + 1}`;
-        imported.push({
-          id: base.toLowerCase().replace(/[^a-z0-9_-]/g, '-'),
-          name: base,
-          scene: parsed,
-        });
-      } catch (err) {
-        setNotice(`导入 ${f.name} 失败: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-
-    if (imported.length > 0) {
-      postToParent({
-        source: 'dsh-craft-embed',
-        type: 'WHITEBOARD_IMPORT_FILES',
-        pages: imported,
-      });
-      setNotice(`已导入 ${imported.length} 页`);
-    }
-  };
 
   const handleExportExcalidraw = () => {
     const scene = store.getScene();
@@ -219,22 +207,9 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
               <Plus size={12} />
               新页
             </button>
-            {notice && <span className="dsh-badge">{notice}</span>}
           </div>
 
           <div className="dsh-embed-actions">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept=".excalidraw,.json,application/json"
-              style={{ display: 'none' }}
-              onChange={(e) => void handleImportFiles(e)}
-            />
-            <button type="button" className="dsh-btn" onClick={() => fileInputRef.current?.click()}>
-              <FileUp size={12} />
-              导入 .excalidraw
-            </button>
             <button type="button" className="dsh-btn" onClick={handleExportExcalidraw}>
               <Download size={12} />
               .excalidraw
@@ -259,6 +234,7 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
 
         <div className="dsh-wb-stage">
           <WhiteboardEditor
+            key={activePage.id}
             store={store}
             theme={state.theme}
             toolbar="inline"
@@ -272,22 +248,48 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
             }}
           />
 
+          {!state.pinMode && state.comments.map((comment) => {
+            const anchor = comment.anchor;
+            if (comment.status !== 'open' || anchor.kind !== 'whiteboard_node' || anchor.pageId !== activePage.id) return null;
+            const element = elements.find((item) => item.id === anchor.elementId && !item.isDeleted);
+            const bounds = element && getElementBounds(element);
+            const x = bounds?.[2] ?? anchor.x;
+            const y = bounds?.[1] ?? anchor.y;
+            if (typeof x !== 'number' || typeof y !== 'number') return null;
+            const [left, top] = sceneToScreen([x, y], viewport);
+            return (
+              <button
+                key={comment.id}
+                type="button"
+                className="dsh-wb-comment-pin"
+                style={{ left, top }}
+                aria-label={`批注：${comment.body}`}
+                onClick={() => postToParent({ source: 'dsh-craft-embed', type: 'OPEN_COMMENT', commentId: comment.id })}
+              >
+                <MessageSquare size={13} />
+              </button>
+            );
+          })}
+
           {state.pinMode && (
             <div
               className="dsh-wb-pin-overlay"
               title="点击画布位置添加批注"
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                const selectedIds = Array.from(store.getState().selectedIds);
+                const point = screenToScene([e.clientX - rect.left, e.clientY - rect.top], viewport);
+                const element = [...elements].reverse().find(
+                  (item) => !item.isDeleted && hitTestElement(item, point, 6 / viewport.zoom),
+                );
                 postToParent({
                   source: 'dsh-craft-embed',
                   type: 'REQUEST_COMMENT',
                   anchor: {
-                    kind: 'whiteboard',
+                    kind: 'whiteboard_node',
                     pageId: activePage.id,
-                    elementId: selectedIds[0],
-                    xRatio: Number(((e.clientX - rect.left) / Math.max(rect.width, 1)).toFixed(4)),
-                    yRatio: Number(((e.clientY - rect.top) / Math.max(rect.height, 1)).toFixed(4)),
+                    elementId: element?.id,
+                    x: point[0],
+                    y: point[1],
                   },
                 });
               }}

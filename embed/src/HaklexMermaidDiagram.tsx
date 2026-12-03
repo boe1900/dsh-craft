@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from '@haklex/rich-editor';
 import type { MermaidRendererProps } from '@haklex/rich-editor/renderers';
 import { renderMermaid } from '@haklex/rich-renderer-mermaid/utils';
@@ -70,15 +70,18 @@ function prepareDiagram(source: string, scheme: 'light' | 'dark') {
   return { html: diagram.outerHTML, width, height, type };
 }
 
+function readDiagram(source: string, scheme: 'light' | 'dark') {
+  try {
+    return { diagram: prepareDiagram(source, scheme), error: '' };
+  } catch (error) {
+    return { diagram: null, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRendererProps) {
   const scheme = useColorScheme();
-  const { diagram, renderError } = useMemo(() => {
-    try {
-      return { diagram: prepareDiagram(content, scheme), renderError: '' };
-    } catch (error) {
-      return { diagram: null, renderError: error instanceof Error ? error.message : String(error) };
-    }
-  }, [content, scheme]);
+  const { diagram, error: renderError } = useMemo(() => readDiagram(content, scheme), [content, scheme]);
+  const sourceId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -87,31 +90,44 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
   const [title, setTitle] = useState('Mermaid');
   const [draft, setDraft] = useState(content);
   const [draftBase, setDraftBase] = useState(content);
-  const [error, setError] = useState('');
+  const [draftPreview, setDraftPreview] = useState({ source: content, diagram, error: renderError });
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
   const [fit, setFit] = useState(1);
   const [copyStatus, setCopyStatus] = useState('');
+  const editing = view === 'source';
+  const displayed = editing ? draftPreview.diagram : diagram;
+  const sourceError = draftBase !== content ? '原图已更新。请重新打开源码后合并这次修改。'
+    : draftPreview.source === draft ? draftPreview.error : '';
+
+  useEffect(() => {
+    if (!editing) return;
+    const timer = setTimeout(() => {
+      const next = readDiagram(draft, scheme);
+      setDraftPreview((previous) => ({ source: draft, diagram: next.diagram ?? previous.diagram, error: next.error }));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [draft, editing, scheme]);
 
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage || !diagram || view !== 'preview') return;
+    if (!stage || !displayed || !view) return;
     const update = () => {
       setFit(Math.min(1, Math.max(0.01, Math.min(
-        (stage.clientWidth - 32) / diagram.width,
-        (stage.clientHeight - 32) / diagram.height,
+        (stage.clientWidth - 32) / displayed.width,
+        (stage.clientHeight - 32) / displayed.height,
       ))));
     };
     const observer = new ResizeObserver(update);
     observer.observe(stage);
     update();
     return () => observer.disconnect();
-  }, [diagram, view]);
+  }, [displayed, view]);
 
   const scale = zoom === 'fit' ? fit : zoom;
   const editSource = () => {
     setDraft(content);
     setDraftBase(content);
-    setError('');
+    setDraftPreview({ source: content, diagram, error: renderError });
     setView('source');
   };
   const open = () => {
@@ -125,16 +141,13 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
   };
   const save = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!onContentChange) return;
-    if (draftBase !== content) {
-      setError('原图已更新。请重新打开源码后合并这次修改。');
-      return;
-    }
-    try {
-      renderMermaid(draft.trim(), scheme);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
+    if (!onContentChange || !draft.trim() || sourceError) return;
+    if (draftPreview.source !== draft) {
+      const next = readDiagram(draft, scheme);
+      if (!next.diagram) {
+        setDraftPreview({ ...draftPreview, source: draft, error: next.error });
+        return;
+      }
     }
     if (draft !== content) onContentChange(draft);
     setView('preview');
@@ -170,6 +183,42 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
     },
   };
 
+  const stageScale = editing ? fit : scale;
+  const stage = (
+    <div
+      ref={stageRef}
+      className="dsh-diagram-stage"
+      tabIndex={0}
+      aria-label={editing ? 'Mermaid 实时预览' : 'Mermaid 大图'}
+      onPointerDown={(event) => {
+        drag.current = null;
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        drag.current = {
+          x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft,
+          top: event.currentTarget.scrollTop, moved: false,
+        };
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (!start || event.buttons !== 1) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (!start.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+        if (!start.moved) event.currentTarget.setPointerCapture(event.pointerId);
+        start.moved = true;
+        event.currentTarget.scrollLeft = start.left - dx;
+        event.currentTarget.scrollTop = start.top - dy;
+      }}
+    >
+      {displayed && (
+        <div className="dsh-diagram-large"
+          style={{ width: displayed.width * stageScale, height: displayed.height * stageScale }}
+          inert={editing || undefined}
+          {...(editing ? { dangerouslySetInnerHTML: { __html: displayed.html } } : artwork)} />
+      )}
+    </div>
+  );
+
   return (
     <div className="dsh-diagram" ref={containerRef}>
       {artwork ? (
@@ -193,19 +242,29 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
         drag.current = null;
         setView(null);
       }}>
-        {view === 'source' && (
+        {editing && (
           <form className="dsh-diagram-source" onSubmit={save}>
             <header className="dsh-diagram-bar">
-              <strong>编辑源码</strong>
+              <div className="dsh-diagram-source-title">
+                <strong className="dsh-diagram-title" title={title}>{title}</strong>
+                <span>编辑源码</span>
+              </div>
               <button type="button" className="dsh-btn" onClick={() => {
                 if (diagram) setView('preview');
                 else dialogRef.current?.close();
               }}>取消</button>
-              <button type="submit" className="dsh-btn dsh-btn-primary" disabled={!draft.trim()}>保存</button>
+              <button type="submit" className="dsh-btn dsh-btn-primary" disabled={!draft.trim() || Boolean(sourceError)}>保存</button>
             </header>
-            <textarea autoFocus aria-label="Mermaid 源码" spellCheck={false} value={draft}
-              onChange={(event) => { setDraft(event.target.value); setError(''); }} />
-            {error && <p className="dsh-diagram-error" role="alert">{error}</p>}
+            <div className="dsh-diagram-split">
+              <div className="dsh-diagram-editor">
+                <label htmlFor={sourceId}>Mermaid 源码</label>
+                <textarea id={sourceId} autoFocus spellCheck={false} value={draft}
+                  aria-invalid={Boolean(sourceError)} aria-describedby={sourceError ? `${sourceId}-error` : undefined}
+                  onChange={(event) => setDraft(event.target.value)} />
+                {sourceError && <p id={`${sourceId}-error`} className="dsh-diagram-error" role="alert">{sourceError}</p>}
+              </div>
+              {stage}
+            </div>
           </form>
         )}
         {view === 'preview' && diagram && artwork && (
@@ -226,33 +285,7 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
                 <X size={16} />
               </button>
             </header>
-            <div
-              ref={stageRef}
-              className="dsh-diagram-stage"
-              tabIndex={0}
-              aria-label="Mermaid 大图"
-              onPointerDown={(event) => {
-                drag.current = null;
-                if (event.pointerType !== 'mouse' || event.button !== 0) return;
-                drag.current = {
-                  x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft,
-                  top: event.currentTarget.scrollTop, moved: false,
-                };
-              }}
-              onPointerMove={(event) => {
-                const start = drag.current;
-                if (!start || event.buttons !== 1) return;
-                const dx = event.clientX - start.x;
-                const dy = event.clientY - start.y;
-                if (!start.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
-                if (!start.moved) event.currentTarget.setPointerCapture(event.pointerId);
-                start.moved = true;
-                event.currentTarget.scrollLeft = start.left - dx;
-                event.currentTarget.scrollTop = start.top - dy;
-              }}
-            >
-              <div className="dsh-diagram-large" style={{ width: diagram.width * scale, height: diagram.height * scale }} {...artwork} />
-            </div>
+            {stage}
             <footer className="dsh-diagram-bar dsh-diagram-zoom">
               <button type="button" className="dsh-btn" aria-label="缩小" onClick={() => setZoom(Math.max(0.03, scale / 1.25))}><Minus size={14} /></button>
               <output aria-label="当前缩放">{Math.round(scale * 100)}%</output>

@@ -5,7 +5,7 @@ Pure TypeScript [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek
 ## Install from npm
 
 ```bash
-dsh plugin --profile desktop add @cola1900/dsh-craft
+dsh plugin --profile desktop add @cola1900/dsh-craft@0.9.0
 ```
 
 Use `--profile web` for DSH Web. Restart the profile after installation. If you installed the older unscoped `dsh-craft`, remove it from the same profile with `dsh plugin --profile desktop remove dsh-craft` before installing the scoped package. Craft reads the existing `.dsh-artifacts` directory in each workspace.
@@ -63,6 +63,6 @@ See [dsh_craft_design.md](./dsh_craft_design.md) for the full architecture and p
 
 ## Publish to npm
 
-CI builds, tests and uploads the installable npm tarball. For the first version, verify the tarball, upload it with `npm stage publish ./cola1900-dsh-craft-0.9.1.tgz --access public` and approve it in npm's Staged Packages tab.
+CI builds, tests and uploads the installable npm tarball. For a manual release, verify the tarball, submit it with `npm stage publish <tarball> --access public` using npm 11.15 or later and approve it in npm's Staged Packages tab.
 
 In the npm package settings, add a GitHub Actions trusted publisher for `boe1900/dsh-craft` and `publish.yml`, leave the environment empty and allow direct publishing. For subsequent versions, commit the version bump and publish a GitHub Release with a matching tag such as `v0.9.2`. The release workflow builds, tests and publishes the verified tarball with npm provenance. The workflow can also be run manually against a matching tag.

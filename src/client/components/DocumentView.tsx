@@ -11,16 +11,24 @@ import { IconClose } from './CraftIcons.js';
 import { ExcalidrawRenderer } from './doc/ExcalidrawRenderer.js';
 import { HaklexEmbedFrame } from './HaklexEmbedFrame.js';
 
+export interface DocumentCommentPosition {
+  commentId: string;
+  point: { x: number; y: number } | null;
+}
+
 interface DocumentViewProps {
   artifact: Artifact;
   payload: DocumentPayload;
   standalone: boolean;
   commentPanelOpen: boolean;
+  focusedCommentId?: string;
+  focusedCommentBlockId?: string;
   frameRef: { current: HTMLIFrameElement | null };
   autoWhiteboards?: Record<string, unknown>;
   onCommitEdit: (mutation: UserEditOperation['mutation']) => Promise<Artifact | null>;
   onRequestComment: (anchor: CommentAnchor) => void;
-  onOpenComment: (commentId: string) => void;
+  onOpenComment: (commentId: string, blockId?: string) => void;
+  onCommentPosition: (position: DocumentCommentPosition) => void;
   onDismissComments: () => void;
   onOpenReferencedArtifact?: (
     ids: string[],
@@ -33,11 +41,14 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   payload,
   standalone,
   commentPanelOpen,
+  focusedCommentId,
+  focusedCommentBlockId,
   frameRef,
   autoWhiteboards,
   onCommitEdit,
   onRequestComment,
   onOpenComment,
+  onCommentPosition,
   onDismissComments,
   onOpenReferencedArtifact,
 }) => {
@@ -83,6 +94,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       rev: artifact.rev,
       standalone,
       commentPanelOpen,
+      focusedCommentId,
+      focusedCommentBlockId,
       fragment,
       xml: payload.xml,
       comments: artifact.comments,
@@ -95,6 +108,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       artifact.rev,
       standalone,
       commentPanelOpen,
+      focusedCommentId,
+      focusedCommentBlockId,
       fragment,
       payload.xml,
       artifact.comments,
@@ -163,8 +178,18 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
         onDismissComments();
         break;
       case 'OPEN_COMMENT':
-        if (typeof msg.commentId === 'string') onOpenComment(msg.commentId);
+        if (typeof msg.commentId === 'string') {
+          onOpenComment(msg.commentId, typeof msg.blockId === 'string' ? msg.blockId : undefined);
+        }
         break;
+      case 'DOC_COMMENT_POSITION': {
+        const point = msg.point as DocumentCommentPosition['point'] | undefined;
+        if (typeof msg.commentId === 'string' && msg.commentId === focusedCommentId
+          && (point === null || (point && Number.isFinite(point.x) && Number.isFinite(point.y)))) {
+          onCommentPosition({ commentId: msg.commentId, point });
+        }
+        break;
+      }
       case 'DOC_FOCUS_BLOCK':
         if (standalone && typeof msg.blockId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(msg.blockId)) {
           window.history.replaceState(window.history.state, '', '#' + msg.blockId);

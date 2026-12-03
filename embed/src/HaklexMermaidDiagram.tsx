@@ -163,6 +163,13 @@ export function HaklexMermaidDiagram({ content, onContentChange }: MermaidRender
     const quote = element?.getAttribute('data-mermaid-label')?.slice(0, 240);
     const native = element?.getAttribute('data-mermaid-anchor');
     dialogRef.current?.close();
+    const existing = containerRef.current?.querySelector(
+      `.dsh-diagram-inline [data-mermaid-element="${CSS.escape(elementId)}"][data-commented-diagram]`,
+    )?.getAttribute('data-commented-diagram');
+    if (existing) {
+      postToParent({ source: 'dsh-craft-embed', type: 'OPEN_COMMENT', commentId: existing, blockId });
+      return;
+    }
     postToParent({
       source: 'dsh-craft-embed', type: 'REQUEST_COMMENT',
       anchor: { kind: 'block', blockId, quote, target: { kind: 'mermaid', elementId },

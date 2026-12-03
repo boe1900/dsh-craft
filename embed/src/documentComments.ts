@@ -49,7 +49,7 @@ export function getCommentSelection(root: HTMLElement): { anchor: BlockAnchor; r
   };
 }
 
-export function findCommentTarget(root: HTMLElement, anchor: Record<string, unknown>) {
+export function findCommentTarget(root: HTMLElement, anchor: Record<string, unknown>, preferredBlockId?: string) {
   const { blockId, quote, textOffset } = anchor;
   if (typeof blockId !== 'string') return null;
   const findBlock = (id: string) => root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`);
@@ -72,11 +72,16 @@ export function findCommentTarget(root: HTMLElement, anchor: Record<string, unkn
   }
   if (diagram.success) return { block, element: null, range: null, ranges: [] };
   const selected = DocumentTextRangeSchema.array().safeParse(anchor.textRanges);
-  const ranges = selected.success ? selected.data.flatMap(({ blockId: id, quote: snippet, start }) => {
+  const textRanges = selected.success ? selected.data : [];
+  const ordered = preferredBlockId ? [
+    ...textRanges.filter(({ blockId: id }) => id === preferredBlockId),
+    ...textRanges.filter(({ blockId: id }) => id !== preferredBlockId),
+  ] : textRanges;
+  const ranges = ordered.flatMap(({ blockId: id, quote: snippet, start }) => {
     const element = findBlock(id);
     const range = element && snippet && locateCommentQuote(element, snippet, start);
     return range ? [range] : [];
-  }) : [];
+  });
   if (ranges.length) return { block, element: null, range: ranges[0]!, ranges };
   const range = typeof quote === 'string' && quote
     ? locateCommentQuote(block, quote, typeof textOffset === 'number' ? textOffset : undefined)

@@ -32,11 +32,13 @@ import { AlertEditRenderer } from '@haklex/rich-renderer-alert';
 import { CodeBlockEditRenderer } from '@haklex/rich-renderer-codeblock';
 import { ImageEditRenderer } from '@haklex/rich-renderer-image';
 import { HaklexMermaidDiagram } from './HaklexMermaidDiagram';
+import { getDocumentCommentBlockIds } from '../../src/shared/document-comments.js';
 import { escapeXmlText, parseXmlFragment, preserveUneditedDocXml, type XmlNode } from '../../src/shared/doc-xml.js';
 import type { MermaidRendererProps } from '@haklex/rich-editor/renderers';
 import { Info, MessageSquare, MessageSquarePlus } from 'lucide-react';
 import {
   type DocumentEmbedState,
+  type DocumentCommentLocation,
   type EmbedCommentPin,
   postToParent,
 } from './bridge';
@@ -48,6 +50,8 @@ import {
 
 const REMOTE_DOC_TAG = 'craft-doc-publish';
 const BLOCK_ID_NORMALIZATION_TAG = 'block-id-normalization';
+const COMMENT_BUTTON_SIZE = 30;
+const COMMENT_BUTTON_GAP = 8;
 
 interface HeadingItem {
   blockId: string;
@@ -171,9 +175,8 @@ function extractHeadingsAndAsks(
 
 export const HaklexDocumentApp: React.FC<{
   state: DocumentEmbedState;
-  commentToLocate: Pick<EmbedCommentPin, 'id' | 'anchor'> | null;
-  onLocateComment: (comment: Pick<EmbedCommentPin, 'id' | 'anchor'>) => void;
-}> = ({ state, commentToLocate, onLocateComment }) => {
+  commentToLocate: DocumentCommentLocation | null;
+}> = ({ state, commentToLocate }) => {
   const registry = useMemo(() => createDshLitexmlRegistry(), []);
 
   const initialEditorState = useMemo(() => {
@@ -189,9 +192,9 @@ export const HaklexDocumentApp: React.FC<{
   }, [state.artifactId, registry]);
 
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
-  const [hoverBtn, setHoverBtn] = useState<{ blockId: string; top: number; left: number; edge: number } | null>(
-    null,
-  );
+  const [hoverBtn, setHoverBtn] = useState<{
+    blockId: string; top: number; left: number; gutterLeft: number; gutterTop: number; gutterBottom: number;
+  } | null>(null);
   const [commentSelection, setCommentSelection] = useState<ReturnType<typeof getCommentSelection>>(null);
   const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
   const [activeEditor, setActiveEditor] = useState<LexicalEditor | null>(null);
@@ -205,16 +208,26 @@ export const HaklexDocumentApp: React.FC<{
 
   const editorRef = useRef<LexicalEditor | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const railRef = useRef<HTMLElement>(null);
+  const markersRef = useRef<HTMLDivElement>(null);
   const lastCommittedXmlRef = useRef(state.xml);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const beforeEditXml = useRef<string | undefined>(undefined);
   const blockComments = useMemo(() => state.comments.filter((c) => c.anchor.kind === 'block'), [state.comments]);
-  const focusedComment = commentToLocate && blockComments.some((comment) => comment.id === commentToLocate.id)
-    ? commentToLocate : null;
-  const hoveredComments = hoverBtn ? blockComments.filter((comment) =>
-    comment.status === 'open' && comment.anchor.kind === 'block' && comment.anchor.blockId === hoverBtn.blockId,
-  ) : [];
+  const focusedComment = blockComments.find((comment) => comment.id === state.focusedCommentId);
+  const anchoredComments = useMemo(() => blockComments.filter((comment) => !comment.orphan)
+    .sort((a, b) => Number(a.status === 'resolved') - Number(b.status === 'resolved')
+      || (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)), [blockComments]);
+  const markers = useMemo(() => {
+    const byBlock = new Map<string, EmbedCommentPin[]>();
+    for (const comment of anchoredComments) {
+      for (const blockId of getDocumentCommentBlockIds(comment.anchor)) {
+        const group = byBlock.get(blockId);
+        if (group) group.push(comment);
+        else byBlock.set(blockId, [comment]);
+      }
+    }
+    return byBlock;
+  }, [anchoredComments]);
 
   useEffect(() => {
     if (state.xml === lastCommittedXmlRef.current) return;
@@ -245,7 +258,7 @@ export const HaklexDocumentApp: React.FC<{
 
   useEffect(() => {
     const root = activeEditor?.getRootElement();
-    const target = root && focusedComment && findCommentTarget(root, focusedComment.anchor);
+    const target = root && commentToLocate && findCommentTarget(root, commentToLocate.anchor, commentToLocate.blockId);
     if (!target) return;
     const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
     const rect = (target.element ?? target.range)?.getBoundingClientRect();
@@ -254,7 +267,7 @@ export const HaklexDocumentApp: React.FC<{
     } else {
       target.block.scrollIntoView({ behavior, block: 'center' });
     }
-  }, [activeEditor, editorRootReady, focusedComment]);
+  }, [activeEditor, editorRootReady, commentToLocate]);
 
   useEffect(() => {
     const root = activeEditor?.getRootElement();
@@ -278,20 +291,24 @@ export const HaklexDocumentApp: React.FC<{
     if (!root) return;
     const supportsHighlight = typeof Highlight !== 'undefined';
     const highlight = () => {
-      root.querySelectorAll('[data-commented-block]').forEach((el) => el.removeAttribute('data-commented-block'));
       root.querySelectorAll('[data-focused-comment]').forEach((el) => el.removeAttribute('data-focused-comment'));
       root.querySelectorAll('[data-commented-diagram], [data-focused-diagram]').forEach((el) => {
         el.removeAttribute('data-commented-diagram');
+        el.removeAttribute('data-comment-status');
         el.removeAttribute('data-focused-diagram');
       });
-      const ranges: Range[] = [];
-      for (const { anchor, status } of blockComments) {
-        if (status !== 'open') continue;
+      const ranges: Record<EmbedCommentPin['status'], Range[]> = { open: [], resolved: [] };
+      for (const { id, anchor, status } of anchoredComments) {
         const target = findCommentTarget(root, anchor);
         if (!target) continue;
-        if (target.element) target.element.setAttribute('data-commented-diagram', 'true');
-        else if (target.range && supportsHighlight) ranges.push(...target.ranges);
-        else target.block.setAttribute('data-commented-block', 'true');
+        if (target.element) {
+          if (!target.element.hasAttribute('data-commented-diagram')) {
+            target.element.setAttribute('data-commented-diagram', id);
+            target.element.setAttribute('data-comment-status', status);
+          }
+        } else if (target.range && supportsHighlight) {
+          ranges[status].push(...target.ranges);
+        }
       }
       const focused = focusedComment && findCommentTarget(root, focusedComment.anchor);
       if (focused && focused.element) {
@@ -300,10 +317,13 @@ export const HaklexDocumentApp: React.FC<{
         focused.block.setAttribute('data-focused-comment', 'true');
       }
       if (supportsHighlight) {
-        CSS.highlights.set('craft-comment', new Highlight(...ranges));
+        CSS.highlights.set('craft-comment-resolved', new Highlight(...ranges.resolved));
+        const open = new Highlight(...ranges.open);
+        open.priority = 1;
+        CSS.highlights.set('craft-comment', open);
         if (focused && focused.range) {
           const highlight = new Highlight(...focused.ranges);
-          highlight.priority = 1;
+          highlight.priority = 2;
           CSS.highlights.set('craft-comment-focus', highlight);
         } else {
           CSS.highlights.delete('craft-comment-focus');
@@ -317,61 +337,65 @@ export const HaklexDocumentApp: React.FC<{
     return () => {
       observer.disconnect();
       CSS.highlights?.delete('craft-comment');
+      CSS.highlights?.delete('craft-comment-resolved');
       CSS.highlights?.delete('craft-comment-focus');
     };
-  }, [activeEditor, blockComments, editorRootReady, focusedComment]);
+  }, [activeEditor, anchoredComments, editorRootReady, focusedComment]);
 
   useLayoutEffect(() => {
     const root = activeEditor?.getRootElement();
-    const rail = railRef.current;
-    if (!root || !rail) return;
-    const cards = [...rail.querySelectorAll<HTMLElement>('[data-thread-id]')];
-    const anchors = new Map(blockComments.map(({ id, anchor }) => [id, anchor]));
+    const layer = markersRef.current;
+    if (!root || !layer) return;
+    const buttons = [...layer.querySelectorAll<HTMLButtonElement>('[data-block-marker]')];
     let frame = 0;
-    const layout = () => {
-      if (!rail.offsetWidth) return;
-      const origin = rail.getBoundingClientRect();
-      const positions = cards.flatMap((card) => {
-        const anchor = anchors.get(card.dataset.threadId!);
-        const target = anchor && findCommentTarget(root, anchor);
-        card.hidden = !target;
-        if (!target) return [];
-        const block = target.block.getBoundingClientRect();
-        const text = target.element?.getBoundingClientRect() ?? target.range?.getClientRects()[0];
-        const y = (text ? text.top + text.height / 2 : block.top + Math.min(14, block.height / 2)) - origin.top;
-        return [{ card, x: block.right + 4 - origin.left, y }];
-      }).sort((a, b) => a.y - b.y);
-
-      let nextTop = 0;
-      for (const { card, x, y } of positions) {
-        const top = Math.max(nextTop, y - 16);
-        const rise = top + 16 - y;
-        card.style.setProperty('--thread-top', `${top}px`);
-        card.style.setProperty('--thread-connector', `${x}px`);
-        card.style.setProperty('--thread-connector-top', `${y - top}px`);
-        card.style.setProperty('--thread-connector-length', `${Math.hypot(x, rise)}px`);
-        card.style.setProperty('--thread-connector-angle', `${Math.atan2(rise, -x)}rad`);
-        nextTop = top + card.offsetHeight + 8;
-      }
-      rail.style.setProperty('--threads-height', `${nextTop}px`);
+    const reportPosition = () => {
+      if (!focusedComment || !state.commentPanelOpen) return;
+      const target = findCommentTarget(root, focusedComment.anchor, state.focusedCommentBlockId);
+      const toolbar = scrollRef.current?.querySelector('.dsh-embed-topbar');
+      const top = Math.max(0, toolbar?.getBoundingClientRect().bottom ?? 0);
+      const bottom = document.documentElement.clientHeight;
+      const rects = target?.element ? [target.element.getBoundingClientRect()]
+        : target?.ranges.length ? target.ranges.flatMap((range) => [...range.getClientRects()])
+        : target ? [target.block.getBoundingClientRect()] : [];
+      const visible = rects.find((rect) => rect.bottom > top && rect.top < bottom && rect.width > 0);
+      postToParent({ source: 'dsh-craft-embed', type: 'DOC_COMMENT_POSITION', commentId: focusedComment.id,
+        point: visible ? {
+          x: root.getBoundingClientRect().right + 3,
+          y: (Math.max(visible.top, top) + Math.min(visible.bottom, bottom)) / 2,
+        } : null });
     };
-    const scheduleLayout = () => {
+    const schedulePosition = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(layout);
+      frame = requestAnimationFrame(reportPosition);
     };
-    const sizes = new ResizeObserver(scheduleLayout);
+    const layout = () => {
+      const origin = layer.getBoundingClientRect();
+      for (const button of buttons) {
+        const block = root.querySelector(`[data-block-id="${CSS.escape(button.dataset.blockMarker!)}"]`);
+        const rect = block?.getBoundingClientRect();
+        button.hidden = !rect;
+        if (!rect) continue;
+        const left = Math.min(rect.right + 3, document.documentElement.clientWidth - button.offsetWidth - 1);
+        button.style.left = `${left - origin.left}px`;
+        button.style.top = `${rect.top + Math.min(12, rect.height / 2) - origin.top}px`;
+      }
+      schedulePosition();
+    };
+    const sizes = new ResizeObserver(layout);
     sizes.observe(root);
-    sizes.observe(rail);
-    cards.forEach((card) => sizes.observe(card));
-    const edits = new MutationObserver(scheduleLayout);
+    const edits = new MutationObserver(layout);
     edits.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-block-id'] });
+    window.addEventListener('scroll', schedulePosition, { passive: true, capture: true });
+    window.addEventListener('resize', layout);
     layout();
     return () => {
       sizes.disconnect();
       edits.disconnect();
+      window.removeEventListener('scroll', schedulePosition, true);
+      window.removeEventListener('resize', layout);
       cancelAnimationFrame(frame);
     };
-  }, [activeEditor, blockComments, editorRootReady, state.commentPanelOpen]);
+  }, [activeEditor, markers, editorRootReady, focusedComment, state.commentPanelOpen, state.focusedCommentBlockId]);
 
   useEffect(() => {
     if (!activeEditor) {
@@ -440,7 +464,14 @@ export const HaklexDocumentApp: React.FC<{
 
   useEffect(() => {
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    const clearHover = () => setHoverBtn(null);
+    window.addEventListener('scroll', clearHover, { passive: true });
+    window.addEventListener('resize', clearHover);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('scroll', clearHover);
+      window.removeEventListener('resize', clearHover);
+    };
   }, [handleScroll]);
 
   const handleMainMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -450,27 +481,43 @@ export const HaklexDocumentApp: React.FC<{
     const block = root && findCommentBlock(root, target);
     if (!block?.dataset.blockId) {
       const overButtonGap = hoverBtn
-        && event.clientX >= Math.min(hoverBtn.edge, hoverBtn.left) - 4
-        && event.clientX <= hoverBtn.left + 34
-        && event.clientY >= hoverBtn.top - 8
-        && event.clientY <= hoverBtn.top + 38;
+        && event.clientX >= hoverBtn.gutterLeft
+        && event.clientX <= hoverBtn.left + COMMENT_BUTTON_SIZE + 4
+        && event.clientY >= hoverBtn.gutterTop
+        && event.clientY <= hoverBtn.gutterBottom;
       if (!overButtonGap) setHoverBtn(null);
       return;
     }
     const blockId = block.dataset.blockId;
     const rect = block.getBoundingClientRect();
-    const top = Math.max(48, rect.top);
-    const left = Math.min(rect.right + 8, window.innerWidth - 38);
+    const top = Math.min(Math.max(48, rect.top) + (markers.has(blockId) ? 22 : 0),
+      window.innerHeight - COMMENT_BUTTON_SIZE - COMMENT_BUTTON_GAP);
+    const left = Math.min(rect.right + COMMENT_BUTTON_GAP,
+      document.documentElement.clientWidth - COMMENT_BUTTON_SIZE - COMMENT_BUTTON_GAP);
+    const gutterLeft = Math.min(rect.right, left) - 4;
+    const gutterTop = Math.min(rect.top, top) - COMMENT_BUTTON_GAP;
+    const gutterBottom = Math.max(rect.bottom, top + COMMENT_BUTTON_SIZE) + COMMENT_BUTTON_GAP;
     setHoverBtn((previous) =>
       previous?.blockId === blockId && previous.top === top && previous.left === left
+        && previous.gutterLeft === gutterLeft && previous.gutterTop === gutterTop && previous.gutterBottom === gutterBottom
         ? previous
-        : { blockId, top, left, edge: rect.right });
+        : { blockId, top, left, gutterLeft, gutterTop, gutterBottom });
   };
 
-  const dismissCommentsOnBlank = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (target.closest('[data-block-id], button, a, input, textarea, select, [role="button"], [role="menu"]')) return;
+  const handleDocumentClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest('button, a, input, textarea, select, [role="button"], [role="menu"]')) return;
     if (window.getSelection()?.isCollapsed === false) return;
+    const root = editorRef.current?.getRootElement();
+    const blockId = root && findCommentBlock(root, target)?.dataset.blockId;
+    if (root && blockId) {
+      const { clientX, clientY } = event;
+      const match = markers.get(blockId)?.find(({ anchor }) => findCommentTarget(root, anchor)?.ranges.some((range) =>
+        [...range.getClientRects()].some((rect) => clientX >= rect.left && clientX <= rect.right
+          && clientY >= rect.top && clientY <= rect.bottom)));
+      if (match) postToParent({ source: 'dsh-craft-embed', type: 'OPEN_COMMENT', commentId: match.id, blockId });
+      return;
+    }
     postToParent({ source: 'dsh-craft-embed', type: 'DISMISS_COMMENTS' });
   };
 
@@ -545,7 +592,7 @@ export const HaklexDocumentApp: React.FC<{
             className="dsh-doc-scroll"
             data-standalone={state.standalone}
             onScroll={handleScroll}
-            onClick={dismissCommentsOnBlank}
+            onClick={handleDocumentClick}
             onMouseLeave={() => setHoverBtn(null)}
             onMouseMove={handleMainMouseMove}
           >
@@ -613,47 +660,28 @@ export const HaklexDocumentApp: React.FC<{
                   </button>
                 ))}
               </nav>
-              {blockComments.length > 0 && !state.commentPanelOpen && (
-                <aside ref={railRef} className="dsh-doc-rail" aria-label="文档批注">
-                  {blockComments.filter((comment) => !comment.orphan).map((comment) => {
-                    const quote = typeof comment.anchor.quote === 'string' ? comment.anchor.quote : '';
-                    const lastReply = comment.replies.at(-1);
-                    return (
-                      <div key={comment.id} className="dsh-doc-thread" data-thread-id={comment.id}
-                        data-focused={focusedComment?.id === comment.id}>
-                        <button type="button" className="dsh-comment-card"
-                          data-resolved={comment.status === 'resolved'}
-                          onClick={() => onLocateComment({ id: comment.id, anchor: comment.anchor })}>
-                          {comment.status === 'resolved' && <span className="dsh-comment-quote">已解决</span>}
-                          {quote && <span className="dsh-comment-quote">“{quote}”</span>}
-                          <span className="dsh-comment-body">{comment.body}</span>
-                          {comment.status === 'open' && lastReply && (
-                            <span className="dsh-comment-reply">{lastReply.author === 'agent' ? 'Agent' : '你'} {lastReply.body}</span>
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </aside>
-              )}
             </RichEditor>
 
-            {hoverBtn && !commentSelection && (
-              <div className="dsh-hover-comment-actions" data-comment-action style={{
-                top: hoverBtn.top,
-                left: hoveredComments.length ? Math.min(hoverBtn.left, window.innerWidth - 68) : hoverBtn.left,
-              }}>
-                {hoveredComments[0] && (
-                  <button type="button" className="dsh-hover-comment-btn"
-                    title={`查看此处的 ${hoveredComments.length} 条批注`}
-                    aria-label="查看此处批注"
-                    onClick={() => postToParent({
-                      source: 'dsh-craft-embed', type: 'OPEN_COMMENT', commentId: hoveredComments[0]!.id,
-                    })}
-                  >
-                    <MessageSquare size={14} />
+            <div ref={markersRef} className="dsh-doc-markers">
+              {[...markers].map(([blockId, group]) => {
+                const first = group[0]!;
+                const label = `查看此处 ${group.length} 条批注`;
+                return (
+                  <button key={blockId} type="button" data-comment-action data-block-marker={blockId}
+                    data-comment-status={first.status} className="dsh-doc-marker" title={label} aria-label={label}
+                    onClick={() => {
+                      const selected = group.find(({ id }) => id === state.focusedCommentId) ?? first;
+                      postToParent({ source: 'dsh-craft-embed', type: 'OPEN_COMMENT', commentId: selected.id, blockId });
+                    }}>
+                    <MessageSquare size={13} />
+                    {group.length > 1 && <span className="dsh-doc-marker-count">{group.length > 99 ? '99+' : group.length}</span>}
                   </button>
-                )}
+                );
+              })}
+            </div>
+
+            {hoverBtn && !commentSelection && (
+              <div className="dsh-hover-comment-actions" data-comment-action style={{ top: hoverBtn.top, left: hoverBtn.left }}>
                 <button type="button" className="dsh-hover-comment-btn"
                   title="对该段落添加批注" aria-label="对该段落添加批注"
                   onClick={() => postToParent({

@@ -4,7 +4,7 @@ import { createCraftClient, type RpcCaller } from '../../src/client/hooks/useArt
 import { ensureCraftStyles } from '../../src/client/styles';
 import {
   type DocumentEmbedState,
-  type EmbedCommentPin,
+  type DocumentCommentLocation,
   type ParentToEmbedMessage,
   postToParent,
   type WhiteboardEmbedState,
@@ -51,7 +51,7 @@ export const App: React.FC = () => {
     sessionId: string;
   } | null>(null);
   const [standaloneError, setStandaloneError] = useState<string | null>(null);
-  const [commentToLocate, setCommentToLocate] = useState<Pick<EmbedCommentPin, 'id' | 'anchor'> | null>(null);
+  const [commentToLocate, setCommentToLocate] = useState<DocumentCommentLocation | null>(null);
 
   const isEmbedded = typeof window !== 'undefined' && window.parent !== window;
   const httpRpc = useMemo(() => createStandaloneHttpRpc(), []);
@@ -148,6 +148,5 @@ export const App: React.FC = () => {
     return <HaklexWhiteboardApp state={embedState} />;
   }
 
-  return <HaklexDocumentApp key={embedState.artifactId} state={embedState}
-    commentToLocate={commentToLocate} onLocateComment={setCommentToLocate} />;
+  return <HaklexDocumentApp key={embedState.artifactId} state={embedState} commentToLocate={commentToLocate} />;
 };

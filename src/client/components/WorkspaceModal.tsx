@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getDocumentCommentBlockIds } from '../../shared/document-comments.js';
 import type { Artifact, CommentAnchor } from '../../shared/schema.js';
 import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
@@ -14,7 +15,8 @@ import {
   IconSliders,
   KindGlyph,
 } from './CraftIcons.js';
-import { DocumentView } from './DocumentView.js';
+import { DocumentView, type DocumentCommentPosition } from './DocumentView.js';
+import { DocumentCommentConnector } from './DocumentCommentConnector.js';
 import { HtmlBenchView } from './HtmlBenchView.js';
 import { PinOverlay } from './PinOverlay.js';
 import { SlidesView } from './SlidesView.js';
@@ -121,7 +123,14 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [sidebarTab, setSidebarTab] = useState<'comments' | 'tweaks'>('comments');
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
   const [focusedCommentId, setFocusedCommentId] = useState<string>();
+  const [focusedCommentBlockId, setFocusedCommentBlockId] = useState<string>();
+  const [revealComment, setRevealComment] = useState<{ id: string }>();
+  const scopedComments = useMemo(() => focusedCommentBlockId ? artifact?.comments.filter((comment) =>
+    !comment.orphan && getDocumentCommentBlockIds(comment.anchor).includes(focusedCommentBlockId)) : undefined,
+  [artifact?.comments, focusedCommentBlockId]);
+  const [commentPosition, setCommentPosition] = useState<DocumentCommentPosition>();
   const documentFrameRef = useRef<HTMLIFrameElement>(null);
+  const workspaceBodyRef = useRef<HTMLDivElement>(null);
   const htmlFrameRef = useRef<HTMLIFrameElement>(null);
   const [whiteboardLocation, setWhiteboardLocation] = useState<{ pageId: string; commentId: string }>();
   const [selectedSlideId, setSelectedSlideId] = useState<string | null>(() => standalone ? new URLSearchParams(window.location.search).get('page') : null);
@@ -152,6 +161,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     setPinMode(false);
     setPendingAnchor(null);
     setFocusedCommentId(undefined);
+    setFocusedCommentBlockId(undefined);
+    setRevealComment(undefined);
+    setCommentPosition(undefined);
     setWhiteboardLocation(undefined);
     if (artifact?.payload.kind === 'html') {
       const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
@@ -169,6 +181,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     if (anchor.kind === 'whiteboard_node' || anchor.kind === 'slide_block') setPinMode(false);
     setPendingAnchor(anchor);
     setFocusedCommentId(undefined);
+    setFocusedCommentBlockId(undefined);
+    setRevealComment(undefined);
     setSidebarTab('comments');
     setDrawerOpen(true);
   };
@@ -191,10 +205,20 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     }
   };
 
-  const openComment = (id: string) => {
+  const openComment = (id: string, blockId?: string) => {
     setFocusedCommentId(id);
+    setFocusedCommentBlockId(blockId);
+    setRevealComment({ id });
     setSidebarTab('comments');
     setDrawerOpen(true);
+  };
+
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    setFocusedCommentId(undefined);
+    setFocusedCommentBlockId(undefined);
+    setRevealComment(undefined);
+    setCommentPosition(undefined);
   };
 
   const selectSlide = (id: string) => {
@@ -258,6 +282,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           <DocumentView
             standalone={standalone}
             commentPanelOpen={drawerOpen && sidebarTab === 'comments'}
+            focusedCommentId={focusedCommentId}
+            focusedCommentBlockId={focusedCommentBlockId}
             artifact={art}
             payload={art.payload}
             frameRef={documentFrameRef}
@@ -265,8 +291,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
             onOpenComment={openComment}
+            onCommentPosition={setCommentPosition}
             onDismissComments={() => {
-              if (sidebarTab === 'comments') setDrawerOpen(false);
+              if (sidebarTab === 'comments') closeDrawer();
             }}
             onOpenReferencedArtifact={openDocumentReference}
           />
@@ -394,7 +421,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           <button
             type="button"
             className={`adk-btn adk-btn-sm ${drawerOpen ? 'adk-btn-primary' : ''}`}
-            onClick={() => setDrawerOpen((v) => !v)}
+            onClick={() => drawerOpen ? closeDrawer() : setDrawerOpen(true)}
             title="打开批注与参数面板"
           >
             {supportsTweaks ? <IconSliders size={12} /> : <IconComment size={12} />}
@@ -439,7 +466,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
         </div>
       </div>
 
-      <div className="adk-modal-body">
+      <div ref={workspaceBodyRef} className="adk-modal-body">
         <div className="adk-modal-main">
           {loading && !artifact ? (
             <div style={{ padding: 32, color: 'var(--adk-muted)', fontSize: 13 }}>
@@ -494,7 +521,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
                 <button
                   type="button"
                   className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={closeDrawer}
                   title="收起抽屉"
                 >
                   <IconClose size={12} />
@@ -506,14 +533,21 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
               {sidebarTab === 'comments' ? (
                 <PinOverlay
                   key={artifact.id}
-                  comments={artifact.comments}
+                  comments={isDocument && scopedComments && scopedComments.length > 1 ? scopedComments : artifact.comments}
+                  onShowAllComments={isDocument && scopedComments && scopedComments.length > 1 ? () => {
+                    setFocusedCommentBlockId(undefined);
+                    if (focusedCommentId) setRevealComment({ id: focusedCommentId });
+                  } : undefined}
                   pendingAnchor={pendingAnchor}
                   focusedCommentId={focusedCommentId}
+                  revealComment={revealComment}
                   onLocateComment={({ id, anchor }) => {
                     if (anchor.kind === 'block' && isDocument) {
-                      if ((documentFrameRef.current?.clientWidth ?? 0) < 1100) setDrawerOpen(false);
+                      setFocusedCommentId(id);
+                      setRevealComment(undefined);
+                      if ((workspaceBodyRef.current?.clientWidth ?? 0) < 1100) setDrawerOpen(false);
                       documentFrameRef.current?.contentWindow?.postMessage(
-                        { source: 'dsh-craft-parent', type: 'LOCATE_DOC_COMMENT', comment: { id, anchor } },
+                        { source: 'dsh-craft-parent', type: 'LOCATE_DOC_COMMENT', comment: { id, anchor, blockId: focusedCommentBlockId } },
                         window.location.origin,
                       );
                     } else if (anchor.kind === 'slide_block') {
@@ -567,6 +601,10 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
               ) : null}
             </div>
           </div>
+        )}
+        {isDocument && drawerOpen && commentPosition?.point && commentPosition.commentId === focusedCommentId
+          && artifact?.comments.some(({ id }) => id === focusedCommentId) && (
+          <DocumentCommentConnector frameRef={documentFrameRef} position={commentPosition} />
         )}
       </div>
 

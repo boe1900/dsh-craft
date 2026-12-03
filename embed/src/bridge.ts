@@ -1,6 +1,7 @@
 import type { CommentAnchor } from '../../src/shared/schema.js';
 
 export type DocumentCommentAnchor = Extract<CommentAnchor, { kind: 'block' }>;
+export type DocumentCommentLocation = { id: string; anchor: DocumentCommentAnchor; blockId?: string };
 
 export interface EmbedCommentReply {
   id: string;
@@ -36,6 +37,8 @@ export interface DocumentEmbedState {
   rev: number;
   standalone?: boolean;
   commentPanelOpen?: boolean;
+  focusedCommentId?: string;
+  focusedCommentBlockId?: string;
   fragment?: string;
   xml: string;
   comments: EmbedCommentPin[];
@@ -59,7 +62,7 @@ export interface WhiteboardEmbedState {
 
 export type ParentToEmbedMessage =
   | { source: 'dsh-craft-parent'; type: 'SYNC_STATE'; state: DocumentEmbedState | WhiteboardEmbedState }
-  | { source: 'dsh-craft-parent'; type: 'LOCATE_DOC_COMMENT'; comment: { id: string; anchor: DocumentCommentAnchor } };
+  | { source: 'dsh-craft-parent'; type: 'LOCATE_DOC_COMMENT'; comment: DocumentCommentLocation };
 
 export type EmbedToParentMessage =
   | { source: 'dsh-craft-embed'; type: 'READY' }
@@ -68,7 +71,8 @@ export type EmbedToParentMessage =
   | { source: 'dsh-craft-embed'; type: 'ASK_SELECT'; blockId: string; askId: string; chosenValue: string }
   | { source: 'dsh-craft-embed'; type: 'REQUEST_COMMENT'; anchor: EmbedCommentPin['anchor'] }
   | { source: 'dsh-craft-embed'; type: 'DISMISS_COMMENTS' }
-  | { source: 'dsh-craft-embed'; type: 'OPEN_COMMENT'; commentId: string }
+  | { source: 'dsh-craft-embed'; type: 'OPEN_COMMENT'; commentId: string; blockId?: string }
+  | { source: 'dsh-craft-embed'; type: 'DOC_COMMENT_POSITION'; commentId: string; point: { x: number; y: number } | null }
   | { source: 'dsh-craft-embed'; type: 'OPEN_REF'; artifactId: string; targetKind?: string }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SCENE_UPDATE'; pageId: string; scene: Record<string, unknown> }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SELECT_PAGE'; pageId: string }

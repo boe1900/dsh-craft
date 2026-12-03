@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CommentAnchor, CommentPin } from '../../shared/schema.js';
 import { IconCheck } from './CraftIcons.js';
 
@@ -7,6 +7,8 @@ interface PinOverlayProps {
   pendingAnchor: CommentAnchor | null;
   onCancelPending: () => void;
   focusedCommentId?: string;
+  revealComment?: { id: string };
+  onShowAllComments?: () => void;
   onLocateComment?: (comment: CommentPin) => void;
   onCreateComment: (anchor: CommentAnchor, body: string) => Promise<boolean>;
   onReplyComment: (commentId: string, body: string) => Promise<boolean>;
@@ -39,6 +41,8 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
   pendingAnchor,
   onCancelPending,
   focusedCommentId,
+  revealComment,
+  onShowAllComments,
   onLocateComment,
   onCreateComment,
   onReplyComment,
@@ -50,6 +54,16 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string>();
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || !revealComment) return;
+    const card = list.querySelector(`[data-comment-card="${CSS.escape(revealComment.id)}"]`);
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    list.scrollTop += rect.top - list.getBoundingClientRect().top + (rect.height - list.clientHeight) / 2;
+  }, [revealComment]);
 
   useEffect(() => {
     setDraftBody('');
@@ -58,6 +72,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
 
   const visible = comments
     .filter((c) => {
+      if (onShowAllComments) return true;
       if (c.id === focusedCommentId) return true;
       if (filter === 'open') return c.status === 'open';
       if (filter === 'agent') return c.status === 'open' && c.waitingOn === 'agent';
@@ -123,7 +138,12 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
           flexWrap: 'wrap',
         }}
       >
-        <div className="adk-seg" style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        {onShowAllComments ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6, fontSize: 12 }}>
+            <span>此处 {comments.length} 条批注</span>
+            <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={onShowAllComments}>查看全文批注</button>
+          </div>
+        ) : <div className="adk-seg" style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           {(
             [
               ['all', `全部 ${comments.length}`],
@@ -143,7 +163,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
               {label}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       {pendingAnchor && (
@@ -185,7 +205,7 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
         </form>
       )}
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div ref={listRef} data-comment-list style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {visible.length === 0 ? (
           <div
             style={{
@@ -204,7 +224,8 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
             const Summary = locate ? 'button' : 'div';
             return <div
               key={c.id}
-              ref={c.id === focusedCommentId ? (node) => { node?.scrollIntoView({ block: 'nearest' }); } : undefined}
+              data-comment-card={c.id}
+              data-focused={c.id === focusedCommentId || undefined}
               style={{
                 border: c.id === focusedCommentId ? '1px solid var(--adk-accent)' : '1px solid var(--adk-border)',
                 borderRadius: 10,

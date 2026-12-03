@@ -468,24 +468,21 @@ html.dark {
 
 .adk-modal-sidebar[hidden] { display: none; }
 
-.adk-workspace-embedded[data-document] {
-  container: adk-document / inline-size;
-}
-
 .adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(310px, 88%);
-  z-index: 25;
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.08);
+  position: static;
+  width: min(340px, 48%);
+  box-shadow: none;
 }
 
-@container adk-document (min-width: 1100px) {
-  .adk-workspace-embedded[data-document] > .adk-modal-body > .adk-modal-sidebar {
-    width: min(310px, calc((100% - 668px) / 2 - 16px));
-  }
+.adk-doc-comment-connector {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+  z-index: 26;
+  color: var(--adk-accent);
 }
 
 .adk-pin-actions { display: flex; justify-content: flex-end; gap: 4px; }

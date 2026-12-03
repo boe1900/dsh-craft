@@ -15,6 +15,7 @@ export interface CraftClientApi {
     listArtifacts(opts?: {
         all?: boolean;
     }): Promise<Artifact[]>;
+    exportPptMaster(artifactId: string, snapshot: string): Promise<string>;
     applyEdit(req: Omit<UserEditOperation, 'sessionId'>): Promise<Artifact>;
     addComment(input: {
         artifactId: string;

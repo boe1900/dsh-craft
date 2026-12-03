@@ -18,7 +18,7 @@ import { deliverFeedbackWake } from './feedback.js';
 import { registerCraftPrompt } from './prompt.js';
 import { ArtifactStore, ConflictError } from './store.js';
 import { registerCraftTools, type StoreResolver } from './tools.js';
-import { readPptMasterAsset } from './ppt-master.js';
+import { preparePptMasterExport, readPptMasterAsset } from './ppt-master.js';
 
 export const name = 'dsh-craft';
 export const inject = ['connection'];
@@ -196,6 +196,22 @@ function makeRpcHandler(ctx: Context, service: CraftHostService) {
         }
         return { status: 'ok', data: { artifact } };
       }
+      if (endpoint === 'exportPptMaster') {
+        if (!sessionId || typeof payload.artifactId !== 'string' || typeof payload.snapshot !== 'string') {
+          throw new Error('Invalid ppt-master export request.');
+        }
+        const artifact = await store.require(payload.artifactId);
+        const slides = artifact.payload;
+        if (artifact.sessionId !== sessionId || slides.kind !== 'slides' || slides.pptMaster?.snapshot !== payload.snapshot) {
+          throw new Error('演示版本已更新，请刷新后重新导出。');
+        }
+        await preparePptMasterExport(store.baseDir, artifact.id, slides);
+        const latest = await store.require(artifact.id);
+        if (latest.payload.kind !== 'slides' || latest.payload.pptMaster?.snapshot !== payload.snapshot) {
+          throw new Error('演示版本已更新，请刷新后重新导出。');
+        }
+        return { status: 'ok', data: { downloadPath: slides.pptMaster.assetBase + '/deck.pptx' } };
+      }
       if (typeof payload.artifactId === 'string') {
         const artifact = await store.require(payload.artifactId);
         if (!isActiveArtifactKind(artifact.payload.kind)) throw new Error('Artifact kind is paused.');
@@ -302,7 +318,7 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
           throw new Error('No published snapshot.');
         }
         const isDeck = file === 'deck.pptx';
-        if (isDeck ? !payload.pptMaster.exportReady : !payload.slides.some((slide) => file === slide.slideId + '.svg')) {
+        if (!isDeck && !payload.slides.some((slide) => file === slide.slideId + '.svg')) {
           throw new Error('No such asset.');
         }
         const bytes = await readPptMasterAsset(store.baseDir, artifactId, snapshot, file);

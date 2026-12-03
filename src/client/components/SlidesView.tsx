@@ -45,6 +45,7 @@ interface SlidesViewProps {
   onRequestComment: (anchor: CommentAnchor) => void;
   onOpenComments: () => void;
   onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
+  onExportPptMaster: (artifactId: string, snapshot: string) => Promise<string>;
   onOpenReferencedArtifact?: (artifactId: string) => void;
 }
 
@@ -63,6 +64,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   onRequestComment,
   onOpenComments,
   onReportDiagnostics,
+  onExportPptMaster,
   onOpenReferencedArtifact,
 }) => {
   const [viewMode, setViewMode] = useState<'editor' | 'grid' | 'xml'>('editor');
@@ -78,6 +80,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [placePin, setPlacePin] = useState(false);
   const pptMaster = payload.pptMaster;
+  const [exportingPptMaster, setExportingPptMaster] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
@@ -192,15 +195,18 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     setExportError(undefined);
     try {
       if (format === 'pptx' && pptMaster) {
-        if (!pptMaster.exportReady) return;
+        setExportingPptMaster(true);
+        const downloadPath = await onExportPptMaster(artifact.id, pptMaster.snapshot);
         const link = document.createElement('a');
-        link.href = pptMaster.assetBase + '/deck.pptx';
+        link.href = downloadPath;
         link.download = (artifact.title || 'slides') + '.pptx';
         link.click();
       } else if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
       else await exportSlidePages(artifact.title, payload, format, autoWhiteboards);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (format === 'pptx' && pptMaster) setExportingPptMaster(false);
     }
   };
 
@@ -473,9 +479,10 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             onClick={() => setShowExportMenu((v) => !v)}
             title="导出与导入"
             aria-expanded={showExportMenu}
+            disabled={exportingPptMaster}
           >
             <IconDownload size={12} />
-            导出 ▾
+            {exportingPptMaster ? '正在导出…' : '导出 ▾'}
           </button>
 
           {showExportMenu && (
@@ -518,9 +525,8 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runExport('png')}>
                 PNG（每页一张）
               </button>
-              <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm"
-                disabled={pptMaster ? !pptMaster.exportReady : false} onClick={() => void runExport('pptx')}>
-                {pptMaster && !pptMaster.exportReady ? 'PPTX 待发布' : 'PowerPoint (.pptx)'}
+              <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runExport('pptx')}>
+                PowerPoint (.pptx)
               </button>
               {!pptMaster && <>
               <button

@@ -420,7 +420,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
 
     defineTool({
       name: 'artifact_ppt_master',
-      description: 'Start a new Craft Quick Generate deck with title, publish written SVG pages with projectDir, or read selected upstream authoring references with references.',
+      description: 'For a new Craft Quick Generate deck, start with title. This returns an initialized project and a cover draft. Publish saved SVG pages with projectDir, or request specific upstream references with references.',
       parameters: {
         projectDir: { type: 'string', description: 'Workspace project directory containing svg_output and craft-slides.json.' },
         title: { type: 'string', description: 'Deck title. Without projectDir, initializes a new project and returns the cover draft and preview call.' },
@@ -428,8 +428,9 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         references: { type: 'array', items: { type: 'string', enum: PPT_MASTER_REFERENCE_TOPICS }, description: 'Return official authoring docs for these page types in one call.' },
         artifactId: { type: 'string', description: 'Existing ppt-master artifact to republish.' },
         snapshotRev: { type: 'integer', description: 'Latest artifact revision. Required when republishing.' },
-        previewOnly: { type: 'boolean', description: 'Publish the pages without compiling PPTX.' },
-        nativeChartsAndTables: { type: 'boolean', description: 'Compile marked charts and tables as native PowerPoint objects.' },
+        previewOnly: { type: 'boolean', description: 'Publish an early draft, such as the cover, before final validation.' },
+        exportPptx: { type: 'boolean', description: 'Also build a PPTX now when the user requests the file. Defaults to false.' },
+        nativeChartsAndTables: { type: 'boolean', description: 'Export marked charts and tables as native PowerPoint objects.' },
         replyToComments: COMMENT_REPLIES,
       },
       output: {
@@ -449,7 +450,8 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           aspectRatio: z.enum(['16:9', '4:3']).default('16:9'),
           references: z.array(z.enum(PPT_MASTER_REFERENCE_TOPICS)).optional(),
           artifactId: z.string().min(1).optional(), snapshotRev: z.number().int().optional(),
-          previewOnly: z.boolean().default(false), nativeChartsAndTables: z.boolean().optional(),
+          previewOnly: z.boolean().default(false), exportPptx: z.boolean().default(false),
+          nativeChartsAndTables: z.boolean().optional(),
           replyToComments: z.array(CommentReplyInputSchema).optional(),
         }).parse(args);
         if (!input.projectDir) {
@@ -477,7 +479,9 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         }
         if (current && current.rev !== input.snapshotRev) throw new Error('Artifact changed. Read the latest snapshotRev with artifact_get.');
         if (!current && !input.title) throw new Error('Provide a title for a new artifact.');
-        if (input.previewOnly && input.replyToComments?.length) throw new Error('Compile the revised PPTX when replying to comments.');
+        if (input.previewOnly && (input.exportPptx || input.replyToComments?.length)) {
+          throw new Error('Publish with final validation to export a PPTX or reply to comments.');
+        }
         const id = current?.id ?? 'art_' + randomUUID().replace(/-/g, '').slice(0, 12);
         const sessionId = current?.sessionId ?? exec.agent?.id ?? 'default';
         const staged = await stagePptMasterDeck({
@@ -493,17 +497,15 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
                 replyToComments: input.replyToComments,
               })
             : await store.create({ id, sessionId, title: input.title!, payload: staged.payload });
+          const pptMaster = staged.payload.pptMaster!;
           return {
             ...summarizeArtifactMeta(artifact, warnings), warnings,
-            exportReady: staged.payload.pptMaster!.exportReady,
-            ...(staged.payload.pptMaster!.exportReady
-              ? { downloadPath: staged.payload.pptMaster!.assetBase + '/deck.pptx' }
-              : {
-                  exportArgs: {
-                    projectDir: input.projectDir, artifactId: id, snapshotRev: artifact.rev,
-                    nativeChartsAndTables: staged.payload.pptMaster!.nativeChartsAndTables,
-                  },
-                }),
+            exportReady: pptMaster.exportReady,
+            ...(staged.pptxPath ? { pptxPath: staged.pptxPath, downloadPath: pptMaster.assetBase + '/deck.pptx' } : {}),
+            ...(input.previewOnly ? { publishArgs: {
+              projectDir: input.projectDir, artifactId: id, snapshotRev: artifact.rev,
+              nativeChartsAndTables: pptMaster.nativeChartsAndTables,
+            } } : {}),
           };
         } catch (error) {
           await staged.cleanup();

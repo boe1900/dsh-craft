@@ -139,7 +139,7 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
       `调用 artifact_get({"artifactId":${JSON.stringify(artifact.id)},"view":"feedback"}) 读取待处理批注、原文块、已选项和 snapshotRev。明确的局部修改直接用 artifact_patch_doc 的 ops，修改并用 replyToComments 一次提交。需要额外上下文时，按块 ID 从 xmlPath 读取相关原文。仅需答复时用 artifact_resolve_comments。`,
     );
   } else if (artifact.payload.kind === 'slides' && artifact.payload.pptMaster) {
-    lines.push('调用 artifact_get 的 feedback 视图，按 slideId 找到对应 sourcePath，修改源 SVG，再用 artifact_ppt_master 传最新 snapshotRev 编译并回复批注。');
+    lines.push('调用 artifact_get 的 feedback 视图，按 slideId 找到对应 sourcePath，修改源 SVG，再用 artifact_ppt_master 传最新 snapshotRev 发布并回复批注。');
   } else {
     lines.push(
       '请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。',

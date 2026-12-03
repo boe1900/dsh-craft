@@ -258,6 +258,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             onCommitEdit={commitEdit}
             onRequestComment={handleRequestComment}
             onReportDiagnostics={reportDiagnostics}
+            onExportPptMaster={client.exportPptMaster}
             onOpenReferencedArtifact={navigateToArtifact}
           />
         );

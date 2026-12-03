@@ -1,5 +1,6 @@
+import { type SlidesPayload } from '../shared/schema.js';
 export declare const PPT_MASTER_GUIDE: string;
-export declare const PPT_MASTER_REFERENCE_TOPICS: readonly ["chart", "flow"];
+export declare const PPT_MASTER_REFERENCE_TOPICS: readonly ["chart", "native-data", "flow"];
 export declare function getPptMasterRuntime(): Promise<{
     pythonPath: string;
     skillPath: string;
@@ -21,6 +22,7 @@ export declare function stagePptMasterDeck(options: {
     artifactId: string;
     sessionId: string;
     previewOnly: boolean;
+    exportPptx: boolean;
     nativeChartsAndTables: boolean;
 }): Promise<{
     payload: {
@@ -95,6 +97,8 @@ export declare function stagePptMasterDeck(options: {
         } | undefined;
         xml?: string | undefined;
     };
+    pptxPath: string | undefined;
     cleanup: () => Promise<void>;
 }>;
+export declare function preparePptMasterExport(baseDir: string, artifactId: string, payload: SlidesPayload): Promise<void>;
 export declare function readPptMasterAsset(baseDir: string, artifactId: string, snapshot: string, file: string): Promise<Buffer<ArrayBufferLike>>;

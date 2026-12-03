@@ -9,7 +9,7 @@ import { SaxesParser } from 'saxes';
 import { z } from 'zod';
 import { escapeXmlText } from '../shared/doc-xml.js';
 import { CRAFT_PPT_MASTER_ASSET_PATH } from '../shared/protocol.js';
-import { SlidesPayloadSchema, StableIdSchema } from '../shared/schema.js';
+import { SlidesPayloadSchema, StableIdSchema, type SlidesPayload } from '../shared/schema.js';
 import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
 
 const VERSION = '6.10.1';
@@ -23,22 +23,18 @@ const PAGE_NAME = /^(\d{2,4})[_-][a-zA-Z0-9_-]{1,115}\.svg$/;
 const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
 
 export const PPT_MASTER_GUIDE = [
-  'Create a Craft Quick Generate deck from the brief. For a new deck, call artifact_ppt_master with title to get an initialized project, cover SVG draft and exact coverPublishArgs.',
-  'For a brief with enough material, outline the pages in one pass, adapt the cover draft in coverPath, set the SVG root lang to the deck language and call artifact_ppt_master with coverPublishArgs as soon as that page is saved.',
-  'Before writing a chart or flow page, request applicable upstream guidance in one call, artifact_ppt_master({references:["chart","flow"]}). Consult the upstream Skill at skillPath for additional capabilities when the request needs them. Use pythonPath for any upstream Python commands.',
+  'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.',
+  'When the brief is complete, use one outline from the brief, adapt the cover in coverPath, set the SVG lang and call coverPublishArgs as soon as the cover is saved. Start the remaining pages after the cover preview.',
+  'Request the upstream references for the remaining pages in one call. Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Read the upstream Skill only when you need additional capabilities. Use the returned pythonPath for upstream scripts, including icon_sync.py for project-local icons.',
   'Save each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.',
-  'For charts or tables that need PowerPoint data editing, author the upstream native-data markers and set nativeChartsAndTables:true. Use exportArgs returned by the latest preview publish. Update snapshotRev if artifact feedback advanced the revision. Craft runs the final checker and compiles PPTX.',
+  'For editable charts or tables, author the upstream native-data markers and set nativeChartsAndTables:true. Use the latest preview’s publishArgs to run the final check and publish the full deck. Fix any reported blocking issues in their source pages and retry the same call. For a requested PPTX file, add exportPptx:true to that call and deliver the returned pptxPath. Otherwise export on demand from the Craft menu.',
   'For revisions, use artifact_get with view:"feedback", edit the affected source pages and republish with replyToComments.',
 ].join('\n');
 
-export const PPT_MASTER_REFERENCE_TOPICS = ['chart', 'flow'] as const;
+export const PPT_MASTER_REFERENCE_TOPICS = ['chart', 'native-data', 'flow'] as const;
 const REFERENCE_FILES: Record<(typeof PPT_MASTER_REFERENCE_TOPICS)[number], readonly string[]> = {
-  chart: [
-    'references/executor-chart.md',
-    'references/native-data-interface.md',
-    'scripts/docs/native-data.md',
-    'workflows/stages/verify-charts.md',
-  ],
+  chart: ['references/executor-chart.md', 'workflows/stages/verify-charts.md'],
+  'native-data': ['references/native-data-interface.md', 'scripts/docs/native-data.md'],
   flow: ['references/executor-structure.md', 'references/topology-assembly.md'],
 };
 
@@ -85,11 +81,12 @@ async function python(executable: string, args: string[], timeout = 90_000): Pro
 
 async function resolvePptMasterPython(): Promise<string> {
   const configured = process.env.CRAFT_PPT_MASTER_PYTHON;
-  const runtime = process.env.DSH_PRIMARY_RUNTIME;
-  const bundled = runtime && path.join(runtime, 'dependencies', 'python',
-    ...(process.platform === 'win32' ? ['python.exe'] : ['bin', 'python3']));
+  const dshHome = process.env.DSH_HOME;
+  const runtimeRoots = [process.env.DSH_PRIMARY_RUNTIME, dshHome && path.join(dshHome, 'dsh-runtimes', 'dsh-primary-runtime')];
+  const bundled = runtimeRoots.filter((root): root is string => Boolean(root)).map((root) =>
+    path.join(root, 'dependencies', 'python', ...(process.platform === 'win32' ? ['python.exe'] : ['bin', 'python3'])));
   const system = process.platform === 'win32' ? 'python' : 'python3';
-  const candidates = configured ? [configured] : bundled ? [bundled, system] : [system];
+  const candidates = configured ? [configured] : [...new Set([...bundled, system])];
   const failures: string[] = [];
   for (const executable of candidates) {
     try {
@@ -102,8 +99,7 @@ async function resolvePptMasterPython(): Promise<string> {
       failures.push(executable + '\n' + (error instanceof Error ? error.message : String(error)));
     }
   }
-  throw new Error('ppt-master requires Python 3.10–3.14 with python-pptx, lxml, Pillow and numpy. Set CRAFT_PPT_MASTER_PYTHON to that interpreter.\n' +
-    failures.join('\n'));
+  throw new Error('ppt-master requires Python 3.10–3.14 with python-pptx, lxml, Pillow and numpy. Report this prerequisite to the user or configure CRAFT_PPT_MASTER_PYTHON in the host environment.\n' + failures.join('\n'));
 }
 
 let installing: Promise<{ pythonPath: string; skillPath: string }> | undefined;
@@ -216,6 +212,13 @@ function inspectSvg(xml: string, canvas?: string): { canvas: string; aspectRatio
       result = { canvas: viewBox, aspectRatio: w / h === 4 / 3 ? '4:3' : '16:9', assets };
     }
     if (['script', 'foreignObject', 'iframe'].includes(tag.local)) throw new Error('Unsupported active content in SVG.');
+    if (tag.local === 'use' && tag.attributes['data-icon']) {
+      const icon = tag.attributes['data-icon'].value;
+      if (!/^[a-z0-9][a-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(icon)) {
+        throw new Error('data-icon must be a project-local library/name identifier.');
+      }
+      assets.push('icons/' + icon + '.svg');
+    }
     for (const attribute of Object.values(tag.attributes)) {
       if (/^on/i.test(attribute.local) || (attribute.prefix === 'xml' && attribute.local === 'base')) {
         throw new Error('Unsupported active content or base path in SVG.');
@@ -245,6 +248,73 @@ async function readOptional(root: string, filename: string, limit: number): Prom
   }
 }
 
+async function copyPptMasterSources(project: string, stage: string, names: string[]) {
+  const dir = path.join(project, 'svg_output');
+  await fs.mkdir(path.join(stage, 'svg_output'));
+  await fs.mkdir(path.join(stage, 'notes'));
+  let canvas: string | undefined;
+  let aspectRatio: '16:9' | '4:3' = '16:9';
+  let size = 0;
+  const copiedAssets = new Set<string>();
+  const notes = new Map<string, string>();
+  for (const name of names) {
+    const svg = await readFile(project, path.join(dir, name), SVG_LIMIT);
+    const inspected = inspectSvg(svg.toString('utf8'), canvas);
+    canvas = inspected.canvas;
+    aspectRatio = inspected.aspectRatio;
+    size += svg.length;
+    if (size > DECK_LIMIT) throw new Error('ppt-master source project exceeds 64 MiB.');
+    await fs.writeFile(path.join(stage, 'svg_output', name), svg);
+    for (const relative of inspected.assets) {
+      if (copiedAssets.has(relative)) continue;
+      const bytes = await readOptional(project, path.join(project, relative), SVG_LIMIT);
+      if (!bytes) throw new Error(`${name}: project asset not found: ${relative}`);
+      size += bytes.length;
+      if (size > DECK_LIMIT) throw new Error('ppt-master source project exceeds 64 MiB.');
+      const target = path.join(stage, relative);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, bytes);
+      copiedAssets.add(relative);
+    }
+    const noteName = name.slice(0, -4) + '.md';
+    const note = await readOptional(project, path.join(project, 'notes', noteName), 64 * 1024);
+    if (note) await fs.writeFile(path.join(stage, 'notes', noteName), note);
+    notes.set(name, note?.toString('utf8').trimEnd() ?? '');
+  }
+  return { aspectRatio, notes };
+}
+
+const QUALITY_REPORT = 'validation/svg_quality_report.json';
+
+async function validatePptMasterSource(pythonPath: string, skill: string, stage: string) {
+  try {
+    await python(pythonPath, [path.join(skill, 'scripts', 'svg_quality_checker.py'), stage,
+      '--quick-generate', '--canonical-authoring', '--stage', 'final', '--json']);
+  } catch (error) {
+    const report = await readOptional(stage, path.join(stage, QUALITY_REPORT), SVG_LIMIT);
+    if (report) {
+      const blocking = JSON.parse(report.toString('utf8')).categories?.blocking?.issues as
+        { file?: string; message: string }[] | undefined;
+      if (blocking?.length) {
+        const issues = blocking.slice(0, 16).map(({ file, message }) => `${file || 'Project'}: ${message}`);
+        if (blocking.length > issues.length) issues.push(`${blocking.length - issues.length} more blocking issues.`);
+        throw new Error('ppt-master final validation failed. Fix the reported source pages and retry publish.\n' +
+          issues.join('\n'), { cause: error });
+      }
+    }
+    throw error;
+  }
+}
+
+async function compilePptMasterSource(
+  pythonPath: string, skill: string, stage: string, withNotes: boolean, nativeChartsAndTables: boolean,
+) {
+  await python(pythonPath, [path.join(skill, 'scripts', 'svg_to_pptx.py'), stage,
+    '--quick-generate', withNotes ? '--with-notes' : '--no-notes', '-o', path.join(stage, 'deck.pptx'),
+    ...(nativeChartsAndTables ? ['--native-charts-and-tables'] : [])]);
+  return readFile(stage, path.join(stage, 'deck.pptx'), DECK_LIMIT);
+}
+
 export async function stagePptMasterDeck(options: {
   workspaceDir: string;
   baseDir: string;
@@ -252,6 +322,7 @@ export async function stagePptMasterDeck(options: {
   artifactId: string;
   sessionId: string;
   previewOnly: boolean;
+  exportPptx: boolean;
   nativeChartsAndTables: boolean;
 }) {
   const workspace = await fs.realpath(options.workspaceDir);
@@ -280,58 +351,36 @@ export async function stagePptMasterDeck(options: {
   const snapshot = randomUUID();
   const destination = path.join(artifactDirPath(options.baseDir, 'slides', options.artifactId), 'ppt-master', snapshot);
   try {
-    await fs.mkdir(path.join(stage, 'svg_output'));
-    await fs.mkdir(path.join(stage, 'notes'));
-    let canvas: string | undefined;
-    let aspectRatio: '16:9' | '4:3' = '16:9';
-    let size = 0;
-    const copiedAssets = new Set<string>();
-    const slides = [];
-    for (const [index, name] of names.entries()) {
-      const svg = await readFile(project, path.join(dir, name), SVG_LIMIT);
-      const inspected = inspectSvg(svg.toString('utf8'), canvas);
-      canvas = inspected.canvas;
-      aspectRatio = inspected.aspectRatio;
-      size += svg.length;
-      if (size > DECK_LIMIT) throw new Error('ppt-master source project exceeds 64 MiB.');
-      await fs.writeFile(path.join(stage, 'svg_output', name), svg);
-      for (const relative of inspected.assets) {
-        if (copiedAssets.has(relative)) continue;
-        const bytes = await readFile(project, path.join(project, relative), SVG_LIMIT);
-        size += bytes.length;
-        if (size > DECK_LIMIT) throw new Error('ppt-master source project exceeds 64 MiB.');
-        const target = path.join(stage, relative);
-        await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.writeFile(target, bytes);
-        copiedAssets.add(relative);
-      }
-      const noteName = name.slice(0, -4) + '.md';
-      const note = await readOptional(project, path.join(project, 'notes', noteName), 64 * 1024);
-      if (note) await fs.writeFile(path.join(stage, 'notes', noteName), note);
-      slides.push({
-        slideId: ids[index]!,
-        sourceFile: path.posix.join('svg_output', name),
-        notes: note?.toString('utf8').trimEnd() ?? '',
-        layout: index === 0 ? 'cover' : 'blank',
-        blocks: [],
-      });
-    }
+    const { aspectRatio, notes } = await copyPptMasterSources(project, stage, names);
+    const slides = names.map((name, index) => ({
+      slideId: ids[index]!,
+      sourceFile: path.posix.join('svg_output', name),
+      notes: notes.get(name) ?? '',
+      layout: index === 0 ? 'cover' : 'blank',
+      blocks: [],
+    }));
 
+    if (!options.previewOnly) await validatePptMasterSource(pythonPath, skill, stage);
     await python(pythonPath, [path.join(skill, 'scripts', 'finalize_svg.py'), stage, '-q']);
-    const pptx = path.join(stage, 'deck.pptx');
-    if (!options.previewOnly) {
-      await python(pythonPath, [path.join(skill, 'scripts', 'svg_quality_checker.py'), stage,
-        '--quick-generate', '--canonical-authoring', '--stage', 'final', '--json']);
-      await python(pythonPath, [path.join(skill, 'scripts', 'svg_to_pptx.py'), stage, '--quick-generate',
-        slides.some((slide) => slide.notes) ? '--with-notes' : '--no-notes', '-o', pptx,
-        ...(options.nativeChartsAndTables ? ['--native-charts-and-tables'] : [])]);
+    const pptxPath = options.exportPptx ? path.join(destination, 'deck.pptx') : undefined;
+    if (pptxPath) {
+      const bytes = await compilePptMasterSource(pythonPath, skill, stage,
+        slides.some((slide) => slide.notes), options.nativeChartsAndTables);
+      await fs.mkdir(destination, { recursive: true });
+      await fs.writeFile(pptxPath, bytes);
     }
-    await fs.mkdir(destination, { recursive: true });
+    const source = path.join(destination, 'source');
+    await fs.mkdir(source, { recursive: true });
+    for (const dirName of ['svg_output', 'notes', 'images', 'icons', 'validation']) {
+      const from = path.join(stage, dirName);
+      if (await fs.stat(from).then((stat) => stat.isDirectory(), () => false)) {
+        await fs.cp(from, path.join(source, dirName), { recursive: true });
+      }
+    }
     for (const [index, name] of names.entries()) {
       const preview = await readFile(stage, path.join(stage, 'svg_final', name), SVG_LIMIT);
       await fs.writeFile(path.join(destination, ids[index] + '.svg'), preview);
     }
-    if (!options.previewOnly) await fs.writeFile(path.join(destination, 'deck.pptx'), await readFile(stage, pptx, DECK_LIMIT));
     const assetBase = [CRAFT_PPT_MASTER_ASSET_PATH, ...[options.sessionId, options.artifactId, snapshot].map(encodeURIComponent)].join('/');
     const payload = SlidesPayloadSchema.parse({
       kind: 'slides',
@@ -339,15 +388,73 @@ export async function stagePptMasterDeck(options: {
       slides,
       pptMaster: {
         projectDir: path.relative(workspace, project) || '.', assetBase, snapshot,
-        exportReady: !options.previewOnly, nativeChartsAndTables: options.nativeChartsAndTables,
+        exportReady: options.exportPptx, nativeChartsAndTables: options.nativeChartsAndTables,
       },
     });
-    return { payload, cleanup: () => fs.rm(destination, { recursive: true, force: true }) };
+    return { payload, pptxPath, cleanup: () => fs.rm(destination, { recursive: true, force: true }) };
   } catch (error) {
     await fs.rm(destination, { recursive: true, force: true });
     throw error;
   } finally {
     await fs.rm(stage, { recursive: true, force: true });
+  }
+}
+
+const pendingExports = new Map<string, Promise<void>>();
+
+export async function preparePptMasterExport(baseDir: string, artifactId: string, payload: SlidesPayload) {
+  const { pptMaster } = payload;
+  if (!pptMaster) throw new Error('The artifact does not use ppt-master.');
+  const root = await fs.realpath(baseDir);
+  const destination = path.join(artifactDirPath(root, 'slides', artifactId), 'ppt-master', assertSafeSegment(pptMaster.snapshot));
+  if (await fs.realpath(destination) !== destination) throw new Error('Invalid ppt-master snapshot directory.');
+  let pending = pendingExports.get(destination);
+  if (!pending) {
+    pending = exportSnapshot(destination, payload.slides, pptMaster.nativeChartsAndTables).finally(() => pendingExports.delete(destination));
+    pendingExports.set(destination, pending);
+  }
+  await pending;
+}
+
+async function exportSnapshot(destination: string, slides: SlidesPayload['slides'], nativeChartsAndTables: boolean) {
+  const deckPath = path.join(destination, 'deck.pptx');
+  try {
+    const deck = await fs.lstat(deckPath);
+    if (!deck.isFile() || deck.size > DECK_LIMIT) throw new Error('Invalid published PPTX file.');
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+
+  const source = path.join(destination, 'source');
+  try {
+    if (await fs.realpath(source) !== source) throw new Error('Invalid ppt-master source directory.');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    throw new Error('此版本未保存导出所需的源文件，请重新发布后再导出。');
+  }
+  const names = slides.map((slide) => path.posix.basename(slide.sourceFile ?? ''));
+  if (!names.length || names.some((name) => !PAGE_NAME.test(name))) throw new Error('Invalid ppt-master snapshot pages.');
+
+  const { pythonPath, skillPath } = await getPptMasterRuntime();
+  const skill = path.dirname(skillPath);
+  const stage = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'craft-ppt-export-'));
+  const temporaryDeck = path.join(destination, 'deck-' + randomUUID() + '.tmp');
+  try {
+    const { notes } = await copyPptMasterSources(source, stage, names);
+    const report = await readOptional(source, path.join(source, QUALITY_REPORT), SVG_LIMIT);
+    if (report) {
+      await fs.mkdir(path.join(stage, 'validation'));
+      await fs.writeFile(path.join(stage, QUALITY_REPORT), report);
+    } else {
+      await validatePptMasterSource(pythonPath, skill, stage);
+    }
+    const bytes = await compilePptMasterSource(pythonPath, skill, stage,
+      [...notes.values()].some(Boolean), nativeChartsAndTables);
+    await fs.writeFile(temporaryDeck, bytes, { flag: 'wx' });
+    await fs.rename(temporaryDeck, deckPath);
+  } finally {
+    await Promise.all([fs.rm(stage, { recursive: true, force: true }), fs.rm(temporaryDeck, { force: true })]);
   }
 }
 

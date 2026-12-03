@@ -1,5 +1,20 @@
-export declare const PPT_MASTER_GUIDE = "Read the installed upstream SKILL.md and use its Quick Generate profile for an explicitly selected Craft ppt-master deck. Write source pages into projectDir/svg_output with zero-padded filenames. In projectDir/craft-slides.json write an object mapping each SVG filename to a stable slide ID (for example {\"01_cover.svg\":\"cover\"}). Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes. Publish the first page with previewOnly:true, then reuse artifactId and the latest snapshotRev to publish the complete deck. For revisions read artifact_get with view:\"feedback\", edit the affected source SVGs and publish again. Reply to comments in the same publish call.";
-export declare function getPptMasterSkill(): Promise<string>;
+import { type SlidesPayload } from '../shared/schema.js';
+export declare const PPT_MASTER_GUIDE: string;
+export declare const PPT_MASTER_REFERENCE_TOPICS: readonly ["chart", "native-data", "flow"];
+export declare function getPptMasterRuntime(): Promise<{
+    pythonPath: string;
+    skillPath: string;
+}>;
+export declare function loadPptMasterReferences(topics: readonly (typeof PPT_MASTER_REFERENCE_TOPICS)[number][]): Promise<string>;
+export declare function preparePptMasterProject(workspaceDir: string, title: string, aspectRatio: '16:9' | '4:3'): Promise<{
+    projectDir: string;
+    svgDir: string;
+    rosterPath: string;
+    coverPath: string;
+    coverSvg: string;
+    pythonPath: string;
+    skillPath: string;
+}>;
 export declare function stagePptMasterDeck(options: {
     workspaceDir: string;
     baseDir: string;
@@ -7,6 +22,7 @@ export declare function stagePptMasterDeck(options: {
     artifactId: string;
     sessionId: string;
     previewOnly: boolean;
+    exportPptx: boolean;
     nativeChartsAndTables: boolean;
 }): Promise<{
     payload: {
@@ -81,6 +97,8 @@ export declare function stagePptMasterDeck(options: {
         } | undefined;
         xml?: string | undefined;
     };
+    pptxPath: string | undefined;
     cleanup: () => Promise<void>;
 }>;
+export declare function preparePptMasterExport(baseDir: string, artifactId: string, payload: SlidesPayload): Promise<void>;
 export declare function readPptMasterAsset(baseDir: string, artifactId: string, snapshot: string, file: string): Promise<Buffer<ArrayBufferLike>>;

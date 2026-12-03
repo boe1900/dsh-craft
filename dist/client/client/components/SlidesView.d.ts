@@ -16,6 +16,7 @@ interface SlidesViewProps {
     onRequestComment: (anchor: CommentAnchor) => void;
     onOpenComments: () => void;
     onReportDiagnostics: (issues: DiagnosticItem[]) => Promise<void>;
+    onExportPptMaster: (artifactId: string, snapshot: string) => Promise<string>;
     onOpenReferencedArtifact?: (artifactId: string) => void;
 }
 export declare const SlidesView: React.FC<SlidesViewProps>;

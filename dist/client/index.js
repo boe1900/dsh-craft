@@ -11823,6 +11823,13 @@ function createCraftClient(rpc, sessionId) {
             } : {});
             return res.artifacts;
         },
+        async exportPptMaster (artifactId, snapshot) {
+            const res = await invoke('exportPptMaster', {
+                artifactId,
+                snapshot
+            });
+            return res.downloadPath;
+        },
         async applyEdit (req) {
             const res = await invoke('edit', req);
             return res.artifact;
@@ -21824,7 +21831,7 @@ function defaultSlotBox(slide, block, indexInSlot, slideHIn) {
 
 
 
-const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, autoWhiteboards, standalone, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onOpenComments, onReportDiagnostics, onOpenReferencedArtifact })=>{
+const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, autoWhiteboards, standalone, selectedSlideId, selectedBlockId, onSelectSlide, onSelectBlock, onCommitEdit, onRequestComment, onOpenComments, onReportDiagnostics, onExportPptMaster, onOpenReferencedArtifact })=>{
     const [viewMode, setViewMode] = (0,external_react_namespaceObject.useState)('editor');
     const currentXml = (0,external_react_namespaceObject.useMemo)(()=>payload.xml ?? serializeSlidesToXml(payload, artifact.title), [
         payload,
@@ -21840,6 +21847,7 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
     const [showExportMenu, setShowExportMenu] = (0,external_react_namespaceObject.useState)(false);
     const [placePin, setPlacePin] = (0,external_react_namespaceObject.useState)(false);
     const pptMaster = payload.pptMaster;
+    const [exportingPptMaster, setExportingPptMaster] = (0,external_react_namespaceObject.useState)(false);
     const [exportError, setExportError] = (0,external_react_namespaceObject.useState)();
     const [editingBlockId, setEditingBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [draftText, setDraftText] = (0,external_react_namespaceObject.useState)('');
@@ -21953,15 +21961,18 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
         setExportError(undefined);
         try {
             if (format === 'pptx' && pptMaster) {
-                if (!pptMaster.exportReady) return;
+                setExportingPptMaster(true);
+                const downloadPath = await onExportPptMaster(artifact.id, pptMaster.snapshot);
                 const link = document.createElement('a');
-                link.href = pptMaster.assetBase + '/deck.pptx';
+                link.href = downloadPath;
                 link.download = (artifact.title || 'slides') + '.pptx';
                 link.click();
             } else if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
             else await exportSlidePages(artifact.title, payload, format, autoWhiteboards);
         } catch (err) {
             setExportError(err instanceof Error ? err.message : String(err));
+        } finally{
+            if (format === 'pptx' && pptMaster) setExportingPptMaster(false);
         }
     };
     const addTextBox = async ()=>{
@@ -22346,11 +22357,12 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                 onClick: ()=>setShowExportMenu((v)=>!v),
                                 title: "导出与导入",
                                 "aria-expanded": showExportMenu,
+                                disabled: exportingPptMaster,
                                 children: [
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
                                         size: 12
                                     }),
-                                    "导出 ▾"
+                                    exportingPptMaster ? '正在导出…' : '导出 ▾'
                                 ]
                             }),
                             showExportMenu && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -22409,9 +22421,8 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        disabled: pptMaster ? !pptMaster.exportReady : false,
                                         onClick: ()=>void runExport('pptx'),
-                                        children: pptMaster && !pptMaster.exportReady ? 'PPTX 待发布' : 'PowerPoint (.pptx)'
+                                        children: "PowerPoint (.pptx)"
                                     }),
                                     !pptMaster && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
                                         children: [
@@ -23820,6 +23831,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                     onCommitEdit: commitEdit,
                     onRequestComment: handleRequestComment,
                     onReportDiagnostics: reportDiagnostics,
+                    onExportPptMaster: client.exportPptMaster,
                     onOpenReferencedArtifact: navigateToArtifact
                 });
             case 'html':

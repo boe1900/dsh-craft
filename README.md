@@ -28,7 +28,7 @@ Then restart your DSH profile.
 
 ## Install from a local package
 
-Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.0.tgz`, using the path to your package.
+Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.1.tgz`, using the path to your package.
 
 ## Features
 
@@ -63,6 +63,6 @@ See [dsh_craft_design.md](./dsh_craft_design.md) for the full architecture and p
 
 ## Publish to npm
 
-CI builds, tests and uploads the installable npm tarball. Publish the first version from an authenticated npm session with `npm publish ./cola1900-dsh-craft-0.9.0.tgz --access public` after verifying that tarball.
+CI builds, tests and uploads the installable npm tarball. For the first version, verify the tarball, upload it with `npm stage publish ./cola1900-dsh-craft-0.9.1.tgz --access public` and approve it in npm's Staged Packages tab.
 
-In the npm package settings, add a GitHub Actions trusted publisher for `boe1900/dsh-craft` and `publish.yml`, leave the environment empty and allow direct publishing. For subsequent versions, commit the version bump and publish a GitHub Release with a matching tag such as `v0.9.1`. The release workflow builds, tests and publishes the verified tarball with npm provenance. The workflow can also be run manually against a matching tag.
+In the npm package settings, add a GitHub Actions trusted publisher for `boe1900/dsh-craft` and `publish.yml`, leave the environment empty and allow direct publishing. For subsequent versions, commit the version bump and publish a GitHub Release with a matching tag such as `v0.9.2`. The release workflow builds, tests and publishes the verified tarball with npm provenance. The workflow can also be run manually against a matching tag.

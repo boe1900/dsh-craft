@@ -2,3 +2,4 @@ node_modules/
 .dsh-artifacts/
 *.tsbuildinfo
 *.tgz
+/vendor/ppt-master/*.tmp

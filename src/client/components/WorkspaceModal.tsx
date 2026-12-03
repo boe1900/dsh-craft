@@ -138,11 +138,12 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
   const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
-  const isDesktop = urlParams.has('dsh-desktop-mode') ||
+  const isDesktop = (typeof window !== 'undefined' && window.location.protocol === 'dsh-app:') ||
+    urlParams.has('dsh-desktop-mode') ||
     (typeof document !== 'undefined' && document.body?.hasAttribute('data-dsh-desktop-mode'));
   const returnToWorkspace = standalone && urlParams.get('craft-back') === '1';
-  const artifactLink = artifact && !standalone
-    ? `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}${isDesktop ? '?craft-back=1' : ''}`
+  const artifactLink = artifact && !standalone && !isDesktop
+    ? `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`
     : undefined;
 
   useEffect(() => {
@@ -436,10 +437,10 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           {artifactLink && (
             <a
               href={artifactLink}
-              target={isDesktop ? '_self' : '_blank'}
-              rel={isDesktop ? undefined : 'noopener noreferrer'}
+              target="_blank"
+              rel="noopener noreferrer"
               className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
-              title={isDesktop ? '在桌面应用中打开独立页面' : '在新标签页打开独立页面'}
+              title="在新标签页打开独立页面"
             >
               <IconArrowUpRight size={13} />
             </a>

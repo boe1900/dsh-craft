@@ -1,10 +1,14 @@
 {
-  "name": "dsh-craft",
+  "name": "@cola1900/dsh-craft",
   "version": "0.9.0",
   "description": "Pure TypeScript DeepSeek Harness native plugin for interactive Slides, HTML Bench, Document, and Whiteboard artifacts",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/boe1900/dsh-craft.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "type": "module",
   "engines": {
@@ -60,6 +64,8 @@
   },
   "scripts": {
     "build": "npm --prefix embed run build && rslib build && node scripts/wrap-client.mjs",
+    "prepare:ppt-master": "node scripts/prepare-ppt-master.mjs",
+    "prepack": "node scripts/prepare-ppt-master.mjs",
     "typecheck": "tsc --noEmit && npm --prefix embed run typecheck",
     "test": "rstest run",
     "check": "npm run typecheck && npm run build && npm test"
@@ -119,6 +125,7 @@
     "dist",
     "skills",
     "templates",
+    "vendor/ppt-master",
     "cordis.patch.yml",
     "presets/craft.patch.yml",
     "README.md",

@@ -1,6 +1,6 @@
 # DSH host plugin registration for dsh-craft.
 - insert:
     - id: dsh-craft
-      name: 'dsh-craft'
+      name: '@cola1900/dsh-craft'
       config:
         artifactsDir: '.dsh-artifacts'

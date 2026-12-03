@@ -118,6 +118,8 @@ type LayoutServiceLike = {
 
 type SidebarRightServiceLike = {
   openTab?(kind: string, options?: { params?: Record<string, unknown> }): void;
+  active?(): { kind: string } | undefined;
+  toggleExpanded?(): void;
 };
 
 type SidebarRightTabsServiceLike = {
@@ -427,7 +429,13 @@ export function apply(ctx: Context): void {
               ? () => lay.selectPanel?.('craft')
               : undefined,
             onOpenRightSidebar: sr?.openTab
-              ? () => sr.openTab?.(CRAFT_RIGHT_TAB_KIND)
+              ? () => {
+                  if (sr.active?.()?.kind === CRAFT_RIGHT_TAB_KIND && sr.toggleExpanded) {
+                    sr.toggleExpanded();
+                  } else {
+                    sr.openTab?.(CRAFT_RIGHT_TAB_KIND);
+                  }
+                }
               : undefined,
           };
         },

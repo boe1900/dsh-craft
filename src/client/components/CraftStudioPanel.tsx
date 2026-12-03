@@ -525,7 +525,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onFillD
         </div>
       </div>
 
-      <div className="adk-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <div className="adk-scroll-area adk-studio-content">
         <CreateArtifactForm onFillDraft={onFillDraft} />
 
         <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -557,7 +557,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onFillD
                 fontSize: 12.5,
               }}
             >
-              暂无匹配的 Craft Artifact。点击上方任意模式卡片即可发起创作。
+              暂无匹配的产物
             </div>
           ) : (
             <div className="adk-lib-grid">

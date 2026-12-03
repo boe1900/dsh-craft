@@ -482,7 +482,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     sandboxWindow.document = sandboxDoc;
 
     vm.runInContext(code, sandbox);
-    expect(capturedRegistration?.id).toBe('dsh-craft');
+    expect(capturedRegistration?.id).toBe('@cola1900/dsh-craft');
 
     const browserRequire = (spec: string): unknown => {
       if (

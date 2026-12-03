@@ -1,0 +1,14 @@
+{
+  "engine": {
+    "version": "6.10.1",
+    "filename": "ppt-master-skill-v6.10.1.zip",
+    "url": "https://github.com/hugohe3/ppt-master/releases/download/v6.10.1/ppt-master-skill-v6.10.1.zip",
+    "sha256": "52675f5e4ce0e01996660a6adfb586ce47017683dd609b59b616ae286bff9e0d"
+  },
+  "yaml": {
+    "version": "6.0.3",
+    "filename": "pyyaml-6.0.3.tar.gz",
+    "url": "https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz",
+    "sha256": "d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f"
+  }
+}

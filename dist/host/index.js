@@ -4991,10 +4991,8 @@ async function readDocumentXml(xmlFile, workspaceDir, artifactsDir) {
     ], 'xmlFile');
     return validateArtifactXml(xml, xmlFile, 'doc');
 }
-const VERSION = '6.10.1';
-const ARCHIVE_SHA256 = '52675f5e4ce0e01996660a6adfb586ce47017683dd609b59b616ae286bff9e0d';
-const RELEASE_URL = 'https://github.com/hugohe3/ppt-master/releases/download/v' + VERSION;
-const ARCHIVE_NAME = 'ppt-master-skill-v' + VERSION + '.zip';
+var manifest_namespaceObject = /*#__PURE__*/ JSON.parse('{"H":{"version":"6.10.1","filename":"ppt-master-skill-v6.10.1.zip","url":"https://github.com/hugohe3/ppt-master/releases/download/v6.10.1/ppt-master-skill-v6.10.1.zip","sha256":"52675f5e4ce0e01996660a6adfb586ce47017683dd609b59b616ae286bff9e0d"},"o":{"version":"6.0.3","filename":"pyyaml-6.0.3.tar.gz","url":"https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz","sha256":"d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f"}}');
+const bundledAssetsDir = node_path.resolve(node_path.dirname(fileURLToPath(import.meta.url)), '../../vendor/ppt-master');
 const run = promisify(execFile);
 const SVG_LIMIT = 33554432;
 const DECK_LIMIT = 67108864;
@@ -5010,7 +5008,6 @@ const ASSET_EXTENSIONS = new Set([
 const TemplateIdSchema = z["enum"](PPT_TEMPLATE_IDS);
 const TEMPLATE_MARKER = 'craft-template.json';
 const TEMPLATE_PAGE = '01_blank.svg';
-const YAML_VERSION = '6.0.3';
 const PAGE_STYLE_ATTR = /^(?:fill(?:-.+)?|stroke(?:-.+)?|color|opacity|visibility)$/;
 const PAGE_TEXT_ATTR = /^(?:font-.+|text-anchor|letter-spacing|word-spacing)$/;
 const PPT_MASTER_GUIDE = 'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.\nWhen the brief is complete, use one outline from the brief, adapt the cover in coverPath, set the SVG lang and call coverPublishArgs as soon as the cover is saved. Start the remaining pages after the cover preview.\nRequest the upstream references for the remaining pages in one call. Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Read the upstream Skill only when you need additional capabilities. Use the returned pythonPath for upstream scripts, including icon_sync.py for project-local icons.\nSave each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.\nAfter saving each complete page and its roster entry, immediately call artifact_ppt_master with the latest previewArgs before starting the next page. This updates the same artifact with all pages written so far. If the revision changed, read the latest snapshotRev with artifact_get and retry.\nFor editable charts or tables, author the upstream native-data markers and set nativeChartsAndTables:true. After all pages are previewed, use the latest publishArgs to run the final check and publish the full deck. Fix any reported blocking issues in their source pages and retry the same call. For a requested PPTX file, add exportPptx:true to that call and deliver the returned pptxPath. Otherwise export on demand from the Craft menu.\nFor revisions, use artifact_get with view:"feedback", edit the affected source pages and republish with replyToComments.';
@@ -5119,6 +5116,16 @@ async function resolvePptMasterPython() {
 }
 let installing;
 const pptMasterCache = ()=>node_path.join(process.env.XDG_CACHE_HOME || node_path.join(node_os.homedir(), '.cache'), 'dsh-craft', 'ppt-master');
+async function readBundledAsset(asset) {
+    const archive = await promises.readFile(node_path.join(bundledAssetsDir, asset.filename)).catch((error)=>{
+        if ('ENOENT' !== error.code) throw error;
+        throw new Error('Missing bundled ' + asset.filename + '. Install a packaged Craft release or run npm run prepare:ppt-master in a source checkout.', {
+            cause: error
+        });
+    });
+    if (createHash('sha256').update(archive).digest('hex') !== asset.sha256) throw new Error('Checksum mismatch for bundled ' + asset.filename);
+    return archive;
+}
 function getPptMasterRuntime() {
     installing ??= installPptMaster().catch((error)=>{
         installing = void 0;
@@ -5127,9 +5134,10 @@ function getPptMasterRuntime() {
     return installing;
 }
 async function installPptMaster() {
+    const engine = manifest_namespaceObject.H;
     const pythonPath = await resolvePptMasterPython();
     const cache = pptMasterCache();
-    const installed = node_path.join(cache, VERSION);
+    const installed = node_path.join(cache, engine.version);
     const skillRoot = node_path.join(installed, 'ppt-master', 'skills', 'ppt-master');
     let marker;
     try {
@@ -5137,19 +5145,14 @@ async function installPptMaster() {
     } catch (error) {
         if ('ENOENT' !== error.code) throw error;
     }
-    if (marker !== ARCHIVE_SHA256) {
+    if (marker !== engine.sha256) {
+        const archive = await readBundledAsset(engine);
         await promises.mkdir(cache, {
             recursive: true
         });
         const staging = await promises.mkdtemp(node_path.join(cache, 'install-'));
         try {
-            const response = await fetch(RELEASE_URL + '/' + ARCHIVE_NAME, {
-                signal: AbortSignal.timeout(45000)
-            });
-            if (!response.ok) throw new Error('Unable to download official ppt-master release (' + response.status + ').');
-            const archive = Buffer.from(await response.arrayBuffer());
-            if (createHash('sha256').update(archive).digest('hex') !== ARCHIVE_SHA256) throw new Error('ppt-master release checksum mismatch.');
-            const zip = node_path.join(staging, ARCHIVE_NAME);
+            const zip = node_path.join(staging, engine.filename);
             await promises.writeFile(zip, archive);
             await python(pythonPath, [
                 '-I',
@@ -5160,11 +5163,11 @@ async function installPptMaster() {
                 staging
             ]);
             await promises.unlink(zip);
-            await promises.writeFile(node_path.join(staging, 'sha256'), ARCHIVE_SHA256);
+            await promises.writeFile(node_path.join(staging, 'sha256'), engine.sha256);
             try {
                 await promises.rename(staging, installed);
             } catch (error) {
-                if (await promises.readFile(node_path.join(installed, 'sha256'), 'utf8').catch(()=>'') !== ARCHIVE_SHA256) throw error;
+                if (await promises.readFile(node_path.join(installed, 'sha256'), 'utf8').catch(()=>'') !== engine.sha256) throw error;
             }
         } finally{
             await promises.rm(staging, {
@@ -5199,45 +5202,42 @@ async function prepareTemplateYaml(executable) {
         ], 10000);
         return;
     } catch  {
-        const abi = await python(executable, [
-            '-I',
-            '-c',
-            'import sys, sysconfig; print(sys.implementation.cache_tag, sysconfig.get_platform())'
-        ]);
-        const key = createHash('sha256').update(abi).digest('hex').slice(0, 16);
+        const yaml = manifest_namespaceObject.o;
+        const source = 'pyyaml-' + yaml.version;
         const cache = pptMasterCache();
-        const target = node_path.join(cache, 'pyyaml-' + YAML_VERSION + '-' + key);
+        const target = node_path.join(cache, source + '-' + yaml.sha256.slice(0, 12));
+        const library = (dir)=>node_path.join(dir, source, 'lib');
         const probe = (dir)=>python(executable, [
                 '-I',
                 '-c',
                 'import sys; sys.path.insert(0, sys.argv[1]); import yaml',
-                dir
+                library(dir)
             ], 10000);
-        if (await probe(target).then(()=>true, ()=>false)) return target;
+        if (await probe(target).then(()=>true, ()=>false)) return library(target);
+        const archive = await readBundledAsset(yaml);
         await promises.mkdir(cache, {
             recursive: true
         });
         const staging = await promises.mkdtemp(node_path.join(cache, 'pyyaml-'));
         try {
+            const tarball = node_path.join(staging, yaml.filename);
+            await promises.writeFile(tarball, archive);
             await python(executable, [
                 '-I',
                 '-m',
-                'pip',
-                '--isolated',
-                'install',
-                '--disable-pip-version-check',
-                '--only-binary=:all:',
-                '--target',
-                staging,
-                'PyYAML==' + YAML_VERSION
+                'tarfile',
+                '-e',
+                tarball,
+                staging
             ]);
+            await promises.unlink(tarball);
             await probe(staging);
             try {
                 await promises.rename(staging, target);
             } catch  {
                 await probe(target);
             }
-            return target;
+            return library(target);
         } finally{
             await promises.rm(staging, {
                 recursive: true,

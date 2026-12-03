@@ -2,6 +2,14 @@
 
 Pure TypeScript [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) native plugin for interactive **Slides (PPT)**, **HTML Bench**, **Document**, and **Whiteboard** artifacts.
 
+## Install from npm
+
+```bash
+dsh plugin --profile desktop add @cola1900/dsh-craft
+```
+
+Use `--profile web` for DSH Web. Restart the profile after installation. If you installed the older unscoped `dsh-craft`, remove it from the same profile with `dsh plugin --profile desktop remove dsh-craft` before installing the scoped package. Craft reads the existing `.dsh-artifacts` directory in each workspace.
+
 ## Install from GitHub
 
 Pre-built `dist/` artifacts are committed to `main`, so you can install `dsh-craft` directly from GitHub on any machine without running a build step:
@@ -18,6 +26,10 @@ dsh plugin --profile desktop add github:boe1900/dsh-craft
 
 Then restart your DSH profile.
 
+## Install from a local package
+
+Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.0.tgz`, using the path to your package.
+
 ## Features
 
 * **Native Cordis Plugin**: Runs directly inside DeepSeek Harness (`./host`, `./preset`, `./client`).
@@ -33,17 +45,24 @@ For HTML, whiteboards, and slides, call `artifact_create` with top-level `kind` 
 
 ### Optional ppt-master engine
 
-Ask Craft to use **ppt-master** for a new deck. `artifact_ppt_master({title: "Deck title"})` prepares the pinned official release and initializes a workspace project. The response includes the Python executable, a cover SVG draft and the arguments to publish the cover. Craft finds the bundled Python through `DSH_PRIMARY_RUNTIME` or the runtime under `DSH_HOME` before falling back to the system Python. A path in `CRAFT_PPT_MASTER_PYTHON` takes precedence. The interpreter needs Python 3.10–3.14 with `python-pptx`, `lxml`, `Pillow` and `numpy`. [ppt-master v6.10.1](https://github.com/hugohe3/ppt-master/releases/tag/v6.10.1)
+Ask Craft to use **ppt-master** for a new deck. `artifact_ppt_master({title: "Deck title"})` initializes a workspace project using the bundled official release. Craft verifies and unpacks the archive into its local cache on first use. The response includes the Python executable, a cover SVG draft and the arguments to publish the cover. Craft finds the bundled Python through `DSH_PRIMARY_RUNTIME` or the runtime under `DSH_HOME` before falling back to the system Python. A path in `CRAFT_PPT_MASTER_PYTHON` takes precedence. The interpreter needs Python 3.10–3.14 with `python-pptx`, `lxml`, `Pillow` and `numpy`. [ppt-master v6.10.1](https://github.com/hugohe3/ppt-master/releases/tag/v6.10.1)
 
-The PPT picker defaults to **Free Design**, which follows the user's brief. Choose **Clean White**, **Business Blue** or **Dark Tech** for a shared background, or pass `templateId: "clean-white"`, `"business-blue"` or `"dark-tech"` when initializing from chat. The built-in templates use 16:9. Craft applies the template on publish and passes the same source snapshot to the PowerPoint exporter. The background and accent live on the Slide Master, with a blank layout for page content. Craft checks for PyYAML on first template use and caches the dependency when needed.
+The PPT picker defaults to **Free Design**, which follows the user's brief. Choose **Clean White**, **Business Blue** or **Dark Tech** for a shared background, or pass `templateId: "clean-white"`, `"business-blue"` or `"dark-tech"` when initializing from chat. The built-in templates use 16:9. Craft applies the template on publish and passes the same source snapshot to the PowerPoint exporter. The background and accent live on the Slide Master, with a blank layout for page content. Craft uses the bundled PyYAML source when the interpreter needs it.
 
 Write the cover to `coverPath` and use `coverPublishArgs` to preview it. Request the upstream `chart`, `native-data` or `flow` references when those pages need them. After each page, save its SVG to `svg_output/`, map its filename to a stable slide ID in `craft-slides.json` and use the latest `previewArgs` to update the same deck. Use `notes/<svg-stem>.md` for speaker notes. Once all pages are ready, use the latest `publishArgs` to validate and publish the full deck. Choose **Export → PowerPoint (.pptx)** in Craft to build the file for the published version. For immediate delivery, pass `exportPptx: true` during publish and deliver the returned `pptxPath`. To export supported charts and tables as native PowerPoint objects, set `nativeChartsAndTables: true` and follow the upstream native-data format. For comments, read `artifact_get` with `view: "feedback"`, edit the listed source pages and include replies when publishing.
 
 ## Development
 
 ```bash
-npm install
+npm ci
+npm ci --prefix embed
 npm run check   # typecheck + rslib build + client ModuleLoader wrap + rstest
 ```
 
 See [dsh_craft_design.md](./dsh_craft_design.md) for the full architecture and protocol specification.
+
+## Publish to npm
+
+CI builds, tests and uploads the installable npm tarball. Publish the first version from an authenticated npm session with `npm publish ./cola1900-dsh-craft-0.9.0.tgz --access public` after verifying that tarball.
+
+In the npm package settings, add a GitHub Actions trusted publisher for `boe1900/dsh-craft` and `publish.yml`, leave the environment empty and allow direct publishing. For subsequent versions, commit the version bump and publish a GitHub Release with a matching tag such as `v0.9.1`. The release workflow builds, tests and publishes the verified tarball with npm provenance. The workflow can also be run manually against a matching tag.

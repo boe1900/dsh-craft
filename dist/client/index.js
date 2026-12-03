@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: "dsh-craft",
+  id: "@cola1900/dsh-craft",
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;
@@ -23740,9 +23740,9 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
     const [submitMessage, setSubmitMessage] = (0,external_react_namespaceObject.useState)(null);
     const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
-    const isDesktop = urlParams.has('dsh-desktop-mode') || typeof document !== 'undefined' && document.body?.hasAttribute('data-dsh-desktop-mode');
+    const isDesktop = typeof window !== 'undefined' && window.location.protocol === 'dsh-app:' || urlParams.has('dsh-desktop-mode') || typeof document !== 'undefined' && document.body?.hasAttribute('data-dsh-desktop-mode');
     const returnToWorkspace = standalone && urlParams.get('craft-back') === '1';
-    const artifactLink = artifact && !standalone ? `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}${isDesktop ? '?craft-back=1' : ''}` : undefined;
+    const artifactLink = artifact && !standalone && !isDesktop ? `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}` : undefined;
     (0,external_react_namespaceObject.useEffect)(()=>{
         if (!standalone || !artifact || typeof window === 'undefined') return;
         document.title = `${artifact.title || artifact.id} · DSH Craft`;
@@ -24074,10 +24074,10 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                             (slidesPayload || isDocument || isWhiteboard) && submitButton,
                             artifactLink && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
                                 href: artifactLink,
-                                target: isDesktop ? '_self' : '_blank',
-                                rel: isDesktop ? undefined : 'noopener noreferrer',
+                                target: "_blank",
+                                rel: "noopener noreferrer",
                                 className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
-                                title: isDesktop ? '在桌面应用中打开独立页面' : '在新标签页打开独立页面',
+                                title: "在新标签页打开独立页面",
                                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
                                     size: 13
                                 })
@@ -25234,12 +25234,7 @@ const CraftStudioPanel = ({ rpc, onFillDraft })=>{
                 ]
             }),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                className: "adk-scroll-area",
-                style: {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 24
-                },
+                className: "adk-scroll-area adk-studio-content",
                 children: [
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(CreateArtifactForm, {
                         onFillDraft: onFillDraft
@@ -25304,7 +25299,7 @@ const CraftStudioPanel = ({ rpc, onFillDraft })=>{
                                     color: 'var(--adk-muted)',
                                     fontSize: 12.5
                                 },
-                                children: "暂无匹配的 Craft Artifact。点击上方任意模式卡片即可发起创作。"
+                                children: "暂无匹配的产物"
                             }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                 className: "adk-lib-grid",
                                 children: filteredArtifacts.map((art)=>{
@@ -28020,6 +28015,30 @@ html.dark {
   flex-wrap: wrap;
 }
 
+.adk-studio-content {
+  container: adk-studio-content / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.adk-studio-content .adk-create-artifact { max-width: none; }
+
+@container adk-studio-content (min-width: 800px) {
+  .adk-studio-content .adk-create-artifact {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  .adk-studio-content .adk-create-artifact > h2,
+  .adk-studio-content .adk-create-types,
+  .adk-studio-content .adk-create-composer {
+    grid-column: 1 / -1;
+  }
+  .adk-studio-content .adk-create-type-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .adk-studio-content .adk-create-panel + .adk-create-composer { grid-column: 2; }
+  .adk-studio-content .adk-create-composer textarea:not([readonly]) { flex: 1; }
+}
+
 .adk-lib-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -28992,7 +29011,13 @@ function client_apply(ctx) {
                     rpc: getRpc(),
                     onFillDraft: buildFillDraft(sessionId),
                     onOpenStudioPanel: lay?.selectPanel ? ()=>lay.selectPanel?.('craft') : undefined,
-                    onOpenRightSidebar: sr?.openTab ? ()=>sr.openTab?.(CRAFT_RIGHT_TAB_KIND) : undefined
+                    onOpenRightSidebar: sr?.openTab ? ()=>{
+                        if (sr.active?.()?.kind === CRAFT_RIGHT_TAB_KIND && sr.toggleExpanded) {
+                            sr.toggleExpanded();
+                        } else {
+                            sr.openTab?.(CRAFT_RIGHT_TAB_KIND);
+                        }
+                    } : undefined
                 };
             }
         }, (props)=>external_react_default().createElement(CraftComposerControl, {

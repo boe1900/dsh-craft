@@ -1,4 +1,4 @@
 # DSH agent-preset child registration for dsh-craft tools and system prompt.
 - insert:
     - id: dsh-craft-preset
-      name: 'dsh-craft/preset'
+      name: '@cola1900/dsh-craft/preset'

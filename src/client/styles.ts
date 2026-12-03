@@ -2236,6 +2236,30 @@ html.dark {
   flex-wrap: wrap;
 }
 
+.adk-studio-content {
+  container: adk-studio-content / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.adk-studio-content .adk-create-artifact { max-width: none; }
+
+@container adk-studio-content (min-width: 800px) {
+  .adk-studio-content .adk-create-artifact {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  .adk-studio-content .adk-create-artifact > h2,
+  .adk-studio-content .adk-create-types,
+  .adk-studio-content .adk-create-composer {
+    grid-column: 1 / -1;
+  }
+  .adk-studio-content .adk-create-type-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .adk-studio-content .adk-create-panel + .adk-create-composer { grid-column: 2; }
+  .adk-studio-content .adk-create-composer textarea:not([readonly]) { flex: 1; }
+}
+
 .adk-lib-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));

@@ -1,0 +1,69 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org/
+          package-manager-cache: false
+      - name: Verify release version
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import pkg from './package.json' with { type: 'json' };
+          assert.equal(process.env.GITHUB_REF_TYPE, 'tag', 'Select a release tag to publish');
+          assert.match(pkg.version, /^\d+\.\d+\.\d+$/, 'Only stable versions publish to latest');
+          assert.equal(process.env.GITHUB_REF_NAME, `v${pkg.version}`, 'Tag must match package.json');
+          NODE
+      - run: npm install --global npm@11
+      - run: npm ci
+      - run: npm ci --prefix embed
+      - run: npm run check
+      - name: Pack and verify release
+        id: package
+        run: |
+          npm pack --json > "$RUNNER_TEMP/dsh-craft-pack.json"
+          package_file=$(node -p "require(process.env.RUNNER_TEMP + '/dsh-craft-pack.json')[0].filename")
+          tar -tzf "$package_file" \
+            package/dist/host/index.js package/dist/host/preset.js \
+            package/dist/client/index.js package/dist/embed/index.html \
+            package/cordis.patch.yml package/presets/craft.patch.yml \
+            package/vendor/ppt-master/manifest.json
+          node --input-type=module <<'NODE' > "$RUNNER_TEMP/craft-archives"
+          import manifest from './vendor/ppt-master/manifest.json' with { type: 'json' };
+          for (const { filename } of Object.values(manifest)) console.log(`package/vendor/ppt-master/${filename}`);
+          NODE
+          while IFS= read -r archive; do tar -tzf "$package_file" "$archive"; done < "$RUNNER_TEMP/craft-archives"
+          echo "tarball=$package_file" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: ${{ steps.package.outputs.tarball }}
+          if-no-files-found: error
+      - name: Publish with npm trusted publishing
+        env:
+          PACKAGE_TARBALL: ${{ steps.package.outputs.tarball }}
+        run: npm publish "$PACKAGE_TARBALL" --access public --provenance

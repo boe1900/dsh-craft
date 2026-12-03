@@ -8,16 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SaxesParser } from 'saxes';
 import { z } from 'zod';
+import bundledAssets from '../../vendor/ppt-master/manifest.json';
 import { escapeXmlAttr, escapeXmlText } from '../shared/doc-xml.js';
 import { PPT_TEMPLATES, PPT_TEMPLATE_IDS, type PptTemplateId } from '../shared/ppt-templates.js';
 import { CRAFT_PPT_MASTER_ASSET_PATH } from '../shared/protocol.js';
 import { SlidesPayloadSchema, StableIdSchema, type SlidesPayload } from '../shared/schema.js';
 import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
 
-const VERSION = '6.10.1';
-const ARCHIVE_SHA256 = '52675f5e4ce0e01996660a6adfb586ce47017683dd609b59b616ae286bff9e0d';
-const RELEASE_URL = 'https://github.com/hugohe3/ppt-master/releases/download/v' + VERSION;
-const ARCHIVE_NAME = 'ppt-master-skill-v' + VERSION + '.zip';
+const bundledAssetsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../vendor/ppt-master');
 const run = promisify(execFile);
 const SVG_LIMIT = 32 * 1024 * 1024;
 const DECK_LIMIT = 64 * 1024 * 1024;
@@ -26,7 +24,6 @@ const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.sv
 const TemplateIdSchema = z.enum(PPT_TEMPLATE_IDS);
 const TEMPLATE_MARKER = 'craft-template.json';
 const TEMPLATE_PAGE = '01_blank.svg';
-const YAML_VERSION = '6.0.3';
 const PAGE_STYLE_ATTR = /^(?:fill(?:-.+)?|stroke(?:-.+)?|color|opacity|visibility)$/;
 const PAGE_TEXT_ATTR = /^(?:font-.+|text-anchor|letter-spacing|word-spacing)$/;
 
@@ -114,6 +111,17 @@ async function resolvePptMasterPython(): Promise<string> {
 let installing: Promise<{ pythonPath: string; skillPath: string }> | undefined;
 const pptMasterCache = () => path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'dsh-craft', 'ppt-master');
 
+async function readBundledAsset(asset: { filename: string; sha256: string }): Promise<Buffer> {
+  const archive = await fs.readFile(path.join(bundledAssetsDir, asset.filename)).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    throw new Error('Missing bundled ' + asset.filename + '. Install a packaged Craft release or run npm run prepare:ppt-master in a source checkout.', { cause: error });
+  });
+  if (createHash('sha256').update(archive).digest('hex') !== asset.sha256) {
+    throw new Error('Checksum mismatch for bundled ' + asset.filename);
+  }
+  return archive;
+}
+
 export function getPptMasterRuntime() {
   installing ??= installPptMaster().catch((error) => {
     installing = undefined;
@@ -123,9 +131,10 @@ export function getPptMasterRuntime() {
 }
 
 async function installPptMaster() {
+  const engine = bundledAssets.engine;
   const pythonPath = await resolvePptMasterPython();
   const cache = pptMasterCache();
-  const installed = path.join(cache, VERSION);
+  const installed = path.join(cache, engine.version);
   const skillRoot = path.join(installed, 'ppt-master', 'skills', 'ppt-master');
   let marker: string | undefined;
   try {
@@ -133,23 +142,20 @@ async function installPptMaster() {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  if (marker !== ARCHIVE_SHA256) {
+  if (marker !== engine.sha256) {
+    const archive = await readBundledAsset(engine);
     await fs.mkdir(cache, { recursive: true });
     const staging = await fs.mkdtemp(path.join(cache, 'install-'));
     try {
-      const response = await fetch(RELEASE_URL + '/' + ARCHIVE_NAME, { signal: AbortSignal.timeout(45_000) });
-      if (!response.ok) throw new Error('Unable to download official ppt-master release (' + response.status + ').');
-      const archive = Buffer.from(await response.arrayBuffer());
-      if (createHash('sha256').update(archive).digest('hex') !== ARCHIVE_SHA256) throw new Error('ppt-master release checksum mismatch.');
-      const zip = path.join(staging, ARCHIVE_NAME);
+      const zip = path.join(staging, engine.filename);
       await fs.writeFile(zip, archive);
       await python(pythonPath, ['-I', '-m', 'zipfile', '-e', zip, staging]);
       await fs.unlink(zip);
-      await fs.writeFile(path.join(staging, 'sha256'), ARCHIVE_SHA256);
+      await fs.writeFile(path.join(staging, 'sha256'), engine.sha256);
       try {
         await fs.rename(staging, installed);
       } catch (error) {
-        if (await fs.readFile(path.join(installed, 'sha256'), 'utf8').catch(() => '') !== ARCHIVE_SHA256) throw error;
+        if (await fs.readFile(path.join(installed, 'sha256'), 'utf8').catch(() => '') !== engine.sha256) throw error;
       }
     } finally {
       await fs.rm(staging, { recursive: true, force: true });
@@ -175,25 +181,30 @@ async function prepareTemplateYaml(executable: string) {
     await python(executable, ['-I', '-c', 'import yaml'], 10_000);
     return;
   } catch {
-    const abi = await python(executable, ['-I', '-c', 'import sys, sysconfig; print(sys.implementation.cache_tag, sysconfig.get_platform())']);
-    const key = createHash('sha256').update(abi).digest('hex').slice(0, 16);
+    const yaml = bundledAssets.yaml;
+    const source = 'pyyaml-' + yaml.version;
     const cache = pptMasterCache();
-    const target = path.join(cache, 'pyyaml-' + YAML_VERSION + '-' + key);
-    const probe = (dir: string) => python(executable, ['-I', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import yaml', dir], 10_000);
-    if (await probe(target).then(() => true, () => false)) return target;
+    const target = path.join(cache, source + '-' + yaml.sha256.slice(0, 12));
+    const library = (dir: string) => path.join(dir, source, 'lib');
+    const probe = (dir: string) => python(executable,
+      ['-I', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import yaml', library(dir)], 10_000);
+    if (await probe(target).then(() => true, () => false)) return library(target);
 
+    const archive = await readBundledAsset(yaml);
     await fs.mkdir(cache, { recursive: true });
     const staging = await fs.mkdtemp(path.join(cache, 'pyyaml-'));
     try {
-      await python(executable, ['-I', '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check',
-        '--only-binary=:all:', '--target', staging, 'PyYAML==' + YAML_VERSION]);
+      const tarball = path.join(staging, yaml.filename);
+      await fs.writeFile(tarball, archive);
+      await python(executable, ['-I', '-m', 'tarfile', '-e', tarball, staging]);
+      await fs.unlink(tarball);
       await probe(staging);
       try {
         await fs.rename(staging, target);
       } catch {
         await probe(target);
       }
-      return target;
+      return library(target);
     } finally {
       await fs.rm(staging, { recursive: true, force: true });
     }

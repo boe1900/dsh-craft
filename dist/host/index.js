@@ -191,7 +191,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- PPT 默认根据用户描述自由设计。用户选了内置模板时，用 `artifact_ppt_master` 创建并传入相应 `templateId`。简洁白底对应 `clean-white`，商务蓝对应 `business-blue`，深色科技对应 `dark-tech`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。\n\n- 用户明确要白板时，用 `artifact_create({kind:"whiteboard", title:"白板标题"})` 打开卡片并获取 Excalidraw 示例。用 DSH 的 `write` 将主画布写入返回的 `draftPath`，按返回的 `artifact_patch_whiteboard` 调用发布。需要多页时，每页写一份草稿，传独立的 `pageId` 和最新的 `snapshotRev`。修改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 用户选择 ppt-master 时，第一步用 `artifact_ppt_master({title:"演示标题"})` 初始化项目。材料齐全时，改写返回的封面草稿，用 `coverPublishArgs` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 `nativeChartsAndTables:true`。其余页面写入 `svgDir` 并补齐 `rosterPath` 后，用预览返回的 `publishArgs` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 `exportPptx:true`，直接交付返回的 `pptxPath`。\n- 长文档先用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- PPT 默认根据用户描述自由设计。用户选了内置模板时，用 `artifact_ppt_master` 创建并传入相应 `templateId`。简洁白底对应 `clean-white`，商务蓝对应 `business-blue`，深色科技对应 `dark-tech`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。\n\n- 用户明确要白板时，用 `artifact_create({kind:"whiteboard", title:"白板标题"})` 打开卡片并获取 Excalidraw 示例。用 DSH 的 `write` 将主画布写入返回的 `draftPath`，按返回的 `artifact_patch_whiteboard` 调用发布。需要多页时，每页写一份草稿，传独立的 `pageId` 和最新的 `snapshotRev`。修改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 用户选择 ppt-master 时，第一步用 `artifact_ppt_master({title:"演示标题"})` 初始化项目。材料齐全时，改写返回的封面草稿，用 `coverPublishArgs` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 `nativeChartsAndTables:true`。每完成一页，把 SVG 写入 `svgDir`，登记到 `rosterPath`，立即用上次返回的 `previewArgs` 更新同一份 PPT，再写下一页。所有页面完成后，用最新的 `publishArgs` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 `exportPptx:true`，直接交付返回的 `pptxPath`。\n- 长文档先用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -5013,7 +5013,7 @@ const TEMPLATE_PAGE = '01_blank.svg';
 const YAML_VERSION = '6.0.3';
 const PAGE_STYLE_ATTR = /^(?:fill(?:-.+)?|stroke(?:-.+)?|color|opacity|visibility)$/;
 const PAGE_TEXT_ATTR = /^(?:font-.+|text-anchor|letter-spacing|word-spacing)$/;
-const PPT_MASTER_GUIDE = 'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.\nWhen the brief is complete, use one outline from the brief, adapt the cover in coverPath, set the SVG lang and call coverPublishArgs as soon as the cover is saved. Start the remaining pages after the cover preview.\nRequest the upstream references for the remaining pages in one call. Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Read the upstream Skill only when you need additional capabilities. Use the returned pythonPath for upstream scripts, including icon_sync.py for project-local icons.\nSave each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.\nFor editable charts or tables, author the upstream native-data markers and set nativeChartsAndTables:true. Use the latest preview’s publishArgs to run the final check and publish the full deck. Fix any reported blocking issues in their source pages and retry the same call. For a requested PPTX file, add exportPptx:true to that call and deliver the returned pptxPath. Otherwise export on demand from the Craft menu.\nFor revisions, use artifact_get with view:"feedback", edit the affected source pages and republish with replyToComments.';
+const PPT_MASTER_GUIDE = 'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.\nWhen the brief is complete, use one outline from the brief, adapt the cover in coverPath, set the SVG lang and call coverPublishArgs as soon as the cover is saved. Start the remaining pages after the cover preview.\nRequest the upstream references for the remaining pages in one call. Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Read the upstream Skill only when you need additional capabilities. Use the returned pythonPath for upstream scripts, including icon_sync.py for project-local icons.\nSave each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.\nAfter saving each complete page and its roster entry, immediately call artifact_ppt_master with the latest previewArgs before starting the next page. This updates the same artifact with all pages written so far. If the revision changed, read the latest snapshotRev with artifact_get and retry.\nFor editable charts or tables, author the upstream native-data markers and set nativeChartsAndTables:true. After all pages are previewed, use the latest publishArgs to run the final check and publish the full deck. Fix any reported blocking issues in their source pages and retry the same call. For a requested PPTX file, add exportPptx:true to that call and deliver the returned pptxPath. Otherwise export on demand from the Craft menu.\nFor revisions, use artifact_get with view:"feedback", edit the affected source pages and republish with replyToComments.';
 const PPT_MASTER_REFERENCE_TOPICS = [
     'chart',
     'native-data',
@@ -6198,7 +6198,7 @@ function registerCraftTools(ctx, resolveStore) {
                 },
                 previewOnly: {
                     type: 'boolean',
-                    description: 'Publish an early draft, such as the cover, before final validation.'
+                    description: 'Preview all saved pages on the same artifact after each new page. Skips final validation and PPTX compilation.'
                 },
                 exportPptx: {
                     type: 'boolean',
@@ -6313,6 +6313,12 @@ function registerCraftTools(ctx, resolveStore) {
                         payload: staged.payload
                     });
                     const pptMaster = staged.payload.pptMaster;
+                    const publishArgs = {
+                        projectDir: input.projectDir,
+                        artifactId: id,
+                        snapshotRev: artifact.rev,
+                        nativeChartsAndTables: pptMaster.nativeChartsAndTables
+                    };
                     return {
                         ...summarizeArtifactMeta(artifact, warnings),
                         warnings,
@@ -6325,12 +6331,11 @@ function registerCraftTools(ctx, resolveStore) {
                             downloadPath: pptMaster.assetBase + '/deck.pptx'
                         } : {},
                         ...input.previewOnly ? {
-                            publishArgs: {
-                                projectDir: input.projectDir,
-                                artifactId: id,
-                                snapshotRev: artifact.rev,
-                                nativeChartsAndTables: pptMaster.nativeChartsAndTables
-                            }
+                            previewArgs: {
+                                ...publishArgs,
+                                previewOnly: true
+                            },
+                            publishArgs
                         } : {}
                     };
                 } catch (error) {

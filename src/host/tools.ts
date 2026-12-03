@@ -431,7 +431,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         references: { type: 'array', items: { type: 'string', enum: PPT_MASTER_REFERENCE_TOPICS }, description: 'Return official authoring docs for these page types in one call.' },
         artifactId: { type: 'string', description: 'Existing ppt-master artifact to republish.' },
         snapshotRev: { type: 'integer', description: 'Latest artifact revision. Required when republishing.' },
-        previewOnly: { type: 'boolean', description: 'Publish an early draft, such as the cover, before final validation.' },
+        previewOnly: { type: 'boolean', description: 'Preview all saved pages on the same artifact after each new page. Skips final validation and PPTX compilation.' },
         exportPptx: { type: 'boolean', description: 'Also build a PPTX now when the user requests the file. Defaults to false.' },
         nativeChartsAndTables: { type: 'boolean', description: 'Export marked charts and tables as native PowerPoint objects.' },
         replyToComments: COMMENT_REPLIES,
@@ -505,15 +505,16 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
               })
             : await store.create({ id, sessionId, title: input.title!, payload: staged.payload });
           const pptMaster = staged.payload.pptMaster!;
+          const publishArgs = {
+            projectDir: input.projectDir, artifactId: id, snapshotRev: artifact.rev,
+            nativeChartsAndTables: pptMaster.nativeChartsAndTables,
+          };
           return {
             ...summarizeArtifactMeta(artifact, warnings), warnings,
             exportReady: pptMaster.exportReady,
             ...(pptMaster.templateId ? { templateId: pptMaster.templateId } : {}),
             ...(staged.pptxPath ? { pptxPath: staged.pptxPath, downloadPath: pptMaster.assetBase + '/deck.pptx' } : {}),
-            ...(input.previewOnly ? { publishArgs: {
-              projectDir: input.projectDir, artifactId: id, snapshotRev: artifact.rev,
-              nativeChartsAndTables: pptMaster.nativeChartsAndTables,
-            } } : {}),
+            ...(input.previewOnly ? { previewArgs: { ...publishArgs, previewOnly: true }, publishArgs } : {}),
           };
         } catch (error) {
           await staged.cleanup();

@@ -24520,47 +24520,38 @@ const ArtifactCard = ({ client, meta, phase, isError, onOpenInRightSidebar })=>{
 const CRAFT_RECIPES = [
     {
         id: 'slides',
-        badge: 'SLIDES',
-        title: 'Slides 演示文稿',
-        subtitle: '结构化演示稿 · 双屏提词 · PPTX / PDF 导出',
-        defaultTopic: 'DeepSeek Harness 插件架构与实战',
-        template: '请根据「{{TOPIC}}」用 Craft 的 ppt-master 制作一份演示文稿。采用自由设计，根据需求决定页数、风格和每页排版。先发布封面预览，再在同一张卡片发布整稿。'
+        title: 'PPT 演示文稿',
+        subtitle: '逐页预览与 PPTX 导出',
+        prompt: '请用 Craft 的 ppt-master 制作 PPT，根据需求决定页数和排版。先发布封面，每完成一页就更新同一份 PPT 的预览，最后校验并发布整稿。'
     },
     {
         id: 'html',
-        badge: 'HTML',
-        title: 'HTML 交互调参台',
-        subtitle: '独立运行态交互原型 · Live 参数滑块微调',
-        defaultTopic: '实时收益预测交互计算器',
-        template: '请构建一个「{{TOPIC}}」的独立交互式 HTML 原型，在 `<style>` 或配置中声明核心色彩、圆角、间距等可调参数（@tweak），并通过 Craft HTML Bench 工具展示以便我实时拖动调参。'
+        title: 'HTML 交互页面',
+        subtitle: '交互原型与参数调节',
+        prompt: '请用 Craft HTML Bench 制作并发布一个可交互的 HTML 页面。需要调节的参数用 @tweak 暴露。'
     },
     {
         id: 'document',
-        badge: 'DOCUMENT',
-        title: 'Document 评审文档',
-        subtitle: 'PRD / 设计书 / 调研报告 · 边栏批注与引用',
-        defaultTopic: 'PulseWatch 边缘延迟与可用性监控架构',
-        template: '请为「{{TOPIC}}」用 Craft Document 写一份设计评审文档。先用简短大纲创建卡片，再用文件工具补充正文并发布。只核对与结论有关的材料，按内容需要选用图、表或决策问题。'
+        title: 'Document 文档',
+        subtitle: '方案、报告与原文批注',
+        prompt: '请用 Craft Document 写一份文档。先发布简短大纲，再按需求补全正文并发布。'
     },
     {
         id: 'whiteboard',
-        badge: 'WHITEBOARD',
-        title: 'Whiteboard 架构白板',
-        subtitle: 'Excalidraw 多页画板 · 可自由拖拽绘制并被文档内嵌引用',
-        defaultTopic: 'PulseWatch 系统拓扑与跨区容灾流转',
-        template: '请使用 Craft Whiteboard 工具为「{{TOPIC}}」创建一个交互式 Excalidraw 白板（支持按 `frame` 分区与多页 `pages`），清晰绘制核心模块、箭头流向与关键节点说明，以便我在画布上拖拽调整或被 Document 内嵌引用。'
+        title: 'Whiteboard 白板',
+        subtitle: '架构、流程与关系图',
+        prompt: '请用 Craft Whiteboard 绘制并发布一份 Excalidraw 白板，按内容组织元素和连线。'
     }
 ];
-function buildRecipePrompt(recipe, customTopic, templateId) {
-    const topic = customTopic.trim() || recipe.defaultTopic;
-    if (recipe.id === 'slides' && templateId) {
-        const params = JSON.stringify({
-            title: topic,
-            templateId
-        });
-        return `请围绕「${topic}」制作一份演示文稿。使用 Craft 的「${PPT_TEMPLATES[templateId].name}」模板，先调用 artifact_ppt_master(${params})。按内容决定页数和每页排版，先发布封面预览，再在同一张卡片发布整稿。`;
+function buildRecipePrompt(recipe, requirements, templateId) {
+    const parts = [
+        recipe.prompt
+    ];
+    if (recipe.id === 'slides') {
+        parts.push(templateId ? '使用「' + PPT_TEMPLATES[templateId].name + '」模板，创建时将 templateId 设为 "' + templateId + '"。' : '按需求自由设计版式和视觉风格。');
     }
-    return recipe.template.replace('{{TOPIC}}', topic);
+    if (requirements.trim()) parts.push(requirements.trim());
+    return parts.join('\n\n');
 }
 function PptTemplatePicker({ value, onChange }) {
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("fieldset", {
@@ -24650,6 +24641,150 @@ function copyText(text) {
         return navigator.clipboard.writeText(text).then(()=>true, ()=>false);
     }
     return Promise.resolve(false);
+}
+function CreateArtifactForm({ onFillDraft }) {
+    const fieldId = (0,external_react_namespaceObject.useId)();
+    const [recipe, setRecipe] = (0,external_react_namespaceObject.useState)(CRAFT_RECIPES[0]);
+    const [templateId, setTemplateId] = (0,external_react_namespaceObject.useState)();
+    const [requirements, setRequirements] = (0,external_react_namespaceObject.useState)('');
+    const [notice, setNotice] = (0,external_react_namespaceObject.useState)('');
+    const [copyFallback, setCopyFallback] = (0,external_react_namespaceObject.useState)('');
+    const templateName = recipe.id === 'slides' ? templateId ? PPT_TEMPLATES[templateId].name : '自由设计' : undefined;
+    const fillDraft = async ()=>{
+        const prompt = buildRecipePrompt(recipe, requirements, templateId);
+        setCopyFallback('');
+        try {
+            if (onFillDraft) {
+                onFillDraft(prompt);
+                setNotice('已填入聊天框，可编辑后发送');
+            } else if (await copyText(prompt)) {
+                setNotice('已复制提示词，粘贴到聊天框即可编辑');
+            } else {
+                setCopyFallback(prompt);
+                setNotice('请复制下方提示词到聊天框');
+            }
+        } catch (error) {
+            setNotice(error instanceof Error ? error.message : String(error));
+        }
+    };
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
+        className: "adk-create-artifact",
+        "aria-labelledby": fieldId + '-title',
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("h2", {
+                id: fieldId + '-title',
+                children: "新建产物"
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("fieldset", {
+                className: "adk-create-types",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("legend", {
+                        children: "选择创作类型"
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-create-type-grid",
+                        children: CRAFT_RECIPES.map((item)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("label", {
+                                className: "adk-create-type",
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                        className: "adk-create-type-top",
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(KindGlyph, {
+                                                kind: item.id,
+                                                size: 16
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
+                                                type: "radio",
+                                                name: fieldId + '-type',
+                                                checked: recipe.id === item.id,
+                                                "aria-label": item.title,
+                                                onChange: ()=>{
+                                                    setRecipe(item);
+                                                    setNotice('');
+                                                    setCopyFallback('');
+                                                }
+                                            })
+                                        ]
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
+                                        children: item.title
+                                    }),
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                        className: "adk-create-type-description",
+                                        children: item.subtitle
+                                    })
+                                ]
+                            }, item.id))
+                    })
+                ]
+            }),
+            recipe.id === 'slides' && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-create-panel",
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PptTemplatePicker, {
+                    value: templateId,
+                    onChange: (value)=>{
+                        setTemplateId(value);
+                        setNotice('');
+                        setCopyFallback('');
+                    }
+                })
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-create-panel adk-create-composer",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("label", {
+                        htmlFor: fieldId + '-requirements',
+                        children: [
+                            "创作要求 ",
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                children: "（可选）"
+                            })
+                        ]
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                        id: fieldId + '-requirements',
+                        value: requirements,
+                        rows: 3,
+                        onChange: (event)=>{
+                            setRequirements(event.target.value);
+                            setNotice('');
+                            setCopyFallback('');
+                        },
+                        placeholder: "填写主题或具体要求，也可以稍后在聊天框补充"
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        className: "adk-create-footer",
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+                                children: [
+                                    recipe.title,
+                                    templateName ? ' · ' + templateName : ''
+                                ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                type: "button",
+                                className: "adk-btn adk-btn-primary adk-btn-sm",
+                                onClick: ()=>void fillDraft(),
+                                children: onFillDraft ? '填入聊天框' : '复制提示词'
+                            })
+                        ]
+                    }),
+                    notice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                        className: "adk-create-notice",
+                        role: "status",
+                        children: notice
+                    }),
+                    copyFallback && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
+                        "aria-label": "可复制的提示词",
+                        readOnly: true,
+                        value: copyFallback,
+                        rows: 3,
+                        onFocus: (event)=>event.currentTarget.select()
+                    })
+                ]
+            })
+        ]
+    });
 }
 const ArtifactMiniPreview = ({ artifact })=>{
     const p = artifact.payload;
@@ -24910,15 +25045,12 @@ const ArtifactInspectorOverlay = ({ rpc, fallbackClient, activeArtifact, present
         ]
     });
 };
-const CraftStudioPanel = ({ rpc, onStartSession })=>{
-    const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
-    const [templateId, setTemplateId] = (0,external_react_namespaceObject.useState)();
+const CraftStudioPanel = ({ rpc, onFillDraft })=>{
     const [search, setSearch] = (0,external_react_namespaceObject.useState)('');
     const [kindFilter, setKindFilter] = (0,external_react_namespaceObject.useState)('all');
     const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
     const [loading, setLoading] = (0,external_react_namespaceObject.useState)(false);
     const [error, setError] = (0,external_react_namespaceObject.useState)(null);
-    const [toast, setToast] = (0,external_react_namespaceObject.useState)(null);
     const [openWorkspaceArt, setOpenWorkspaceArt] = (0,external_react_namespaceObject.useState)(null);
     const [openPresenterArt, setOpenPresenterArt] = (0,external_react_namespaceObject.useState)(null);
     const searchInputRef = (0,external_react_namespaceObject.useRef)(null);
@@ -24959,10 +25091,6 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
         window.addEventListener('keydown', onKeyDown);
         return ()=>window.removeEventListener('keydown', onKeyDown);
     }, []);
-    const showToast = (0,external_react_namespaceObject.useCallback)((msg)=>{
-        setToast(msg);
-        setTimeout(()=>setToast((curr)=>curr === msg ? null : curr), 2600);
-    }, []);
     const countsByKind = (0,external_react_namespaceObject.useMemo)(()=>{
         const counts = {
             all: artifacts.length
@@ -24985,21 +25113,6 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
         artifacts,
         kindFilter,
         search
-    ]);
-    const handleLaunchRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
-        const prompt = buildRecipePrompt(recipe, topic, templateId);
-        if (onStartSession) {
-            onStartSession(prompt);
-            showToast(`已创建对话并填入「${recipe.title}」指令`);
-            return;
-        }
-        const copied = await copyText(prompt);
-        showToast(copied ? '已复制提示词，可粘贴到任意对话发送' : '请复制模板后在对话中使用');
-    }, [
-        onStartSession,
-        showToast,
-        templateId,
-        topic
     ]);
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-studio-root",
@@ -25077,10 +25190,6 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                             gap: 8
                         },
                         children: [
-                            toast && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                className: "adk-badge adk-badge-accent",
-                                children: toast
-                            }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                                 style: {
                                     position: 'relative',
@@ -25132,125 +25241,8 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                     gap: 24
                 },
                 children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
-                        style: {
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 12
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 12,
-                                    flexWrap: 'wrap'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                        style: {
-                                            fontSize: 12.5,
-                                            color: 'var(--adk-ink-2)'
-                                        },
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                                style: {
-                                                    color: 'var(--adk-ink)',
-                                                    marginRight: 6
-                                                },
-                                                children: "快速发起"
-                                            }),
-                                            "输入主题后选择模式，立即在新对话开启交互创作"
-                                        ]
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                        type: "text",
-                                        className: "adk-input",
-                                        style: {
-                                            width: 280
-                                        },
-                                        value: topic,
-                                        onChange: (e)=>setTopic(e.target.value),
-                                        placeholder: "输入创作主题（可选）"
-                                    })
-                                ]
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PptTemplatePicker, {
-                                value: templateId,
-                                onChange: setTemplateId
-                            }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                style: {
-                                    display: 'grid',
-                                    gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
-                                    gap: 10
-                                },
-                                children: CRAFT_RECIPES.map((recipe)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                        type: "button",
-                                        onClick: ()=>void handleLaunchRecipe(recipe),
-                                        style: {
-                                            textAlign: 'left',
-                                            padding: '11px 13px',
-                                            borderRadius: 11,
-                                            border: '1px solid var(--adk-border)',
-                                            background: 'var(--adk-surface)',
-                                            color: 'var(--adk-ink)',
-                                            cursor: 'pointer',
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            gap: 6,
-                                            boxShadow: 'var(--adk-shadow-sm)'
-                                        },
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                                style: {
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between'
-                                                },
-                                                children: [
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                                        style: {
-                                                            color: 'var(--adk-accent)',
-                                                            display: 'inline-flex',
-                                                            alignItems: 'center',
-                                                            gap: 5,
-                                                            fontSize: 11,
-                                                            fontWeight: 600
-                                                        },
-                                                        children: [
-                                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(KindGlyph, {
-                                                                kind: recipe.id,
-                                                                size: 13
-                                                            }),
-                                                            recipe.badge
-                                                        ]
-                                                    }),
-                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
-                                                        size: 12
-                                                    })
-                                                ]
-                                            }),
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                style: {
-                                                    fontSize: 13,
-                                                    fontWeight: 600
-                                                },
-                                                children: recipe.title
-                                            }),
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                                style: {
-                                                    fontSize: 11.5,
-                                                    color: 'var(--adk-muted)',
-                                                    lineHeight: 1.45
-                                                },
-                                                children: recipe.subtitle
-                                            })
-                                        ]
-                                    }, recipe.id))
-                            })
-                        ]
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(CreateArtifactForm, {
+                        onFillDraft: onFillDraft
                     }),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("section", {
                         style: {
@@ -25439,13 +25431,9 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
         ]
     });
 };
-const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, onOpenRightSidebar })=>{
+const CraftComposerControl = ({ sessionId, rpc, onFillDraft, onOpenStudioPanel, onOpenRightSidebar })=>{
     const [open, setOpen] = (0,external_react_namespaceObject.useState)(false);
-    const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
-    const [templateId, setTemplateId] = (0,external_react_namespaceObject.useState)();
     const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
-    const [sendingId, setSendingId] = (0,external_react_namespaceObject.useState)(null);
-    const [notice, setNotice] = (0,external_react_namespaceObject.useState)(null);
     const client = (0,external_react_namespaceObject.useMemo)(()=>rpc ? createCraftClient(rpc, sessionId) : null, [
         rpc,
         sessionId
@@ -25465,28 +25453,6 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, o
         void refresh();
     }, [
         refresh
-    ]);
-    const handleSendRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
-        const prompt = buildRecipePrompt(recipe, topic, templateId);
-        if (sendPrompt) {
-            setSendingId(recipe.id);
-            setNotice(null);
-            try {
-                await sendPrompt(prompt);
-                setOpen(false);
-                return;
-            } catch (err) {
-                setNotice(err instanceof Error ? err.message : String(err));
-            } finally{
-                setSendingId(null);
-            }
-        }
-        const ok = await copyText(prompt);
-        setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
-    }, [
-        sendPrompt,
-        templateId,
-        topic
     ]);
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
         children: [
@@ -25573,10 +25539,6 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, o
                                         alignItems: 'center'
                                     },
                                     children: [
-                                        notice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                            className: "adk-badge adk-badge-accent",
-                                            children: notice
-                                        }),
                                         onOpenStudioPanel && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                             type: "button",
                                             className: "adk-btn adk-btn-sm",
@@ -25598,73 +25560,14 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, o
                                 })
                             ]
                         }),
-                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                        /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                             className: "adk-scroll-area",
-                            style: {
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 12
-                            },
-                            children: [
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                                    type: "text",
-                                    className: "adk-input",
-                                    value: topic,
-                                    onChange: (e)=>setTopic(e.target.value),
-                                    placeholder: "输入本轮创作主题（可选）"
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PptTemplatePicker, {
-                                    value: templateId,
-                                    onChange: setTemplateId
-                                }),
-                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                    style: {
-                                        display: 'grid',
-                                        gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
-                                        gap: 10
-                                    },
-                                    children: CRAFT_RECIPES.map((recipe)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                            type: "button",
-                                            disabled: sendingId === recipe.id,
-                                            onClick: ()=>void handleSendRecipe(recipe),
-                                            style: {
-                                                textAlign: 'left',
-                                                padding: 12,
-                                                borderRadius: 10,
-                                                border: '1px solid var(--adk-border)',
-                                                background: 'var(--adk-surface)',
-                                                color: 'var(--adk-ink)',
-                                                cursor: 'pointer',
-                                                display: 'flex',
-                                                flexDirection: 'column',
-                                                gap: 5
-                                            },
-                                            children: [
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                    style: {
-                                                        color: 'var(--adk-accent)',
-                                                        fontSize: 11,
-                                                        fontWeight: 600
-                                                    },
-                                                    children: recipe.badge
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                                    style: {
-                                                        fontSize: 13
-                                                    },
-                                                    children: recipe.title
-                                                }),
-                                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                                    style: {
-                                                        fontSize: 11.5,
-                                                        color: 'var(--adk-muted)'
-                                                    },
-                                                    children: recipe.subtitle
-                                                })
-                                            ]
-                                        }, recipe.id))
-                                })
-                            ]
+                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(CreateArtifactForm, {
+                                onFillDraft: onFillDraft ? (prompt)=>{
+                                    onFillDraft(prompt);
+                                    setOpen(false);
+                                } : undefined
+                            })
                         })
                     ]
                 })
@@ -25672,7 +25575,7 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, o
         ]
     });
 };
-const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
+const CraftRightSidebarTab = ({ sessionId, rpc, onFillDraft, useTabInfo })=>{
     const tabInfo = useTabInfo?.();
     const navParams = tabInfo?.tab?.navigation?.params;
     const requestedArtifactId = typeof navParams?.artifactId === 'string' ? navParams.artifactId : undefined;
@@ -25685,10 +25588,6 @@ const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
     const [createMode, setCreateMode] = (0,external_react_namespaceObject.useState)(false);
     const [loading, setLoading] = (0,external_react_namespaceObject.useState)(false);
     const [error, setError] = (0,external_react_namespaceObject.useState)(null);
-    const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
-    const [templateId, setTemplateId] = (0,external_react_namespaceObject.useState)();
-    const [sendingId, setSendingId] = (0,external_react_namespaceObject.useState)(null);
-    const [notice, setNotice] = (0,external_react_namespaceObject.useState)(null);
     const [openWorkspaceArt, setOpenWorkspaceArt] = (0,external_react_namespaceObject.useState)(null);
     const [openPresenterArt, setOpenPresenterArt] = (0,external_react_namespaceObject.useState)(null);
     const refresh = (0,external_react_namespaceObject.useCallback)(async ()=>{
@@ -25728,30 +25627,6 @@ const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
     }, [
         artifacts,
         selectedId
-    ]);
-    const handleSendRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
-        const prompt = buildRecipePrompt(recipe, topic, templateId);
-        if (sendPrompt) {
-            setSendingId(recipe.id);
-            setNotice(null);
-            try {
-                await sendPrompt(prompt);
-                setNotice(`已发送「${recipe.title}」指令，等待 AI 生成…`);
-                setTimeout(()=>void refresh(), 1800);
-                return;
-            } catch (err) {
-                setNotice(err instanceof Error ? err.message : String(err));
-            } finally{
-                setSendingId(null);
-            }
-        }
-        const ok = await copyText(prompt);
-        setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
-    }, [
-        refresh,
-        sendPrompt,
-        templateId,
-        topic
     ]);
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
         className: "adk-rightbar-root",
@@ -25886,118 +25761,11 @@ const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
                     artifactId: activeArtifact.id,
                     onExpandModal: ()=>setOpenWorkspaceArt(activeArtifact)
                 })
-            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                className: "adk-scroll-area",
-                style: {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 14
-                },
-                children: [
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                        style: {
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 8
-                        },
-                        children: [
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                        style: {
-                                            fontSize: 13
-                                        },
-                                        children: "在当前对话快速创作"
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            fontSize: 11.5,
-                                            color: 'var(--adk-muted)',
-                                            marginTop: 2
-                                        },
-                                        children: "生成后直接在此右侧栏实时预览与批注"
-                                    })
-                                ]
-                            }),
-                            notice && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                className: "adk-badge adk-badge-accent",
-                                children: notice
-                            })
-                        ]
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("input", {
-                        type: "text",
-                        className: "adk-input",
-                        value: topic,
-                        onChange: (e)=>setTopic(e.target.value),
-                        placeholder: "输入创作主题（可选）"
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PptTemplatePicker, {
-                        value: templateId,
-                        onChange: setTemplateId
-                    }),
-                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                        style: {
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-                            gap: 10
-                        },
-                        children: CRAFT_RECIPES.map((recipe)=>/*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
-                                style: {
-                                    padding: 12,
-                                    borderRadius: 11,
-                                    border: '1px solid var(--adk-border)',
-                                    background: 'var(--adk-surface)',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 6,
-                                    boxShadow: 'var(--adk-shadow-sm)'
-                                },
-                                children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
-                                        style: {
-                                            color: 'var(--adk-accent)',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: 5,
-                                            fontSize: 11,
-                                            fontWeight: 600
-                                        },
-                                        children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(KindGlyph, {
-                                                kind: recipe.id,
-                                                size: 12
-                                            }),
-                                            recipe.badge
-                                        ]
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("strong", {
-                                        style: {
-                                            fontSize: 13
-                                        },
-                                        children: recipe.title
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
-                                        style: {
-                                            fontSize: 11.5,
-                                            color: 'var(--adk-muted)',
-                                            lineHeight: 1.45,
-                                            flex: 1
-                                        },
-                                        children: recipe.subtitle
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-btn adk-btn-primary adk-btn-sm",
-                                        disabled: sendingId === recipe.id,
-                                        onClick: ()=>void handleSendRecipe(recipe),
-                                        children: sendingId === recipe.id ? '发送中…' : sendPrompt ? '发送生成' : '复制模板'
-                                    })
-                                ]
-                            }, recipe.id))
-                    })
-                ]
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                className: "adk-scroll-area adk-rightbar-create",
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(CreateArtifactForm, {
+                    onFillDraft: onFillDraft
+                })
             }),
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(ArtifactInspectorOverlay, {
                 rpc: rpc,
@@ -26715,9 +26483,59 @@ html.dark {
   background: currentColor;
 }
 .adk-presenter-connection[data-connected='true']::before { color: var(--adk-ok); }
-.adk-ppt-templates { min-width: 0; margin: 0; padding: 0; border: 0; }
-.adk-ppt-templates legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
-.adk-ppt-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; max-width: 560px; }
+.adk-rightbar-create { padding: 16px; }
+.adk-create-artifact {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+}
+.adk-create-artifact h2 { margin: 0; color: var(--adk-ink); font-size: 16px; font-weight: 650; }
+.adk-create-types, .adk-ppt-templates { min-width: 0; margin: 0; padding: 0; border: 0; }
+.adk-create-types legend, .adk-ppt-templates legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+.adk-create-type-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.adk-create-type {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--adk-border);
+  border-radius: 10px;
+  background: var(--adk-surface);
+  cursor: pointer;
+}
+.adk-create-type:hover { border-color: var(--adk-border-strong); }
+.adk-create-type:has(input:checked) { border-color: var(--adk-accent); background: var(--adk-accent-soft); }
+.adk-create-type:focus-within { outline: 2px solid var(--adk-accent); outline-offset: 2px; }
+.adk-create-type-top { display: flex; justify-content: space-between; align-items: center; color: var(--adk-accent); }
+.adk-create-type-top input { margin: 0; accent-color: var(--adk-accent); }
+.adk-create-type strong { font-size: 12.5px; font-weight: 650; line-height: 1.4; }
+.adk-create-type-description { color: var(--adk-muted); font-size: 11.5px; line-height: 1.45; }
+.adk-create-panel { min-width: 0; padding: 12px; border: 1px solid var(--adk-border); border-radius: 10px; background: var(--adk-surface); }
+.adk-create-composer { display: flex; flex-direction: column; gap: 8px; }
+.adk-create-composer label { color: var(--adk-ink); font-size: 12px; font-weight: 600; }
+.adk-create-composer label span, .adk-create-footer > span { color: var(--adk-muted); font-size: 11.5px; font-weight: 400; }
+.adk-create-composer textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--adk-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.adk-create-composer textarea:focus-visible { outline: 1px solid var(--adk-accent); outline-offset: 2px; }
+.adk-create-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid var(--adk-border); }
+.adk-create-notice { color: var(--adk-ink-2); font-size: 12px; }
+
+.adk-ppt-template-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+@container (max-width: 270px) { .adk-ppt-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .adk-ppt-template-option {
   display: grid;
   gap: 5px;
@@ -28992,20 +28810,22 @@ function client_apply(ctx) {
     let sidebarRightSvc;
     const getRpc = ()=>(connectionSvc ?? ctx.get?.('connection'))?.rpc;
     const getSidebarRight = ()=>sidebarRightSvc ?? ctx.get?.('sidebarRight');
-    const buildSendPrompt = (sessionId)=>{
+    const buildFillDraft = (sessionId)=>{
         const sess = sessionsSvc ?? ctx.get?.('sessions');
         const binding = sess?.binding?.(sessionId);
-        const scope = sess?.scope?.(sessionId);
-        if (!sess || !binding || !scope) return undefined;
-        return async (text)=>{
+        const input = sess?.scope?.(sessionId)?.get?.('conversation')?.input;
+        if (!sess || !binding || !input?.requestDraftInitialization) return undefined;
+        return (prompt)=>{
             if (sess.binding?.(sessionId) !== binding) {
                 throw new Error('当前会话状态已失效，请重新打开');
             }
-            const conv = scope.get?.('conversation');
-            if (!conv?.send) {
-                throw new Error('当前会话发送接口不可用');
+            const result = input.requestDraftInitialization?.(binding, {
+                prompt,
+                whenDraftExists: 'append'
+            });
+            if (result !== 'applied') {
+                throw new Error('当前草稿暂时无法更新，请稍后再试');
             }
-            await conv.send(text);
         };
     };
     const maybeInject = ctx.inject;
@@ -29101,6 +28921,16 @@ function client_apply(ctx) {
             }, (props)=>{
                 const meta = parseMetaFromProps(props);
                 const isError = props.phase === 'result' && Boolean(props.block.isError);
+                if (props.toolName === 'artifact_ppt_master' && props.phase !== 'preparing' && !isError) {
+                    const args = props.block.arguments;
+                    if (args?.artifactId && args.previewOnly === true) {
+                        const status = meta.itemCount ? `已预览 ${meta.itemCount} 页` : '正在更新 PPT 预览…';
+                        return external_react_default().createElement('small', {
+                            className: 'adk-root adk-tabular',
+                            role: 'status'
+                        }, status);
+                    }
+                }
                 return external_react_default().createElement(ArtifactCard, {
                     client: props.craftClient ?? null,
                     meta,
@@ -29117,12 +28947,12 @@ function client_apply(ctx) {
             inject: (sessionId)=>({
                     sessionId,
                     rpc: getRpc(),
-                    sendPrompt: buildSendPrompt(sessionId)
+                    onFillDraft: buildFillDraft(sessionId)
                 })
         }, (props)=>external_react_default().createElement(CraftRightSidebarTab, {
                 sessionId: props.sessionId,
                 rpc: props.rpc,
-                sendPrompt: props.sendPrompt,
+                onFillDraft: props.onFillDraft,
                 useTabInfo: props.useTabInfo
             })));
     // 1. Global Left Sidebar + Main Studio Panel (mirrors dsh-guizang-design's entry pattern)
@@ -29140,10 +28970,10 @@ function client_apply(ctx) {
             const lay = layoutSvc ?? ctx.get?.('layout');
             return external_react_default().createElement(CraftStudioPanel, {
                 rpc: getRpc(),
-                onStartSession: ws?.startSession ? (prompt)=>{
+                onFillDraft: ws?.startSession ? (prompt)=>{
                     ws.startSession?.(undefined, {
                         prompt,
-                        whenDraftExists: 'replace'
+                        whenDraftExists: 'append'
                     });
                     lay?.selectPanel?.(null);
                 } : undefined
@@ -29160,7 +28990,7 @@ function client_apply(ctx) {
                 return {
                     sessionId,
                     rpc: getRpc(),
-                    sendPrompt: buildSendPrompt(sessionId),
+                    onFillDraft: buildFillDraft(sessionId),
                     onOpenStudioPanel: lay?.selectPanel ? ()=>lay.selectPanel?.('craft') : undefined,
                     onOpenRightSidebar: sr?.openTab ? ()=>sr.openTab?.(CRAFT_RIGHT_TAB_KIND) : undefined
                 };
@@ -29168,7 +28998,7 @@ function client_apply(ctx) {
         }, (props)=>external_react_default().createElement(CraftComposerControl, {
                 sessionId: props.sessionId,
                 rpc: props.rpc,
-                sendPrompt: props.sendPrompt,
+                onFillDraft: props.onFillDraft,
                 onOpenStudioPanel: props.onOpenStudioPanel,
                 onOpenRightSidebar: props.onOpenRightSidebar
             })));

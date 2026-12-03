@@ -1436,9 +1436,59 @@ html.dark {
   background: currentColor;
 }
 .adk-presenter-connection[data-connected='true']::before { color: var(--adk-ok); }
-.adk-ppt-templates { min-width: 0; margin: 0; padding: 0; border: 0; }
-.adk-ppt-templates legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
-.adk-ppt-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; max-width: 560px; }
+.adk-rightbar-create { padding: 16px; }
+.adk-create-artifact {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+}
+.adk-create-artifact h2 { margin: 0; color: var(--adk-ink); font-size: 16px; font-weight: 650; }
+.adk-create-types, .adk-ppt-templates { min-width: 0; margin: 0; padding: 0; border: 0; }
+.adk-create-types legend, .adk-ppt-templates legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+.adk-create-type-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.adk-create-type {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--adk-border);
+  border-radius: 10px;
+  background: var(--adk-surface);
+  cursor: pointer;
+}
+.adk-create-type:hover { border-color: var(--adk-border-strong); }
+.adk-create-type:has(input:checked) { border-color: var(--adk-accent); background: var(--adk-accent-soft); }
+.adk-create-type:focus-within { outline: 2px solid var(--adk-accent); outline-offset: 2px; }
+.adk-create-type-top { display: flex; justify-content: space-between; align-items: center; color: var(--adk-accent); }
+.adk-create-type-top input { margin: 0; accent-color: var(--adk-accent); }
+.adk-create-type strong { font-size: 12.5px; font-weight: 650; line-height: 1.4; }
+.adk-create-type-description { color: var(--adk-muted); font-size: 11.5px; line-height: 1.45; }
+.adk-create-panel { min-width: 0; padding: 12px; border: 1px solid var(--adk-border); border-radius: 10px; background: var(--adk-surface); }
+.adk-create-composer { display: flex; flex-direction: column; gap: 8px; }
+.adk-create-composer label { color: var(--adk-ink); font-size: 12px; font-weight: 600; }
+.adk-create-composer label span, .adk-create-footer > span { color: var(--adk-muted); font-size: 11.5px; font-weight: 400; }
+.adk-create-composer textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--adk-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.adk-create-composer textarea:focus-visible { outline: 1px solid var(--adk-accent); outline-offset: 2px; }
+.adk-create-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid var(--adk-border); }
+.adk-create-notice { color: var(--adk-ink-2); font-size: 12px; }
+
+.adk-ppt-template-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+@container (max-width: 270px) { .adk-ppt-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .adk-ppt-template-option {
   display: grid;
   gap: 5px;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Artifact } from '../../shared/schema.js';
 import { createCraftClient, type CraftClientApi, type RpcCaller } from '../hooks/useArtifactSync.js';
 import { renderBodyPortal } from '../utils/portal.js';
@@ -18,60 +18,48 @@ import { PPT_TEMPLATES, PPT_TEMPLATE_IDS, type PptTemplateId } from '../../share
 import { WorkspaceModal, WorkspaceSurface } from './WorkspaceModal.js';
 
 export interface CraftRecipe {
-  id: Artifact['payload']['kind'];
-  badge: string;
+  id: (typeof ACTIVE_ARTIFACT_KINDS)[number];
   title: string;
   subtitle: string;
-  defaultTopic: string;
-  template: string;
+  prompt: string;
 }
 
 export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   {
     id: 'slides',
-    badge: 'SLIDES',
-    title: 'Slides 演示文稿',
-    subtitle: '结构化演示稿 · 双屏提词 · PPTX / PDF 导出',
-    defaultTopic: 'DeepSeek Harness 插件架构与实战',
-    template:
-      '请根据「{{TOPIC}}」用 Craft 的 ppt-master 制作一份演示文稿。采用自由设计，根据需求决定页数、风格和每页排版。先发布封面预览，再在同一张卡片发布整稿。',
+    title: 'PPT 演示文稿',
+    subtitle: '逐页预览与 PPTX 导出',
+    prompt: '请用 Craft 的 ppt-master 制作 PPT，根据需求决定页数和排版。先发布封面，每完成一页就更新同一份 PPT 的预览，最后校验并发布整稿。',
   },
   {
     id: 'html',
-    badge: 'HTML',
-    title: 'HTML 交互调参台',
-    subtitle: '独立运行态交互原型 · Live 参数滑块微调',
-    defaultTopic: '实时收益预测交互计算器',
-    template:
-      '请构建一个「{{TOPIC}}」的独立交互式 HTML 原型，在 `<style>` 或配置中声明核心色彩、圆角、间距等可调参数（@tweak），并通过 Craft HTML Bench 工具展示以便我实时拖动调参。',
+    title: 'HTML 交互页面',
+    subtitle: '交互原型与参数调节',
+    prompt: '请用 Craft HTML Bench 制作并发布一个可交互的 HTML 页面。需要调节的参数用 @tweak 暴露。',
   },
   {
     id: 'document',
-    badge: 'DOCUMENT',
-    title: 'Document 评审文档',
-    subtitle: 'PRD / 设计书 / 调研报告 · 边栏批注与引用',
-    defaultTopic: 'PulseWatch 边缘延迟与可用性监控架构',
-    template:
-      '请为「{{TOPIC}}」用 Craft Document 写一份设计评审文档。先用简短大纲创建卡片，再用文件工具补充正文并发布。只核对与结论有关的材料，按内容需要选用图、表或决策问题。',
+    title: 'Document 文档',
+    subtitle: '方案、报告与原文批注',
+    prompt: '请用 Craft Document 写一份文档。先发布简短大纲，再按需求补全正文并发布。',
   },
   {
     id: 'whiteboard',
-    badge: 'WHITEBOARD',
-    title: 'Whiteboard 架构白板',
-    subtitle: 'Excalidraw 多页画板 · 可自由拖拽绘制并被文档内嵌引用',
-    defaultTopic: 'PulseWatch 系统拓扑与跨区容灾流转',
-    template:
-      '请使用 Craft Whiteboard 工具为「{{TOPIC}}」创建一个交互式 Excalidraw 白板（支持按 `frame` 分区与多页 `pages`），清晰绘制核心模块、箭头流向与关键节点说明，以便我在画布上拖拽调整或被 Document 内嵌引用。',
+    title: 'Whiteboard 白板',
+    subtitle: '架构、流程与关系图',
+    prompt: '请用 Craft Whiteboard 绘制并发布一份 Excalidraw 白板，按内容组织元素和连线。',
   },
 ];
 
-export function buildRecipePrompt(recipe: CraftRecipe, customTopic: string, templateId?: PptTemplateId): string {
-  const topic = customTopic.trim() || recipe.defaultTopic;
-  if (recipe.id === 'slides' && templateId) {
-    const params = JSON.stringify({ title: topic, templateId });
-    return `请围绕「${topic}」制作一份演示文稿。使用 Craft 的「${PPT_TEMPLATES[templateId].name}」模板，先调用 artifact_ppt_master(${params})。按内容决定页数和每页排版，先发布封面预览，再在同一张卡片发布整稿。`;
+export function buildRecipePrompt(recipe: CraftRecipe, requirements: string, templateId?: PptTemplateId): string {
+  const parts = [recipe.prompt];
+  if (recipe.id === 'slides') {
+    parts.push(templateId
+      ? '使用「' + PPT_TEMPLATES[templateId].name + '」模板，创建时将 templateId 设为 "' + templateId + '"。'
+      : '按需求自由设计版式和视觉风格。');
   }
-  return recipe.template.replace('{{TOPIC}}', topic);
+  if (requirements.trim()) parts.push(requirements.trim());
+  return parts.join('\n\n');
 }
 
 function PptTemplatePicker({ value, onChange }: { value?: PptTemplateId; onChange: (value?: PptTemplateId) => void }) {
@@ -136,6 +124,80 @@ function copyText(text: string): Promise<boolean> {
     );
   }
   return Promise.resolve(false);
+}
+
+function CreateArtifactForm({ onFillDraft }: { onFillDraft?: (prompt: string) => void }) {
+  const fieldId = useId();
+  const [recipe, setRecipe] = useState(CRAFT_RECIPES[0]!);
+  const [templateId, setTemplateId] = useState<PptTemplateId>();
+  const [requirements, setRequirements] = useState('');
+  const [notice, setNotice] = useState('');
+  const [copyFallback, setCopyFallback] = useState('');
+  const templateName = recipe.id === 'slides'
+    ? (templateId ? PPT_TEMPLATES[templateId].name : '自由设计')
+    : undefined;
+
+  const fillDraft = async () => {
+    const prompt = buildRecipePrompt(recipe, requirements, templateId);
+    setCopyFallback('');
+    try {
+      if (onFillDraft) {
+        onFillDraft(prompt);
+        setNotice('已填入聊天框，可编辑后发送');
+      } else if (await copyText(prompt)) {
+        setNotice('已复制提示词，粘贴到聊天框即可编辑');
+      } else {
+        setCopyFallback(prompt);
+        setNotice('请复制下方提示词到聊天框');
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return (
+    <section className="adk-create-artifact" aria-labelledby={fieldId + '-title'}>
+      <h2 id={fieldId + '-title'}>新建产物</h2>
+      <fieldset className="adk-create-types">
+        <legend>选择创作类型</legend>
+        <div className="adk-create-type-grid">
+          {CRAFT_RECIPES.map((item) => (
+            <label key={item.id} className="adk-create-type">
+              <span className="adk-create-type-top">
+                <KindGlyph kind={item.id} size={16} />
+                <input type="radio" name={fieldId + '-type'} checked={recipe.id === item.id}
+                  aria-label={item.title}
+                  onChange={() => { setRecipe(item); setNotice(''); setCopyFallback(''); }} />
+              </span>
+              <strong>{item.title}</strong>
+              <span className="adk-create-type-description">{item.subtitle}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {recipe.id === 'slides' && <div className="adk-create-panel">
+        <PptTemplatePicker value={templateId}
+          onChange={(value) => { setTemplateId(value); setNotice(''); setCopyFallback(''); }} />
+      </div>}
+
+      <div className="adk-create-panel adk-create-composer">
+        <label htmlFor={fieldId + '-requirements'}>创作要求 <span>（可选）</span></label>
+        <textarea id={fieldId + '-requirements'} value={requirements} rows={3}
+          onChange={(event) => { setRequirements(event.target.value); setNotice(''); setCopyFallback(''); }}
+          placeholder="填写主题或具体要求，也可以稍后在聊天框补充" />
+        <div className="adk-create-footer">
+          <span>{recipe.title}{templateName ? ' · ' + templateName : ''}</span>
+          <button type="button" className="adk-btn adk-btn-primary adk-btn-sm" onClick={() => void fillDraft()}>
+            {onFillDraft ? '填入聊天框' : '复制提示词'}
+          </button>
+        </div>
+        {notice && <div className="adk-create-notice" role="status">{notice}</div>}
+        {copyFallback && <textarea aria-label="可复制的提示词" readOnly value={copyFallback}
+          rows={3} onFocus={(event) => event.currentTarget.select()} />}
+      </div>
+    </section>
+  );
 }
 
 const ArtifactMiniPreview: React.FC<{ artifact: Artifact }> = ({ artifact }) => {
@@ -337,18 +399,15 @@ const ArtifactInspectorOverlay: React.FC<ArtifactInspectorOverlayProps> = ({
 
 export interface CraftStudioPanelProps {
   rpc?: RpcCaller;
-  onStartSession?: (prompt: string) => void;
+  onFillDraft?: (prompt: string) => void;
 }
 
-export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStartSession }) => {
-  const [topic, setTopic] = useState('');
-  const [templateId, setTemplateId] = useState<PptTemplateId>();
+export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onFillDraft }) => {
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<string>('all');
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const [openWorkspaceArt, setOpenWorkspaceArt] = useState<Artifact | null>(null);
   const [openPresenterArt, setOpenPresenterArt] = useState<Artifact | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -386,11 +445,6 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
-  }, []);
-
   const countsByKind = useMemo(() => {
     const counts: Record<string, number> = { all: artifacts.length };
     for (const a of artifacts) {
@@ -411,20 +465,6 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
       );
     });
   }, [artifacts, kindFilter, search]);
-
-  const handleLaunchRecipe = useCallback(
-    async (recipe: CraftRecipe) => {
-      const prompt = buildRecipePrompt(recipe, topic, templateId);
-      if (onStartSession) {
-        onStartSession(prompt);
-        showToast(`已创建对话并填入「${recipe.title}」指令`);
-        return;
-      }
-      const copied = await copyText(prompt);
-      showToast(copied ? '已复制提示词，可粘贴到任意对话发送' : '请复制模板后在对话中使用');
-    },
-    [onStartSession, showToast, templateId, topic],
-  );
 
   return (
     <div className="adk-studio-root">
@@ -457,7 +497,6 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {toast && <span className="adk-badge adk-badge-accent">{toast}</span>}
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <span
               style={{
@@ -487,65 +526,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
       </div>
 
       <div className="adk-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ fontSize: 12.5, color: 'var(--adk-ink-2)' }}>
-              <strong style={{ color: 'var(--adk-ink)', marginRight: 6 }}>快速发起</strong>
-              输入主题后选择模式，立即在新对话开启交互创作
-            </div>
-            <input
-              type="text"
-              className="adk-input"
-              style={{ width: 280 }}
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="输入创作主题（可选）"
-            />
-          </div>
-
-          <PptTemplatePicker value={templateId} onChange={setTemplateId} />
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
-              gap: 10,
-            }}
-          >
-            {CRAFT_RECIPES.map((recipe) => (
-              <button
-                key={recipe.id}
-                type="button"
-                onClick={() => void handleLaunchRecipe(recipe)}
-                style={{
-                  textAlign: 'left',
-                  padding: '11px 13px',
-                  borderRadius: 11,
-                  border: '1px solid var(--adk-border)',
-                  background: 'var(--adk-surface)',
-                  color: 'var(--adk-ink)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  boxShadow: 'var(--adk-shadow-sm)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--adk-accent)', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600 }}>
-                    <KindGlyph kind={recipe.id} size={13} />
-                    {recipe.badge}
-                  </span>
-                  <IconArrowUpRight size={12} />
-                </div>
-                <div style={{ fontSize: 13, fontWeight: 600 }}>{recipe.title}</div>
-                <div style={{ fontSize: 11.5, color: 'var(--adk-muted)', lineHeight: 1.45 }}>
-                  {recipe.subtitle}
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
+        <CreateArtifactForm onFillDraft={onFillDraft} />
 
         <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -670,7 +651,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
 export interface CraftComposerControlProps {
   sessionId: string;
   rpc?: RpcCaller;
-  sendPrompt?: (text: string) => Promise<void>;
+  onFillDraft?: (prompt: string) => void;
   onOpenStudioPanel?: () => void;
   onOpenRightSidebar?: () => void;
 }
@@ -678,16 +659,12 @@ export interface CraftComposerControlProps {
 export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
   sessionId,
   rpc,
-  sendPrompt,
+  onFillDraft,
   onOpenStudioPanel,
   onOpenRightSidebar,
 }) => {
   const [open, setOpen] = useState(false);
-  const [topic, setTopic] = useState('');
-  const [templateId, setTemplateId] = useState<PptTemplateId>();
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [sendingId, setSendingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const client = useMemo(
     () => (rpc ? createCraftClient(rpc, sessionId) : null),
@@ -707,28 +684,6 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  const handleSendRecipe = useCallback(
-    async (recipe: CraftRecipe) => {
-      const prompt = buildRecipePrompt(recipe, topic, templateId);
-      if (sendPrompt) {
-        setSendingId(recipe.id);
-        setNotice(null);
-        try {
-          await sendPrompt(prompt);
-          setOpen(false);
-          return;
-        } catch (err) {
-          setNotice(err instanceof Error ? err.message : String(err));
-        } finally {
-          setSendingId(null);
-        }
-      }
-      const ok = await copyText(prompt);
-      setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
-    },
-    [sendPrompt, templateId, topic],
-  );
 
   return (
     <>
@@ -784,7 +739,6 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
                   <strong style={{ fontSize: 13 }}>Craft 快捷创作</strong>
                 </div>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  {notice && <span className="adk-badge adk-badge-accent">{notice}</span>}
                   {onOpenStudioPanel && (
                     <button
                       type="button"
@@ -806,44 +760,11 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
                   </button>
                 </div>
               </div>
-              <div className="adk-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <input
-                  type="text"
-                  className="adk-input"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  placeholder="输入本轮创作主题（可选）"
-                />
-                <PptTemplatePicker value={templateId} onChange={setTemplateId} />
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 10 }}>
-                  {CRAFT_RECIPES.map((recipe) => (
-                    <button
-                      key={recipe.id}
-                      type="button"
-                      disabled={sendingId === recipe.id}
-                      onClick={() => void handleSendRecipe(recipe)}
-                      style={{
-                        textAlign: 'left',
-                        padding: 12,
-                        borderRadius: 10,
-                        border: '1px solid var(--adk-border)',
-                        background: 'var(--adk-surface)',
-                        color: 'var(--adk-ink)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 5,
-                      }}
-                    >
-                      <span style={{ color: 'var(--adk-accent)', fontSize: 11, fontWeight: 600 }}>
-                        {recipe.badge}
-                      </span>
-                      <strong style={{ fontSize: 13 }}>{recipe.title}</strong>
-                      <span style={{ fontSize: 11.5, color: 'var(--adk-muted)' }}>{recipe.subtitle}</span>
-                    </button>
-                  ))}
-                </div>
+              <div className="adk-scroll-area">
+                <CreateArtifactForm onFillDraft={onFillDraft ? (prompt) => {
+                  onFillDraft(prompt);
+                  setOpen(false);
+                } : undefined} />
               </div>
             </div>
           </div>,
@@ -855,7 +776,7 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
 export interface CraftRightSidebarTabProps {
   sessionId: string;
   rpc?: RpcCaller;
-  sendPrompt?: (text: string) => Promise<void>;
+  onFillDraft?: (prompt: string) => void;
   useTabInfo?: () => {
     tab?: {
       navigation?: {
@@ -868,7 +789,7 @@ export interface CraftRightSidebarTabProps {
 export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
   sessionId,
   rpc,
-  sendPrompt,
+  onFillDraft,
   useTabInfo,
 }) => {
   const tabInfo = useTabInfo?.();
@@ -886,10 +807,6 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
   const [createMode, setCreateMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [topic, setTopic] = useState('');
-  const [templateId, setTemplateId] = useState<PptTemplateId>();
-  const [sendingId, setSendingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [openWorkspaceArt, setOpenWorkspaceArt] = useState<Artifact | null>(null);
   const [openPresenterArt, setOpenPresenterArt] = useState<Artifact | null>(null);
 
@@ -925,29 +842,6 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
     }
     return artifacts[0] ?? null;
   }, [artifacts, selectedId]);
-
-  const handleSendRecipe = useCallback(
-    async (recipe: CraftRecipe) => {
-      const prompt = buildRecipePrompt(recipe, topic, templateId);
-      if (sendPrompt) {
-        setSendingId(recipe.id);
-        setNotice(null);
-        try {
-          await sendPrompt(prompt);
-          setNotice(`已发送「${recipe.title}」指令，等待 AI 生成…`);
-          setTimeout(() => void refresh(), 1800);
-          return;
-        } catch (err) {
-          setNotice(err instanceof Error ? err.message : String(err));
-        } finally {
-          setSendingId(null);
-        }
-      }
-      const ok = await copyText(prompt);
-      setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
-    },
-    [refresh, sendPrompt, templateId, topic],
-  );
 
   return (
     <div
@@ -1050,61 +944,8 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
           />
         </div>
       ) : (
-        <div className="adk-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <div>
-              <strong style={{ fontSize: 13 }}>在当前对话快速创作</strong>
-              <div style={{ fontSize: 11.5, color: 'var(--adk-muted)', marginTop: 2 }}>
-                生成后直接在此右侧栏实时预览与批注
-              </div>
-            </div>
-            {notice && <span className="adk-badge adk-badge-accent">{notice}</span>}
-          </div>
-
-          <input
-            type="text"
-            className="adk-input"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="输入创作主题（可选）"
-          />
-
-          <PptTemplatePicker value={templateId} onChange={setTemplateId} />
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
-            {CRAFT_RECIPES.map((recipe) => (
-              <div
-                key={recipe.id}
-                style={{
-                  padding: 12,
-                  borderRadius: 11,
-                  border: '1px solid var(--adk-border)',
-                  background: 'var(--adk-surface)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  boxShadow: 'var(--adk-shadow-sm)',
-                }}
-              >
-                <span style={{ color: 'var(--adk-accent)', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600 }}>
-                  <KindGlyph kind={recipe.id} size={12} />
-                  {recipe.badge}
-                </span>
-                <strong style={{ fontSize: 13 }}>{recipe.title}</strong>
-                <span style={{ fontSize: 11.5, color: 'var(--adk-muted)', lineHeight: 1.45, flex: 1 }}>
-                  {recipe.subtitle}
-                </span>
-                <button
-                  type="button"
-                  className="adk-btn adk-btn-primary adk-btn-sm"
-                  disabled={sendingId === recipe.id}
-                  onClick={() => void handleSendRecipe(recipe)}
-                >
-                  {sendingId === recipe.id ? '发送中…' : sendPrompt ? '发送生成' : '复制模板'}
-                </button>
-              </div>
-            ))}
-          </div>
+        <div className="adk-scroll-area adk-rightbar-create">
+          <CreateArtifactForm onFillDraft={onFillDraft} />
         </div>
       )}
 

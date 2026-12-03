@@ -94,9 +94,15 @@ type SlotRegistry = {
   ): () => void;
 };
 
+type DraftOptions = { prompt: string; whenDraftExists: 'append' };
+
 type SessionsServiceLike = {
   binding?(id: string): unknown;
-  scope?(id: string): { get?(key: string): { send?(text: string): Promise<void> } | undefined } | undefined;
+  scope?(id: string): {
+    get?(key: string): {
+      input?: { requestDraftInitialization?(binding: unknown, options: DraftOptions): 'applied' | 'preserved' | 'blocked' };
+    } | undefined;
+  } | undefined;
 };
 
 type UiWorkspaceServiceLike = {
@@ -205,22 +211,21 @@ export function apply(ctx: Context): void {
       'sidebarRight',
     );
 
-  const buildSendPrompt = (sessionId: string): ((text: string) => Promise<void>) | undefined => {
+  const buildFillDraft = (sessionId: string): ((prompt: string) => void) | undefined => {
     const sess =
       sessionsSvc ??
       (ctx as unknown as { get?(k: string): SessionsServiceLike | undefined }).get?.('sessions');
     const binding = sess?.binding?.(sessionId);
-    const scope = sess?.scope?.(sessionId);
-    if (!sess || !binding || !scope) return undefined;
-    return async (text: string) => {
+    const input = sess?.scope?.(sessionId)?.get?.('conversation')?.input;
+    if (!sess || !binding || !input?.requestDraftInitialization) return undefined;
+    return (prompt: string) => {
       if (sess.binding?.(sessionId) !== binding) {
         throw new Error('当前会话状态已失效，请重新打开');
       }
-      const conv = scope.get?.('conversation');
-      if (!conv?.send) {
-        throw new Error('当前会话发送接口不可用');
+      const result = input.requestDraftInitialization?.(binding, { prompt, whenDraftExists: 'append' });
+      if (result !== 'applied') {
+        throw new Error('当前草稿暂时无法更新，请稍后再试');
       }
-      await conv.send(text);
     };
   };
 
@@ -314,6 +319,13 @@ export function apply(ctx: Context): void {
         ) => {
           const meta = parseMetaFromProps(props);
           const isError = props.phase === 'result' && Boolean(props.block.isError);
+          if (props.toolName === 'artifact_ppt_master' && props.phase !== 'preparing' && !isError) {
+            const args = props.block.arguments as { artifactId?: string; previewOnly?: boolean } | undefined;
+            if (args?.artifactId && args.previewOnly === true) {
+              const status = meta.itemCount ? `已预览 ${meta.itemCount} 页` : '正在更新 PPT 预览…';
+              return React.createElement('small', { className: 'adk-root adk-tabular', role: 'status' }, status);
+            }
+          }
           return React.createElement(ArtifactCard, {
             client: props.craftClient ?? null,
             meta,
@@ -335,19 +347,19 @@ export function apply(ctx: Context): void {
         inject: (sessionId: string) => ({
           sessionId,
           rpc: getRpc(),
-          sendPrompt: buildSendPrompt(sessionId),
+          onFillDraft: buildFillDraft(sessionId),
         }),
       },
       (props: {
         sessionId: string;
         rpc?: RpcCaller;
-        sendPrompt?: (text: string) => Promise<void>;
+        onFillDraft?: (prompt: string) => void;
         useTabInfo?: () => { tab?: { navigation?: { params?: Record<string, unknown> } } };
       }) =>
         React.createElement(CraftRightSidebarTab, {
           sessionId: props.sessionId,
           rpc: props.rpc,
-          sendPrompt: props.sendPrompt,
+          onFillDraft: props.onFillDraft,
           useTabInfo: props.useTabInfo,
         }),
     ),
@@ -381,11 +393,11 @@ export function apply(ctx: Context): void {
           (ctx as unknown as { get?(k: string): LayoutServiceLike | undefined }).get?.('layout');
         return React.createElement(CraftStudioPanel, {
           rpc: getRpc(),
-          onStartSession: ws?.startSession
+          onFillDraft: ws?.startSession
             ? (prompt: string) => {
                 ws.startSession?.(undefined, {
                   prompt,
-                  whenDraftExists: 'replace',
+                  whenDraftExists: 'append',
                 });
                 lay?.selectPanel?.(null);
               }
@@ -410,7 +422,7 @@ export function apply(ctx: Context): void {
           return {
             sessionId,
             rpc: getRpc(),
-            sendPrompt: buildSendPrompt(sessionId),
+            onFillDraft: buildFillDraft(sessionId),
             onOpenStudioPanel: lay?.selectPanel
               ? () => lay.selectPanel?.('craft')
               : undefined,
@@ -423,14 +435,14 @@ export function apply(ctx: Context): void {
       (props: {
         sessionId: string;
         rpc?: RpcCaller;
-        sendPrompt?: (text: string) => Promise<void>;
+        onFillDraft?: (prompt: string) => void;
         onOpenStudioPanel?: () => void;
         onOpenRightSidebar?: () => void;
       }) =>
         React.createElement(CraftComposerControl, {
           sessionId: props.sessionId,
           rpc: props.rpc,
-          sendPrompt: props.sendPrompt,
+          onFillDraft: props.onFillDraft,
           onOpenStudioPanel: props.onOpenStudioPanel,
           onOpenRightSidebar: props.onOpenRightSidebar,
         }),

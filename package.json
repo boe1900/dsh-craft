@@ -118,6 +118,7 @@
   "files": [
     "dist",
     "skills",
+    "templates",
     "cordis.patch.yml",
     "presets/craft.patch.yml",
     "README.md",

@@ -14,6 +14,7 @@ import {
 import { openAudienceWindow, PresenterView } from './PresenterView.js';
 import { getSlideMaxSteps, SlideStaticStage } from './SlideStage.js';
 import { ACTIVE_ARTIFACT_KINDS } from '../../shared/protocol.js';
+import { PPT_TEMPLATES, PPT_TEMPLATE_IDS, type PptTemplateId } from '../../shared/ppt-templates.js';
 import { WorkspaceModal, WorkspaceSurface } from './WorkspaceModal.js';
 
 export interface CraftRecipe {
@@ -33,7 +34,7 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
     subtitle: '结构化演示稿 · 双屏提词 · PPTX / PDF 导出',
     defaultTopic: 'DeepSeek Harness 插件架构与实战',
     template:
-      '请围绕「{{TOPIC}}」设计一份 8 页 Slides 演示文稿：使用清晰现代的排版风格，每页结构简洁、信息密度适中并附带演说者备注（notes），使用 Craft Slides 工具展示。',
+      '请根据「{{TOPIC}}」用 Craft 的 ppt-master 制作一份演示文稿。采用自由设计，根据需求决定页数、风格和每页排版。先发布封面预览，再在同一张卡片发布整稿。',
   },
   {
     id: 'html',
@@ -64,9 +65,39 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   },
 ];
 
-export function buildRecipePrompt(recipe: CraftRecipe, customTopic: string): string {
+export function buildRecipePrompt(recipe: CraftRecipe, customTopic: string, templateId?: PptTemplateId): string {
   const topic = customTopic.trim() || recipe.defaultTopic;
+  if (recipe.id === 'slides' && templateId) {
+    const params = JSON.stringify({ title: topic, templateId });
+    return `请围绕「${topic}」制作一份演示文稿。使用 Craft 的「${PPT_TEMPLATES[templateId].name}」模板，先调用 artifact_ppt_master(${params})。按内容决定页数和每页排版，先发布封面预览，再在同一张卡片发布整稿。`;
+  }
   return recipe.template.replace('{{TOPIC}}', topic);
+}
+
+function PptTemplatePicker({ value, onChange }: { value?: PptTemplateId; onChange: (value?: PptTemplateId) => void }) {
+  return (
+    <fieldset className="adk-ppt-templates">
+      <legend>PPT 模板</legend>
+      <div className="adk-ppt-template-grid">
+        <button type="button" aria-pressed={value === undefined} className="adk-ppt-template-option"
+          onClick={() => onChange()}>
+          <span aria-hidden="true" className="adk-ppt-template-thumb" data-template="default"><i /></span>
+          <span>自由设计</span>
+        </button>
+        {PPT_TEMPLATE_IDS.map((id) => {
+          const template = PPT_TEMPLATES[id];
+          return (
+            <button key={id} type="button" aria-pressed={value === id} className="adk-ppt-template-option"
+              onClick={() => onChange(id)}>
+              <span aria-hidden="true" className="adk-ppt-template-thumb" data-template={id}
+                style={{ background: template.background, color: template.ink, '--ppt-template-accent': template.accent } as React.CSSProperties}><i /></span>
+              <span>{template.name}</span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
 }
 
 function getItemCountLabel(artifact: Artifact): string {
@@ -311,6 +342,7 @@ export interface CraftStudioPanelProps {
 
 export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStartSession }) => {
   const [topic, setTopic] = useState('');
+  const [templateId, setTemplateId] = useState<PptTemplateId>();
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<string>('all');
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
@@ -382,7 +414,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
 
   const handleLaunchRecipe = useCallback(
     async (recipe: CraftRecipe) => {
-      const prompt = buildRecipePrompt(recipe, topic);
+      const prompt = buildRecipePrompt(recipe, topic, templateId);
       if (onStartSession) {
         onStartSession(prompt);
         showToast(`已创建对话并填入「${recipe.title}」指令`);
@@ -391,7 +423,7 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
       const copied = await copyText(prompt);
       showToast(copied ? '已复制提示词，可粘贴到任意对话发送' : '请复制模板后在对话中使用');
     },
-    [onStartSession, showToast, topic],
+    [onStartSession, showToast, templateId, topic],
   );
 
   return (
@@ -470,6 +502,8 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onStart
               placeholder="输入创作主题（可选）"
             />
           </div>
+
+          <PptTemplatePicker value={templateId} onChange={setTemplateId} />
 
           <div
             style={{
@@ -650,6 +684,7 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [topic, setTopic] = useState('');
+  const [templateId, setTemplateId] = useState<PptTemplateId>();
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -675,7 +710,7 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
 
   const handleSendRecipe = useCallback(
     async (recipe: CraftRecipe) => {
-      const prompt = buildRecipePrompt(recipe, topic);
+      const prompt = buildRecipePrompt(recipe, topic, templateId);
       if (sendPrompt) {
         setSendingId(recipe.id);
         setNotice(null);
@@ -692,7 +727,7 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
       const ok = await copyText(prompt);
       setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
     },
-    [sendPrompt, topic],
+    [sendPrompt, templateId, topic],
   );
 
   return (
@@ -779,6 +814,8 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
                   onChange={(e) => setTopic(e.target.value)}
                   placeholder="输入本轮创作主题（可选）"
                 />
+                <PptTemplatePicker value={templateId} onChange={setTemplateId} />
+
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 10 }}>
                   {CRAFT_RECIPES.map((recipe) => (
                     <button
@@ -850,6 +887,7 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [topic, setTopic] = useState('');
+  const [templateId, setTemplateId] = useState<PptTemplateId>();
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [openWorkspaceArt, setOpenWorkspaceArt] = useState<Artifact | null>(null);
@@ -890,7 +928,7 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
 
   const handleSendRecipe = useCallback(
     async (recipe: CraftRecipe) => {
-      const prompt = buildRecipePrompt(recipe, topic);
+      const prompt = buildRecipePrompt(recipe, topic, templateId);
       if (sendPrompt) {
         setSendingId(recipe.id);
         setNotice(null);
@@ -908,7 +946,7 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
       const ok = await copyText(prompt);
       setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
     },
-    [refresh, sendPrompt, topic],
+    [refresh, sendPrompt, templateId, topic],
   );
 
   return (
@@ -1030,6 +1068,8 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
             onChange={(e) => setTopic(e.target.value)}
             placeholder="输入创作主题（可选）"
           />
+
+          <PptTemplatePicker value={templateId} onChange={setTemplateId} />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
             {CRAFT_RECIPES.map((recipe) => (

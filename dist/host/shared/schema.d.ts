@@ -1597,6 +1597,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
     kind: z.ZodLiteral<"slides">;
     pptMaster: z.ZodOptional<z.ZodObject<{
         projectDir: z.ZodString;
+        templateId: z.ZodOptional<z.ZodEnum<["clean-white", "business-blue", "dark-tech"]>>;
         assetBase: z.ZodString;
         snapshot: z.ZodString;
         exportReady: z.ZodBoolean;
@@ -1607,11 +1608,13 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         snapshot: string;
         exportReady: boolean;
         nativeChartsAndTables: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
     }, {
         projectDir: string;
         assetBase: string;
         snapshot: string;
         exportReady: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         nativeChartsAndTables?: boolean | undefined;
     }>>;
     xml: z.ZodOptional<z.ZodString>;
@@ -1979,6 +1982,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         snapshot: string;
         exportReady: boolean;
         nativeChartsAndTables: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
     } | undefined;
     xml?: string | undefined;
 }, {
@@ -2040,6 +2044,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         assetBase: string;
         snapshot: string;
         exportReady: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         nativeChartsAndTables?: boolean | undefined;
     } | undefined;
     xml?: string | undefined;
@@ -3982,6 +3987,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     kind: z.ZodLiteral<"slides">;
     pptMaster: z.ZodOptional<z.ZodObject<{
         projectDir: z.ZodString;
+        templateId: z.ZodOptional<z.ZodEnum<["clean-white", "business-blue", "dark-tech"]>>;
         assetBase: z.ZodString;
         snapshot: z.ZodString;
         exportReady: z.ZodBoolean;
@@ -3992,11 +3998,13 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         snapshot: string;
         exportReady: boolean;
         nativeChartsAndTables: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
     }, {
         projectDir: string;
         assetBase: string;
         snapshot: string;
         exportReady: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         nativeChartsAndTables?: boolean | undefined;
     }>>;
     xml: z.ZodOptional<z.ZodString>;
@@ -4364,6 +4372,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         snapshot: string;
         exportReady: boolean;
         nativeChartsAndTables: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
     } | undefined;
     xml?: string | undefined;
 }, {
@@ -4425,6 +4434,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         assetBase: string;
         snapshot: string;
         exportReady: boolean;
+        templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         nativeChartsAndTables?: boolean | undefined;
     } | undefined;
     xml?: string | undefined;
@@ -5722,6 +5732,7 @@ export declare const ArtifactSchema: z.ZodObject<{
         kind: z.ZodLiteral<"slides">;
         pptMaster: z.ZodOptional<z.ZodObject<{
             projectDir: z.ZodString;
+            templateId: z.ZodOptional<z.ZodEnum<["clean-white", "business-blue", "dark-tech"]>>;
             assetBase: z.ZodString;
             snapshot: z.ZodString;
             exportReady: z.ZodBoolean;
@@ -5732,11 +5743,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             snapshot: string;
             exportReady: boolean;
             nativeChartsAndTables: boolean;
+            templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         }, {
             projectDir: string;
             assetBase: string;
             snapshot: string;
             exportReady: boolean;
+            templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             nativeChartsAndTables?: boolean | undefined;
         }>>;
         xml: z.ZodOptional<z.ZodString>;
@@ -6104,6 +6117,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             snapshot: string;
             exportReady: boolean;
             nativeChartsAndTables: boolean;
+            templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         } | undefined;
         xml?: string | undefined;
     }, {
@@ -6165,6 +6179,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             assetBase: string;
             snapshot: string;
             exportReady: boolean;
+            templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             nativeChartsAndTables?: boolean | undefined;
         } | undefined;
         xml?: string | undefined;
@@ -8009,6 +8024,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             snapshot: string;
             exportReady: boolean;
             nativeChartsAndTables: boolean;
+            templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         } | undefined;
         xml?: string | undefined;
     } | {
@@ -8410,6 +8426,7 @@ export declare const ArtifactSchema: z.ZodObject<{
             assetBase: string;
             snapshot: string;
             exportReady: boolean;
+            templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             nativeChartsAndTables?: boolean | undefined;
         } | undefined;
         xml?: string | undefined;

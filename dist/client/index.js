@@ -10899,7 +10899,35 @@ const coerce = (/* unused pure expression or super */ null && ({
 
 const NEVER = (/* unused pure expression or super */ null && (INVALID));
 
+;// CONCATENATED MODULE: ./src/shared/ppt-templates.ts
+const PPT_TEMPLATE_IDS = [
+    'clean-white',
+    'business-blue',
+    'dark-tech'
+];
+const PPT_TEMPLATES = {
+    'clean-white': {
+        name: '简洁白底',
+        background: '#FFFFFF',
+        accent: '#475569',
+        ink: '#172033'
+    },
+    'business-blue': {
+        name: '商务蓝',
+        background: '#F2F6FD',
+        accent: '#245CBF',
+        ink: '#14284E'
+    },
+    'dark-tech': {
+        name: '深色科技',
+        background: '#111827',
+        accent: '#54DCC4',
+        ink: '#F3F8FF'
+    }
+};
+
 ;// CONCATENATED MODULE: ./src/shared/schema.ts
+
 
 /** Supported stable identifier pattern across artifacts, slides, blocks, and comments. */ const StableIdSchema = stringType().min(1).max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/, 'Invalid stable identifier');
 const ArtifactTypeSchema = enumType([
@@ -11213,6 +11241,7 @@ const SlidesPayloadSchema = objectType({
     kind: literalType('slides'),
     pptMaster: objectType({
         projectDir: stringType(),
+        templateId: enumType(PPT_TEMPLATE_IDS).optional(),
         assetBase: stringType(),
         snapshot: stringType().uuid(),
         exportReady: booleanType(),
@@ -24487,6 +24516,7 @@ const ArtifactCard = ({ client, meta, phase, isError, onOpenInRightSidebar })=>{
 
 
 
+
 const CRAFT_RECIPES = [
     {
         id: 'slides',
@@ -24494,7 +24524,7 @@ const CRAFT_RECIPES = [
         title: 'Slides 演示文稿',
         subtitle: '结构化演示稿 · 双屏提词 · PPTX / PDF 导出',
         defaultTopic: 'DeepSeek Harness 插件架构与实战',
-        template: '请围绕「{{TOPIC}}」设计一份 8 页 Slides 演示文稿：使用清晰现代的排版风格，每页结构简洁、信息密度适中并附带演说者备注（notes），使用 Craft Slides 工具展示。'
+        template: '请根据「{{TOPIC}}」用 Craft 的 ppt-master 制作一份演示文稿。采用自由设计，根据需求决定页数、风格和每页排版。先发布封面预览，再在同一张卡片发布整稿。'
     },
     {
         id: 'html',
@@ -24521,9 +24551,73 @@ const CRAFT_RECIPES = [
         template: '请使用 Craft Whiteboard 工具为「{{TOPIC}}」创建一个交互式 Excalidraw 白板（支持按 `frame` 分区与多页 `pages`），清晰绘制核心模块、箭头流向与关键节点说明，以便我在画布上拖拽调整或被 Document 内嵌引用。'
     }
 ];
-function buildRecipePrompt(recipe, customTopic) {
+function buildRecipePrompt(recipe, customTopic, templateId) {
     const topic = customTopic.trim() || recipe.defaultTopic;
+    if (recipe.id === 'slides' && templateId) {
+        const params = JSON.stringify({
+            title: topic,
+            templateId
+        });
+        return `请围绕「${topic}」制作一份演示文稿。使用 Craft 的「${PPT_TEMPLATES[templateId].name}」模板，先调用 artifact_ppt_master(${params})。按内容决定页数和每页排版，先发布封面预览，再在同一张卡片发布整稿。`;
+    }
     return recipe.template.replace('{{TOPIC}}', topic);
+}
+function PptTemplatePicker({ value, onChange }) {
+    return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("fieldset", {
+        className: "adk-ppt-templates",
+        children: [
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("legend", {
+                children: "PPT 模板"
+            }),
+            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                className: "adk-ppt-template-grid",
+                children: [
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                        type: "button",
+                        "aria-pressed": value === undefined,
+                        className: "adk-ppt-template-option",
+                        onClick: ()=>onChange(),
+                        children: [
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                "aria-hidden": "true",
+                                className: "adk-ppt-template-thumb",
+                                "data-template": "default",
+                                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("i", {})
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                children: "自由设计"
+                            })
+                        ]
+                    }),
+                    PPT_TEMPLATE_IDS.map((id)=>{
+                        const template = PPT_TEMPLATES[id];
+                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                            type: "button",
+                            "aria-pressed": value === id,
+                            className: "adk-ppt-template-option",
+                            onClick: ()=>onChange(id),
+                            children: [
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    "aria-hidden": "true",
+                                    className: "adk-ppt-template-thumb",
+                                    "data-template": id,
+                                    style: {
+                                        background: template.background,
+                                        color: template.ink,
+                                        '--ppt-template-accent': template.accent
+                                    },
+                                    children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("i", {})
+                                }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                                    children: template.name
+                                })
+                            ]
+                        }, id);
+                    })
+                ]
+            })
+        ]
+    });
 }
 function getItemCountLabel(artifact) {
     const p = artifact.payload;
@@ -24818,6 +24912,7 @@ const ArtifactInspectorOverlay = ({ rpc, fallbackClient, activeArtifact, present
 };
 const CraftStudioPanel = ({ rpc, onStartSession })=>{
     const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
+    const [templateId, setTemplateId] = (0,external_react_namespaceObject.useState)();
     const [search, setSearch] = (0,external_react_namespaceObject.useState)('');
     const [kindFilter, setKindFilter] = (0,external_react_namespaceObject.useState)('all');
     const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
@@ -24892,7 +24987,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
         search
     ]);
     const handleLaunchRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
-        const prompt = buildRecipePrompt(recipe, topic);
+        const prompt = buildRecipePrompt(recipe, topic, templateId);
         if (onStartSession) {
             onStartSession(prompt);
             showToast(`已创建对话并填入「${recipe.title}」指令`);
@@ -24903,6 +24998,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
     }, [
         onStartSession,
         showToast,
+        templateId,
         topic
     ]);
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -25079,6 +25175,10 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
                                         placeholder: "输入创作主题（可选）"
                                     })
                                 ]
+                            }),
+                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PptTemplatePicker, {
+                                value: templateId,
+                                onChange: setTemplateId
                             }),
                             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                 style: {
@@ -25342,6 +25442,7 @@ const CraftStudioPanel = ({ rpc, onStartSession })=>{
 const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, onOpenRightSidebar })=>{
     const [open, setOpen] = (0,external_react_namespaceObject.useState)(false);
     const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
+    const [templateId, setTemplateId] = (0,external_react_namespaceObject.useState)();
     const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
     const [sendingId, setSendingId] = (0,external_react_namespaceObject.useState)(null);
     const [notice, setNotice] = (0,external_react_namespaceObject.useState)(null);
@@ -25366,7 +25467,7 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, o
         refresh
     ]);
     const handleSendRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
-        const prompt = buildRecipePrompt(recipe, topic);
+        const prompt = buildRecipePrompt(recipe, topic, templateId);
         if (sendPrompt) {
             setSendingId(recipe.id);
             setNotice(null);
@@ -25384,6 +25485,7 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, o
         setNotice(ok ? `已复制「${recipe.title}」提示词` : '无法发送，请手动复制');
     }, [
         sendPrompt,
+        templateId,
         topic
     ]);
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
@@ -25511,6 +25613,10 @@ const CraftComposerControl = ({ sessionId, rpc, sendPrompt, onOpenStudioPanel, o
                                     onChange: (e)=>setTopic(e.target.value),
                                     placeholder: "输入本轮创作主题（可选）"
                                 }),
+                                /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PptTemplatePicker, {
+                                    value: templateId,
+                                    onChange: setTemplateId
+                                }),
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                                     style: {
                                         display: 'grid',
@@ -25580,6 +25686,7 @@ const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
     const [loading, setLoading] = (0,external_react_namespaceObject.useState)(false);
     const [error, setError] = (0,external_react_namespaceObject.useState)(null);
     const [topic, setTopic] = (0,external_react_namespaceObject.useState)('');
+    const [templateId, setTemplateId] = (0,external_react_namespaceObject.useState)();
     const [sendingId, setSendingId] = (0,external_react_namespaceObject.useState)(null);
     const [notice, setNotice] = (0,external_react_namespaceObject.useState)(null);
     const [openWorkspaceArt, setOpenWorkspaceArt] = (0,external_react_namespaceObject.useState)(null);
@@ -25623,7 +25730,7 @@ const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
         selectedId
     ]);
     const handleSendRecipe = (0,external_react_namespaceObject.useCallback)(async (recipe)=>{
-        const prompt = buildRecipePrompt(recipe, topic);
+        const prompt = buildRecipePrompt(recipe, topic, templateId);
         if (sendPrompt) {
             setSendingId(recipe.id);
             setNotice(null);
@@ -25643,6 +25750,7 @@ const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
     }, [
         refresh,
         sendPrompt,
+        templateId,
         topic
     ]);
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
@@ -25824,6 +25932,10 @@ const CraftRightSidebarTab = ({ sessionId, rpc, sendPrompt, useTabInfo })=>{
                         value: topic,
                         onChange: (e)=>setTopic(e.target.value),
                         placeholder: "输入创作主题（可选）"
+                    }),
+                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(PptTemplatePicker, {
+                        value: templateId,
+                        onChange: setTemplateId
                     }),
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
                         style: {
@@ -26603,6 +26715,59 @@ html.dark {
   background: currentColor;
 }
 .adk-presenter-connection[data-connected='true']::before { color: var(--adk-ok); }
+.adk-ppt-templates { min-width: 0; margin: 0; padding: 0; border: 0; }
+.adk-ppt-templates legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+.adk-ppt-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; max-width: 560px; }
+.adk-ppt-template-option {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--adk-border);
+  border-radius: 8px;
+  padding: 5px;
+  background: var(--adk-surface);
+  color: var(--adk-ink);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.adk-ppt-template-option[aria-pressed="true"] { border-color: var(--adk-accent); background: var(--adk-accent-soft); }
+.adk-ppt-template-option:focus-visible { outline: 2px solid var(--adk-accent); outline-offset: 2px; }
+.adk-ppt-template-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--adk-border);
+  color: var(--adk-muted);
+  box-shadow: inset 0 0 0 1px rgb(100 116 139 / 20%);
+}
+.adk-ppt-template-thumb i {
+  position: absolute;
+  top: 45%;
+  left: 8%;
+  width: 55%;
+  height: 8%;
+  border-radius: 2px;
+  background: currentColor;
+}
+.adk-ppt-template-thumb i::after {
+  content: "";
+  position: absolute;
+  top: 175%;
+  left: 0;
+  width: 68%;
+  height: 55%;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .45;
+}
+.adk-ppt-template-thumb::before { content: ""; position: absolute; background: var(--ppt-template-accent); }
+.adk-ppt-template-thumb[data-template="clean-white"]::before { top: 9%; left: 6.25%; width: 4.4%; height: 1%; }
+.adk-ppt-template-thumb[data-template="business-blue"]::before { inset: 0 auto 0 0; width: 1.56%; }
+.adk-ppt-template-thumb[data-template="dark-tech"]::before { inset: auto 0 0; height: 1.1%; }
+
 .adk-presenter-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(246px, 29%); flex: 1; min-height: 0; }
 .adk-present-stage {
   display: flex;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PPT_TEMPLATE_IDS } from './ppt-templates.js';
 
 /** Supported stable identifier pattern across artifacts, slides, blocks, and comments. */
 export const StableIdSchema = z
@@ -279,6 +280,7 @@ export const SlidesPayloadSchema = z.object({
   kind: z.literal('slides'),
   pptMaster: z.object({
     projectDir: z.string(),
+    templateId: z.enum(PPT_TEMPLATE_IDS).optional(),
     assetBase: z.string(),
     snapshot: z.string().uuid(),
     exportReady: z.boolean(),

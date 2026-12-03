@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Artifact } from '../../shared/schema.js';
 import { type RpcCaller } from '../hooks/useArtifactSync.js';
+import { type PptTemplateId } from '../../shared/ppt-templates.js';
 export interface CraftRecipe {
     id: Artifact['payload']['kind'];
     badge: string;
@@ -10,7 +11,7 @@ export interface CraftRecipe {
     template: string;
 }
 export declare const CRAFT_RECIPES: readonly CraftRecipe[];
-export declare function buildRecipePrompt(recipe: CraftRecipe, customTopic: string): string;
+export declare function buildRecipePrompt(recipe: CraftRecipe, customTopic: string, templateId?: PptTemplateId): string;
 export interface CraftStudioPanelProps {
     rpc?: RpcCaller;
     onStartSession?: (prompt: string) => void;

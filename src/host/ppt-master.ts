@@ -4,10 +4,12 @@ import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SaxesParser } from 'saxes';
 import { z } from 'zod';
-import { escapeXmlText } from '../shared/doc-xml.js';
+import { escapeXmlAttr, escapeXmlText } from '../shared/doc-xml.js';
+import { PPT_TEMPLATES, PPT_TEMPLATE_IDS, type PptTemplateId } from '../shared/ppt-templates.js';
 import { CRAFT_PPT_MASTER_ASSET_PATH } from '../shared/protocol.js';
 import { SlidesPayloadSchema, StableIdSchema, type SlidesPayload } from '../shared/schema.js';
 import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
@@ -21,6 +23,12 @@ const SVG_LIMIT = 32 * 1024 * 1024;
 const DECK_LIMIT = 64 * 1024 * 1024;
 const PAGE_NAME = /^(\d{2,4})[_-][a-zA-Z0-9_-]{1,115}\.svg$/;
 const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
+const TemplateIdSchema = z.enum(PPT_TEMPLATE_IDS);
+const TEMPLATE_MARKER = 'craft-template.json';
+const TEMPLATE_PAGE = '01_blank.svg';
+const YAML_VERSION = '6.0.3';
+const PAGE_STYLE_ATTR = /^(?:fill(?:-.+)?|stroke(?:-.+)?|color|opacity|visibility)$/;
+const PAGE_TEXT_ATTR = /^(?:font-.+|text-anchor|letter-spacing|word-spacing)$/;
 
 export const PPT_MASTER_GUIDE = [
   'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.',
@@ -67,9 +75,9 @@ async function readFile(root: string, filename: string, limit: number): Promise<
   }
 }
 
-async function python(executable: string, args: string[], timeout = 90_000): Promise<string> {
+async function python(executable: string, args: string[], timeout = 90_000, env?: NodeJS.ProcessEnv): Promise<string> {
   try {
-    const { stdout } = await run(executable, args, { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
+    const { stdout } = await run(executable, args, { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env });
     return stdout;
   } catch (error) {
     const failure = error as Error & { stdout?: string; stderr?: string; code?: string; killed?: boolean };
@@ -103,6 +111,7 @@ async function resolvePptMasterPython(): Promise<string> {
 }
 
 let installing: Promise<{ pythonPath: string; skillPath: string }> | undefined;
+const pptMasterCache = () => path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'dsh-craft', 'ppt-master');
 
 export function getPptMasterRuntime() {
   installing ??= installPptMaster().catch((error) => {
@@ -114,7 +123,7 @@ export function getPptMasterRuntime() {
 
 async function installPptMaster() {
   const pythonPath = await resolvePptMasterPython();
-  const cache = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'dsh-craft', 'ppt-master');
+  const cache = pptMasterCache();
   const installed = path.join(cache, VERSION);
   const skillRoot = path.join(installed, 'ppt-master', 'skills', 'ppt-master');
   let marker: string | undefined;
@@ -158,8 +167,52 @@ export async function loadPptMasterReferences(topics: readonly (typeof PPT_MASTE
   return sections.join('\n\n');
 }
 
-export async function preparePptMasterProject(workspaceDir: string, title: string, aspectRatio: '16:9' | '4:3') {
+let yamlSetup: Promise<string | undefined> | undefined;
+
+async function prepareTemplateYaml(executable: string) {
+  try {
+    await python(executable, ['-I', '-c', 'import yaml'], 10_000);
+    return;
+  } catch {
+    const abi = await python(executable, ['-I', '-c', 'import sys, sysconfig; print(sys.implementation.cache_tag, sysconfig.get_platform())']);
+    const key = createHash('sha256').update(abi).digest('hex').slice(0, 16);
+    const cache = pptMasterCache();
+    const target = path.join(cache, 'pyyaml-' + YAML_VERSION + '-' + key);
+    const probe = (dir: string) => python(executable, ['-I', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import yaml', dir], 10_000);
+    if (await probe(target).then(() => true, () => false)) return target;
+
+    await fs.mkdir(cache, { recursive: true });
+    const staging = await fs.mkdtemp(path.join(cache, 'pyyaml-'));
+    try {
+      await python(executable, ['-I', '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check',
+        '--only-binary=:all:', '--target', staging, 'PyYAML==' + YAML_VERSION]);
+      await probe(staging);
+      try {
+        await fs.rename(staging, target);
+      } catch {
+        await probe(target);
+      }
+      return target;
+    } finally {
+      await fs.rm(staging, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function preparePptMasterProject(
+  workspaceDir: string, title: string, aspectRatio: '16:9' | '4:3', templateId?: PptTemplateId,
+) {
+  if (templateId && aspectRatio !== '16:9') throw new Error('Built-in PPT templates use the 16:9 canvas.');
   const runtime = await getPptMasterRuntime();
+  const skill = path.dirname(runtime.skillPath);
+  let yamlPath: string | undefined;
+  if (templateId) {
+    yamlSetup ??= prepareTemplateYaml(runtime.pythonPath).catch((cause) => {
+      yamlSetup = undefined;
+      throw new Error('Could not prepare PyYAML for PPT templates. ' + String(cause), { cause });
+    });
+    yamlPath = await yamlSetup;
+  }
   const workspace = await fs.realpath(workspaceDir);
   const projects = path.join(workspace, 'projects');
   await fs.mkdir(projects, { recursive: true });
@@ -173,33 +226,61 @@ export async function preparePptMasterProject(workspaceDir: string, title: strin
   const is43 = aspectRatio === '4:3';
   const [width, height] = is43 ? [1024, 768] : [1280, 720];
   await python(runtime.pythonPath, [
-    path.join(path.dirname(runtime.skillPath), 'scripts', 'project_manager.py'),
+    path.join(skill, 'scripts', 'project_manager.py'),
     'init', name, '--dir', projectRoot, '--format', is43 ? 'ppt43' : 'ppt169', '--quick-generate',
   ]);
+  if (templateId) {
+    try {
+      const templatesRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../templates/ppt-master');
+      await python(runtime.pythonPath, [path.join(skill, 'scripts', 'apply_template.py'), projectDir,
+        '--root', path.join(templatesRoot, templateId)], 90_000,
+      yamlPath ? { ...process.env, PYTHONPATH: yamlPath } : undefined);
+      await fs.writeFile(path.join(projectDir, TEMPLATE_MARKER), JSON.stringify(templateId), { flag: 'wx' });
+    } catch (error) {
+      await fs.rm(projectDir, { recursive: true, force: true });
+      throw error;
+    }
+  }
   await fs.writeFile(rosterPath, JSON.stringify({ [coverFile]: 'cover' }, null, 2) + '\n', { flag: 'wx' });
   return {
     ...runtime,
     projectDir,
     svgDir,
     rosterPath,
+    ...(templateId ? {
+      templateId,
+      templateSpecPath: path.join(projectDir, 'templates', 'design_spec.deck.' + templateId + '.md'),
+    } : {}),
     coverPath: path.join(svgDir, coverFile),
     coverSvg: [
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial" data-pptx-page-role="cover">`,
-      `  <rect id="background" data-pptx-role="background" x="0" y="0" width="${width}" height="${height}" fill="#F8F9FB"/>`,
+      ...(templateId ? [] : [
+        `  <rect id="background" data-pptx-role="background" x="0" y="0" width="${width}" height="${height}" fill="#F8F9FB"/>`,
+      ]),
       `  <g id="cover-title" data-pptx-bounds="96 ${height / 2 - 80} ${width - 192} 120">`,
-      `    <text x="96" y="${height / 2}" font-size="56" font-weight="bold" fill="#162235">${escapeXmlText(title)}</text>`,
+      `    <text x="96" y="${height / 2}" font-size="56" font-weight="bold" fill="${templateId ? PPT_TEMPLATES[templateId].ink : '#162235'}">${escapeXmlText(title)}</text>`,
       '  </g>',
       '</svg>',
     ].join('\n'),
   };
 }
 
-function inspectSvg(xml: string, canvas?: string): { canvas: string; aspectRatio: '16:9' | '4:3'; assets: string[] } {
+function inspectSvg(xml: string, canvas?: string) {
   const parser = new SaxesParser({ xmlns: true });
   const assets: string[] = [];
-  let result: { canvas: string; aspectRatio: '16:9' | '4:3'; assets: string[] } | undefined;
+  let depth = 0;
+  let result: {
+    canvas: string;
+    aspectRatio: '16:9' | '4:3';
+    assets: string[];
+    rootAttributes: Record<string, string>;
+    bodyStart: number;
+    bodyEnd: number;
+    contentTags: { name: string; end: number; selfClosing: boolean; attributes: Record<string, unknown> }[];
+  } | undefined;
   parser.on('doctype', () => { throw new Error('SVG documents must omit DOCTYPE.'); });
   parser.on('opentag', (tag) => {
+    depth += 1;
     if (!result) {
       const [x, y, w, h] = (tag.attributes.viewBox?.value ?? '').trim().split(/[\s,]+/).map(Number);
       if (tag.local !== 'svg' || tag.uri !== 'http://www.w3.org/2000/svg' ||
@@ -209,9 +290,16 @@ function inspectSvg(xml: string, canvas?: string): { canvas: string; aspectRatio
       }
       const viewBox = [x, y, w, h].join(' ');
       if (canvas && canvas !== viewBox) throw new Error('All pages must use the same viewBox.');
-      result = { canvas: viewBox, aspectRatio: w / h === 4 / 3 ? '4:3' : '16:9', assets };
+      result = {
+        canvas: viewBox, aspectRatio: w / h === 4 / 3 ? '4:3' : '16:9', assets,
+        rootAttributes: Object.fromEntries(Object.values(tag.attributes).map(({ name, value }) => [name, value])),
+        bodyStart: parser.position, bodyEnd: parser.position, contentTags: [],
+      };
     }
     if (['script', 'foreignObject', 'iframe'].includes(tag.local)) throw new Error('Unsupported active content in SVG.');
+    if (depth === 2 && !['defs', 'style', 'metadata', 'title', 'desc'].includes(tag.local)) {
+      result.contentTags.push({ name: tag.local, end: parser.position, selfClosing: tag.isSelfClosing, attributes: tag.attributes });
+    }
     if (tag.local === 'use' && tag.attributes['data-icon']) {
       const icon = tag.attributes['data-icon'].value;
       if (!/^[a-z0-9][a-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(icon)) {
@@ -235,9 +323,37 @@ function inspectSvg(xml: string, canvas?: string): { canvas: string; aspectRatio
       assets.push(relative);
     }
   });
+  parser.on('closetag', (tag) => {
+    depth -= 1;
+    if (result && !tag.isSelfClosing && depth === 0) {
+      result.bodyEnd = xml.lastIndexOf('</', parser.position);
+    }
+  });
   parser.write(xml).close();
   if (!result) throw new Error('SVG is empty.');
   return result;
+}
+
+function applySlideTemplate(xml: string, page: ReturnType<typeof inspectSvg>, frame: string, template: ReturnType<typeof inspectSvg>, lang?: string) {
+  const attrs = { ...template.rootAttributes };
+  // The exporter includes root styling in the shared Master's identity.
+  for (const [key, value] of Object.entries(page.rootAttributes)) {
+    if (key.startsWith('xmlns:')) attrs[key] = value;
+  }
+  if (lang) attrs.lang = lang;
+  const pageStyle = Object.entries(page.rootAttributes).filter(([key, value]) =>
+    (PAGE_STYLE_ATTR.test(key) || PAGE_TEXT_ATTR.test(key)) && value !== attrs[key]);
+  let body = xml.slice(page.bodyStart, page.bodyEnd);
+  for (const tag of page.contentTags.reverse()) {
+    const supportsText = ['svg', 'g', 'text', 'tspan'].includes(tag.name);
+    const inherited = pageStyle.filter(([key]) => !Object.hasOwn(tag.attributes, key) && (supportsText || !PAGE_TEXT_ATTR.test(key)))
+      .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`).join('');
+    const offset = tag.end - page.bodyStart - (tag.selfClosing ? 2 : 1);
+    body = body.slice(0, offset) + inherited + body.slice(offset);
+  }
+  const attributes = Object.entries(attrs).map(([key, value]) => `${key}="${escapeXmlAttr(value)}"`).join(' ');
+  const background = frame.slice(template.bodyStart, template.bodyEnd);
+  return `<svg ${attributes}>${background}${body}</svg>`;
 }
 
 async function readOptional(root: string, filename: string, limit: number): Promise<Buffer | undefined> {
@@ -248,7 +364,7 @@ async function readOptional(root: string, filename: string, limit: number): Prom
   }
 }
 
-async function copyPptMasterSources(project: string, stage: string, names: string[]) {
+async function copyPptMasterSources(project: string, stage: string, names: string[], frame?: string) {
   const dir = path.join(project, 'svg_output');
   await fs.mkdir(path.join(stage, 'svg_output'));
   await fs.mkdir(path.join(stage, 'notes'));
@@ -257,8 +373,19 @@ async function copyPptMasterSources(project: string, stage: string, names: strin
   let size = 0;
   const copiedAssets = new Set<string>();
   const notes = new Map<string, string>();
+  const template = frame ? inspectSvg(frame, '0 0 1280 720') : undefined;
+  let lang: string | undefined;
   for (const name of names) {
-    const svg = await readFile(project, path.join(dir, name), SVG_LIMIT);
+    let svg = await readFile(project, path.join(dir, name), SVG_LIMIT);
+    if (frame && template) {
+      const xml = svg.toString('utf8');
+      const page = inspectSvg(xml, template.canvas);
+      if (name === names[0]) {
+        const attrs = page.rootAttributes;
+        lang = attrs.lang ?? attrs['xml:lang'];
+      }
+      svg = Buffer.from(applySlideTemplate(xml, page, frame, template, lang));
+    }
     const inspected = inspectSvg(svg.toString('utf8'), canvas);
     canvas = inspected.canvas;
     aspectRatio = inspected.aspectRatio;
@@ -324,10 +451,19 @@ export async function stagePptMasterDeck(options: {
   previewOnly: boolean;
   exportPptx: boolean;
   nativeChartsAndTables: boolean;
+  previousTemplate?: { id?: PptTemplateId };
 }) {
   const workspace = await fs.realpath(options.workspaceDir);
   const project = await fs.realpath(path.resolve(workspace, options.projectDir));
   if (!inside(workspace, project)) throw new Error('ppt-master project must be inside the current workspace.');
+  const marker = await readOptional(project, path.join(project, TEMPLATE_MARKER), 256);
+  const templateId = marker ? TemplateIdSchema.parse(JSON.parse(marker.toString('utf8'))) : undefined;
+  if (options.previousTemplate && templateId !== options.previousTemplate.id) {
+    throw new Error('Use the original PPT template project when republishing.');
+  }
+  const frame = templateId
+    ? (await readFile(project, path.join(project, 'templates', TEMPLATE_PAGE), SVG_LIMIT)).toString('utf8')
+    : undefined;
   const dir = path.join(project, 'svg_output');
   if (await fs.realpath(dir) !== dir) throw new Error('svg_output must be a project directory.');
   const names = (await fs.readdir(dir)).filter((name) => name.endsWith('.svg'));
@@ -351,7 +487,7 @@ export async function stagePptMasterDeck(options: {
   const snapshot = randomUUID();
   const destination = path.join(artifactDirPath(options.baseDir, 'slides', options.artifactId), 'ppt-master', snapshot);
   try {
-    const { aspectRatio, notes } = await copyPptMasterSources(project, stage, names);
+    const { aspectRatio, notes } = await copyPptMasterSources(project, stage, names, frame);
     const slides = names.map((name, index) => ({
       slideId: ids[index]!,
       sourceFile: path.posix.join('svg_output', name),
@@ -388,6 +524,7 @@ export async function stagePptMasterDeck(options: {
       slides,
       pptMaster: {
         projectDir: path.relative(workspace, project) || '.', assetBase, snapshot,
+        templateId,
         exportReady: options.exportPptx, nativeChartsAndTables: options.nativeChartsAndTables,
       },
     });

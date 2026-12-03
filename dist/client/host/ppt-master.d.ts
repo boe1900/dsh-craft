@@ -1,3 +1,4 @@
+import { type PptTemplateId } from '../shared/ppt-templates.js';
 import { type SlidesPayload } from '../shared/schema.js';
 export declare const PPT_MASTER_GUIDE: string;
 export declare const PPT_MASTER_REFERENCE_TOPICS: readonly ["chart", "native-data", "flow"];
@@ -6,12 +7,14 @@ export declare function getPptMasterRuntime(): Promise<{
     skillPath: string;
 }>;
 export declare function loadPptMasterReferences(topics: readonly (typeof PPT_MASTER_REFERENCE_TOPICS)[number][]): Promise<string>;
-export declare function preparePptMasterProject(workspaceDir: string, title: string, aspectRatio: '16:9' | '4:3'): Promise<{
+export declare function preparePptMasterProject(workspaceDir: string, title: string, aspectRatio: '16:9' | '4:3', templateId?: PptTemplateId): Promise<{
+    coverPath: string;
+    coverSvg: string;
+    templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
+    templateSpecPath?: string | undefined;
     projectDir: string;
     svgDir: string;
     rosterPath: string;
-    coverPath: string;
-    coverSvg: string;
     pythonPath: string;
     skillPath: string;
 }>;
@@ -24,6 +27,9 @@ export declare function stagePptMasterDeck(options: {
     previewOnly: boolean;
     exportPptx: boolean;
     nativeChartsAndTables: boolean;
+    previousTemplate?: {
+        id?: PptTemplateId;
+    };
 }): Promise<{
     payload: {
         slides: {
@@ -94,6 +100,7 @@ export declare function stagePptMasterDeck(options: {
             snapshot: string;
             exportReady: boolean;
             nativeChartsAndTables: boolean;
+            templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
         } | undefined;
         xml?: string | undefined;
     };

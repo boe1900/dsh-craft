@@ -699,6 +699,59 @@ html.dark {
   background: currentColor;
 }
 .adk-presenter-connection[data-connected='true']::before { color: var(--adk-ok); }
+.adk-ppt-templates { min-width: 0; margin: 0; padding: 0; border: 0; }
+.adk-ppt-templates legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+.adk-ppt-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; max-width: 560px; }
+.adk-ppt-template-option {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--adk-border);
+  border-radius: 8px;
+  padding: 5px;
+  background: var(--adk-surface);
+  color: var(--adk-ink);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.adk-ppt-template-option[aria-pressed="true"] { border-color: var(--adk-accent); background: var(--adk-accent-soft); }
+.adk-ppt-template-option:focus-visible { outline: 2px solid var(--adk-accent); outline-offset: 2px; }
+.adk-ppt-template-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--adk-border);
+  color: var(--adk-muted);
+  box-shadow: inset 0 0 0 1px rgb(100 116 139 / 20%);
+}
+.adk-ppt-template-thumb i {
+  position: absolute;
+  top: 45%;
+  left: 8%;
+  width: 55%;
+  height: 8%;
+  border-radius: 2px;
+  background: currentColor;
+}
+.adk-ppt-template-thumb i::after {
+  content: "";
+  position: absolute;
+  top: 175%;
+  left: 0;
+  width: 68%;
+  height: 55%;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .45;
+}
+.adk-ppt-template-thumb::before { content: ""; position: absolute; background: var(--ppt-template-accent); }
+.adk-ppt-template-thumb[data-template="clean-white"]::before { top: 9%; left: 6.25%; width: 4.4%; height: 1%; }
+.adk-ppt-template-thumb[data-template="business-blue"]::before { inset: 0 auto 0 0; width: 1.56%; }
+.adk-ppt-template-thumb[data-template="dark-tech"]::before { inset: auto 0 0; height: 1.1%; }
+
 .adk-presenter-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(246px, 29%); flex: 1; min-height: 0; }
 .adk-present-stage {
   display: flex;

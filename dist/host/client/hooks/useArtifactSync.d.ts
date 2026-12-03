@@ -153,6 +153,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 snapshot: string;
                 exportReady: boolean;
                 nativeChartsAndTables: boolean;
+                templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             } | undefined;
             xml?: string | undefined;
         } | {
@@ -598,6 +599,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 snapshot: string;
                 exportReady: boolean;
                 nativeChartsAndTables: boolean;
+                templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             } | undefined;
             xml?: string | undefined;
         } | {
@@ -1039,6 +1041,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 snapshot: string;
                 exportReady: boolean;
                 nativeChartsAndTables: boolean;
+                templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             } | undefined;
             xml?: string | undefined;
         } | {
@@ -1480,6 +1483,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 snapshot: string;
                 exportReady: boolean;
                 nativeChartsAndTables: boolean;
+                templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             } | undefined;
             xml?: string | undefined;
         } | {
@@ -1921,6 +1925,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 snapshot: string;
                 exportReady: boolean;
                 nativeChartsAndTables: boolean;
+                templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
             } | undefined;
             xml?: string | undefined;
         } | {

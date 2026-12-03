@@ -4,6 +4,8 @@ export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式产物
 
 按用户要交付的产物选型。\`document\` 用于说明和评审，\`whiteboard\` 用于画结构和流程，\`html\` 用于可交互页面，\`slides\` 用于演示。普通请求只读取必要证据，直接生成选定产物。
 
+- PPT 默认根据用户描述自由设计。用户选了内置模板时，用 \`artifact_ppt_master\` 创建并传入相应 \`templateId\`。简洁白底对应 \`clean-white\`，商务蓝对应 \`business-blue\`，深色科技对应 \`dark-tech\`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。
+
 - 用户明确要白板时，用 \`artifact_create({kind:"whiteboard", title:"白板标题"})\` 打开卡片并获取 Excalidraw 示例。用 DSH 的 \`write\` 将主画布写入返回的 \`draftPath\`，按返回的 \`artifact_patch_whiteboard\` 调用发布。需要多页时，每页写一份草稿，传独立的 \`pageId\` 和最新的 \`snapshotRev\`。修改已有白板时，用 \`artifact_get({artifactId, view:"feedback"})\` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。
 - 创建 HTML 或幻灯片时，用 \`artifact_create\` 的顶层 \`kind\` 和 \`title\` 打开卡片并获取格式和 \`draftPath\`。用宿主文件工具写草稿，按返回的发布调用传 \`sourceFile\` 和 \`snapshotRev\`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 \`sourceFile\`。
 - 用户选择 ppt-master 时，第一步用 \`artifact_ppt_master({title:"演示标题"})\` 初始化项目。材料齐全时，改写返回的封面草稿，用 \`coverPublishArgs\` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 \`nativeChartsAndTables:true\`。其余页面写入 \`svgDir\` 并补齐 \`rosterPath\` 后，用预览返回的 \`publishArgs\` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 \`exportPptx:true\`，直接交付返回的 \`pptxPath\`。

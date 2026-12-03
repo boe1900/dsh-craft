@@ -20,6 +20,7 @@ import { makeDocumentOutline, readArtifactSource, readDocumentXml, validateArtif
 import { getPendingDocumentAsks } from './feedback.js';
 import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
 import type { ArtifactStore } from './store.js';
+import { PPT_TEMPLATES, PPT_TEMPLATE_IDS } from '../shared/ppt-templates.js';
 import {
   getPptMasterRuntime,
   loadPptMasterReferences,
@@ -425,6 +426,8 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         projectDir: { type: 'string', description: 'Workspace project directory containing svg_output and craft-slides.json.' },
         title: { type: 'string', description: 'Deck title. Without projectDir, initializes a new project and returns the cover draft and preview call.' },
         aspectRatio: { type: 'string', enum: ['16:9', '4:3'], description: 'Canvas for a new project, defaults to 16:9.' },
+        templateId: { type: 'string', enum: PPT_TEMPLATE_IDS, description: 'Built-in 16:9 template for a new project. ' +
+          PPT_TEMPLATE_IDS.map((id) => id + ' = ' + PPT_TEMPLATES[id].name).join(', ') },
         references: { type: 'array', items: { type: 'string', enum: PPT_MASTER_REFERENCE_TOPICS }, description: 'Return official authoring docs for these page types in one call.' },
         artifactId: { type: 'string', description: 'Existing ppt-master artifact to republish.' },
         snapshotRev: { type: 'integer', description: 'Latest artifact revision. Required when republishing.' },
@@ -448,6 +451,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const input = z.object({
           projectDir: z.string().min(1).optional(), title: z.string().min(1).optional(),
           aspectRatio: z.enum(['16:9', '4:3']).default('16:9'),
+          templateId: z.enum(PPT_TEMPLATE_IDS).optional(),
           references: z.array(z.enum(PPT_MASTER_REFERENCE_TOPICS)).optional(),
           artifactId: z.string().min(1).optional(), snapshotRev: z.number().int().optional(),
           previewOnly: z.boolean().default(false), exportPptx: z.boolean().default(false),
@@ -462,9 +466,10 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
             ...(referenceText ? { referenceText } : {}),
           };
           const store = await resolveStore(exec);
-          const project = await preparePptMasterProject(store.workspaceDir, input.title, input.aspectRatio);
+          const project = await preparePptMasterProject(store.workspaceDir, input.title, input.aspectRatio, input.templateId);
           return {
             ...project, guide: PPT_MASTER_GUIDE,
+            ...(input.templateId ? { templateGuide: 'Use the supplied cover draft and colors in templateSpecPath. Write ordinary 1280×720 SVG pages with transparent backgrounds and slide-local content. Craft applies the shared template when publishing, including the native PowerPoint master and blank layout.' } : {}),
             coverPublishArgs: {
               projectDir: project.projectDir, title: input.title, previewOnly: true,
               nativeChartsAndTables: retainedChartExport,
@@ -472,9 +477,11 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
             ...(referenceText ? { referenceText } : {}),
           };
         }
+        if (input.templateId) throw new Error('Select the template when initializing a project with title.');
         const store = await resolveStore(exec);
         const current = input.artifactId ? await store.require(input.artifactId) : undefined;
-        if (current && (current.payload.kind !== 'slides' || !current.payload.pptMaster)) {
+        const currentPptMaster = current?.payload.kind === 'slides' ? current.payload.pptMaster : undefined;
+        if (current && !currentPptMaster) {
           throw new Error('The artifact does not use ppt-master.');
         }
         if (current && current.rev !== input.snapshotRev) throw new Error('Artifact changed. Read the latest snapshotRev with artifact_get.');
@@ -487,8 +494,8 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const staged = await stagePptMasterDeck({
           ...input, projectDir: input.projectDir, workspaceDir: store.workspaceDir,
           baseDir: store.baseDir, artifactId: id, sessionId,
-          nativeChartsAndTables: input.nativeChartsAndTables ??
-            (current?.payload.kind === 'slides' && current.payload.pptMaster?.nativeChartsAndTables) ?? false,
+          previousTemplate: currentPptMaster ? { id: currentPptMaster.templateId } : undefined,
+          nativeChartsAndTables: input.nativeChartsAndTables ?? currentPptMaster?.nativeChartsAndTables ?? false,
         });
         try {
           const { artifact, warnings } = current
@@ -501,6 +508,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           return {
             ...summarizeArtifactMeta(artifact, warnings), warnings,
             exportReady: pptMaster.exportReady,
+            ...(pptMaster.templateId ? { templateId: pptMaster.templateId } : {}),
             ...(staged.pptxPath ? { pptxPath: staged.pptxPath, downloadPath: pptMaster.assetBase + '/deck.pptx' } : {}),
             ...(input.previewOnly ? { publishArgs: {
               projectDir: input.projectDir, artifactId: id, snapshotRev: artifact.rev,

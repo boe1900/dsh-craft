@@ -128,6 +128,13 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+  const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const isDesktop = urlParams.has('dsh-desktop-mode') ||
+    (typeof document !== 'undefined' && document.body?.hasAttribute('data-dsh-desktop-mode'));
+  const returnToWorkspace = standalone && urlParams.get('craft-back') === '1';
+  const artifactLink = artifact && !standalone
+    ? `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}${isDesktop ? '?craft-back=1' : ''}`
+    : undefined;
 
   useEffect(() => {
     if (!standalone || !artifact || typeof window === 'undefined') return;
@@ -345,17 +352,21 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     >
       <div className={compact ? 'adk-modal-header adk-modal-header-compact' : 'adk-modal-header'}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          {history.length > 0 && (
+          {(history.length > 0 || returnToWorkspace) && (
             <button
               type="button"
               className="adk-btn adk-btn-ghost adk-btn-sm"
               style={{ padding: '0 6px' }}
               onClick={() => {
+                if (!history.length) {
+                  window.history.back();
+                  return;
+                }
                 const prev = history[history.length - 1]!;
                 setHistory((h) => h.slice(0, -1));
                 setActiveArtifactId(prev);
               }}
-              title="返回上一个产物"
+              title={history.length > 0 ? '返回上一个产物' : '返回工作区'}
             >
               <IconChevronLeft size={13} />
               返回
@@ -394,13 +405,13 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
 
           {(slidesPayload || isDocument || isWhiteboard) && submitButton}
 
-          {!standalone && artifact && (
+          {artifactLink && (
             <a
-              href={`/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={artifactLink}
+              target={isDesktop ? '_self' : '_blank'}
+              rel={isDesktop ? undefined : 'noopener noreferrer'}
               className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
-              title="在新标签页打开独立页面"
+              title={isDesktop ? '在桌面应用中打开独立页面' : '在新标签页打开独立页面'}
             >
               <IconArrowUpRight size={13} />
             </a>

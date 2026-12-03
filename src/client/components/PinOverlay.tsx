@@ -56,13 +56,15 @@ export const PinOverlay: React.FC<PinOverlayProps> = ({
     setSaveFailed(false);
   }, [pendingAnchor]);
 
-  const visible = comments.filter((c) => {
-    if (c.id === focusedCommentId) return true;
-    if (filter === 'open') return c.status === 'open';
-    if (filter === 'agent') return c.status === 'open' && c.waitingOn === 'agent';
-    if (filter === 'resolved') return c.status === 'resolved';
-    return true;
-  });
+  const visible = comments
+    .filter((c) => {
+      if (c.id === focusedCommentId) return true;
+      if (filter === 'open') return c.status === 'open';
+      if (filter === 'agent') return c.status === 'open' && c.waitingOn === 'agent';
+      if (filter === 'resolved') return c.status === 'resolved';
+      return true;
+    })
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 
   const handleSubmitNew = async (e: React.FormEvent) => {
     e.preventDefault();

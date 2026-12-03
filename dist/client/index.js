@@ -13043,7 +13043,7 @@ const PinOverlay = ({ comments, pendingAnchor, onCancelPending, focusedCommentId
         if (filter === 'agent') return c.status === 'open' && c.waitingOn === 'agent';
         if (filter === 'resolved') return c.status === 'resolved';
         return true;
-    });
+    }).sort((a, b)=>(Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
     const handleSubmitNew = async (e)=>{
         e.preventDefault();
         if (!pendingAnchor || !draftBody.trim() || submitting) return;
@@ -23459,6 +23459,10 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [selectedBlockId, setSelectedBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
     const [submitMessage, setSubmitMessage] = (0,external_react_namespaceObject.useState)(null);
+    const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+    const isDesktop = urlParams.has('dsh-desktop-mode') || typeof document !== 'undefined' && document.body?.hasAttribute('data-dsh-desktop-mode');
+    const returnToWorkspace = standalone && urlParams.get('craft-back') === '1';
+    const artifactLink = artifact && !standalone ? `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}${isDesktop ? '?craft-back=1' : ''}` : undefined;
     (0,external_react_namespaceObject.useEffect)(()=>{
         if (!standalone || !artifact || typeof window === 'undefined') return;
         document.title = `${artifact.title || artifact.id} · DSH Craft`;
@@ -23684,18 +23688,22 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                             minWidth: 0
                         },
                         children: [
-                            history.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                            (history.length > 0 || returnToWorkspace) && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
                                 type: "button",
                                 className: "adk-btn adk-btn-ghost adk-btn-sm",
                                 style: {
                                     padding: '0 6px'
                                 },
                                 onClick: ()=>{
+                                    if (!history.length) {
+                                        window.history.back();
+                                        return;
+                                    }
                                     const prev = history[history.length - 1];
                                     setHistory((h)=>h.slice(0, -1));
                                     setActiveArtifactId(prev);
                                 },
-                                title: "返回上一个产物",
+                                title: history.length > 0 ? '返回上一个产物' : '返回工作区',
                                 children: [
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconChevronLeft, {
                                         size: 13
@@ -23764,12 +23772,12 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                 ]
                             }),
                             (slidesPayload || isDocument || isWhiteboard) && submitButton,
-                            !standalone && artifact && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
-                                href: `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`,
-                                target: "_blank",
-                                rel: "noopener noreferrer",
+                            artifactLink && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
+                                href: artifactLink,
+                                target: isDesktop ? '_self' : '_blank',
+                                rel: isDesktop ? undefined : 'noopener noreferrer',
                                 className: "adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm",
-                                title: "在新标签页打开独立页面",
+                                title: isDesktop ? '在桌面应用中打开独立页面' : '在新标签页打开独立页面',
                                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconArrowUpRight, {
                                     size: 13
                                 })

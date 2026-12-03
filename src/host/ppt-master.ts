@@ -7,6 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { SaxesParser } from 'saxes';
 import { z } from 'zod';
+import { escapeXmlText } from '../shared/doc-xml.js';
 import { CRAFT_PPT_MASTER_ASSET_PATH } from '../shared/protocol.js';
 import { SlidesPayloadSchema, StableIdSchema } from '../shared/schema.js';
 import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
@@ -21,7 +22,25 @@ const DECK_LIMIT = 64 * 1024 * 1024;
 const PAGE_NAME = /^(\d{2,4})[_-][a-zA-Z0-9_-]{1,115}\.svg$/;
 const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
 
-export const PPT_MASTER_GUIDE = 'Read the installed upstream SKILL.md and use its Quick Generate profile for an explicitly selected Craft ppt-master deck. Write source pages into projectDir/svg_output with zero-padded filenames. In projectDir/craft-slides.json write an object mapping each SVG filename to a stable slide ID (for example {"01_cover.svg":"cover"}). Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes. Publish the first page with previewOnly:true, then reuse artifactId and the latest snapshotRev to publish the complete deck. For revisions read artifact_get with view:"feedback", edit the affected source SVGs and publish again. Reply to comments in the same publish call.';
+export const PPT_MASTER_GUIDE = [
+  'Create a Craft Quick Generate deck from the brief. For a new deck, call artifact_ppt_master with title to get an initialized project, cover SVG draft and exact coverPublishArgs.',
+  'For a brief with enough material, outline the pages in one pass, adapt the cover draft in coverPath, set the SVG root lang to the deck language and call artifact_ppt_master with coverPublishArgs as soon as that page is saved.',
+  'Before writing a chart or flow page, request applicable upstream guidance in one call, artifact_ppt_master({references:["chart","flow"]}). Consult the upstream Skill at skillPath for additional capabilities when the request needs them. Use pythonPath for any upstream Python commands.',
+  'Save each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.',
+  'For charts or tables that need PowerPoint data editing, author the upstream native-data markers and set nativeChartsAndTables:true. Use exportArgs returned by the latest preview publish. Update snapshotRev if artifact feedback advanced the revision. Craft runs the final checker and compiles PPTX.',
+  'For revisions, use artifact_get with view:"feedback", edit the affected source pages and republish with replyToComments.',
+].join('\n');
+
+export const PPT_MASTER_REFERENCE_TOPICS = ['chart', 'flow'] as const;
+const REFERENCE_FILES: Record<(typeof PPT_MASTER_REFERENCE_TOPICS)[number], readonly string[]> = {
+  chart: [
+    'references/executor-chart.md',
+    'references/native-data-interface.md',
+    'scripts/docs/native-data.md',
+    'workflows/stages/verify-charts.md',
+  ],
+  flow: ['references/executor-structure.md', 'references/topology-assembly.md'],
+};
 
 function inside(root: string, filename: string): boolean {
   const relative = path.relative(root, filename);
@@ -52,21 +71,44 @@ async function readFile(root: string, filename: string, limit: number): Promise<
   }
 }
 
-async function python(args: string[], timeout = 90_000): Promise<void> {
-  const executable = process.env.CRAFT_PPT_MASTER_PYTHON || 'python3';
+async function python(executable: string, args: string[], timeout = 90_000): Promise<string> {
   try {
-    await run(executable, args, { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
+    const { stdout } = await run(executable, args, { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
+    return stdout;
   } catch (error) {
     const failure = error as Error & { stdout?: string; stderr?: string; code?: string; killed?: boolean };
-    if (failure.code === 'ENOENT') throw new Error('Set CRAFT_PPT_MASTER_PYTHON to a Python 3.10–3.14 executable.', { cause: error });
+    if (failure.code === 'ENOENT') throw new Error('Python executable not found: ' + executable, { cause: error });
     if (failure.killed) throw new Error('ppt-master exceeded the command time limit.', { cause: error });
     throw new Error(((failure.stdout?.slice(-4500) ?? '') + '\n' + (failure.stderr?.slice(-2500) ?? '')).trim() || failure.message, { cause: error });
   }
 }
 
-let installing: Promise<string> | undefined;
+async function resolvePptMasterPython(): Promise<string> {
+  const configured = process.env.CRAFT_PPT_MASTER_PYTHON;
+  const runtime = process.env.DSH_PRIMARY_RUNTIME;
+  const bundled = runtime && path.join(runtime, 'dependencies', 'python',
+    ...(process.platform === 'win32' ? ['python.exe'] : ['bin', 'python3']));
+  const system = process.platform === 'win32' ? 'python' : 'python3';
+  const candidates = configured ? [configured] : bundled ? [bundled, system] : [system];
+  const failures: string[] = [];
+  for (const executable of candidates) {
+    try {
+      const output = await python(executable, ['-I', '-c',
+        'import sys, pptx, lxml, PIL, numpy; assert (3, 10) <= sys.version_info[:2] <= (3, 14), sys.version; print(sys.executable)'], 10_000);
+      const pythonPath = output.trim();
+      if (!path.isAbsolute(pythonPath)) throw new Error('Python did not report an absolute executable path.');
+      return pythonPath;
+    } catch (error) {
+      failures.push(executable + '\n' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+  throw new Error('ppt-master requires Python 3.10–3.14 with python-pptx, lxml, Pillow and numpy. Set CRAFT_PPT_MASTER_PYTHON to that interpreter.\n' +
+    failures.join('\n'));
+}
 
-export function getPptMasterSkill(): Promise<string> {
+let installing: Promise<{ pythonPath: string; skillPath: string }> | undefined;
+
+export function getPptMasterRuntime() {
   installing ??= installPptMaster().catch((error) => {
     installing = undefined;
     throw error;
@@ -74,7 +116,8 @@ export function getPptMasterSkill(): Promise<string> {
   return installing;
 }
 
-async function installPptMaster(): Promise<string> {
+async function installPptMaster() {
+  const pythonPath = await resolvePptMasterPython();
   const cache = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'dsh-craft', 'ppt-master');
   const installed = path.join(cache, VERSION);
   const skillRoot = path.join(installed, 'ppt-master', 'skills', 'ppt-master');
@@ -94,7 +137,7 @@ async function installPptMaster(): Promise<string> {
       if (createHash('sha256').update(archive).digest('hex') !== ARCHIVE_SHA256) throw new Error('ppt-master release checksum mismatch.');
       const zip = path.join(staging, ARCHIVE_NAME);
       await fs.writeFile(zip, archive);
-      await python(['-I', '-m', 'zipfile', '-e', zip, staging]);
+      await python(pythonPath, ['-I', '-m', 'zipfile', '-e', zip, staging]);
       await fs.unlink(zip);
       await fs.writeFile(path.join(staging, 'sha256'), ARCHIVE_SHA256);
       try {
@@ -106,12 +149,53 @@ async function installPptMaster(): Promise<string> {
       await fs.rm(staging, { recursive: true, force: true });
     }
   }
-  try {
-    await python(['-I', '-c', 'import sys, pptx, lxml, PIL, numpy; assert (3, 10) <= sys.version_info[:2] <= (3, 14)']);
-  } catch (error) {
-    throw new Error('ppt-master requires Python 3.10–3.14 with python-pptx, lxml, Pillow and numpy. Set CRAFT_PPT_MASTER_PYTHON to that interpreter.', { cause: error });
-  }
-  return path.join(skillRoot, 'SKILL.md');
+  return { pythonPath, skillPath: path.join(skillRoot, 'SKILL.md') };
+}
+
+export async function loadPptMasterReferences(topics: readonly (typeof PPT_MASTER_REFERENCE_TOPICS)[number][]) {
+  const { skillPath } = await getPptMasterRuntime();
+  const files = [...new Set(topics.flatMap((topic) => REFERENCE_FILES[topic]))];
+  const sections = await Promise.all(files.map(async (file) => {
+    const content = await fs.readFile(path.join(path.dirname(skillPath), file), 'utf8');
+    return '## Upstream reference — ' + file + '\n\n' + content;
+  }));
+  return sections.join('\n\n');
+}
+
+export async function preparePptMasterProject(workspaceDir: string, title: string, aspectRatio: '16:9' | '4:3') {
+  const runtime = await getPptMasterRuntime();
+  const workspace = await fs.realpath(workspaceDir);
+  const projects = path.join(workspace, 'projects');
+  await fs.mkdir(projects, { recursive: true });
+  const projectRoot = await fs.realpath(projects);
+  if (!inside(workspace, projectRoot)) throw new Error('ppt-master projects must stay inside the current workspace.');
+  const name = 'craft-ppt-' + randomUUID() + '_' + new Date().toISOString().slice(0, 10).replaceAll('-', '');
+  const projectDir = path.join(projectRoot, name);
+  const svgDir = path.join(projectDir, 'svg_output');
+  const coverFile = '01_cover.svg';
+  const rosterPath = path.join(projectDir, 'craft-slides.json');
+  const is43 = aspectRatio === '4:3';
+  const [width, height] = is43 ? [1024, 768] : [1280, 720];
+  await python(runtime.pythonPath, [
+    path.join(path.dirname(runtime.skillPath), 'scripts', 'project_manager.py'),
+    'init', name, '--dir', projectRoot, '--format', is43 ? 'ppt43' : 'ppt169', '--quick-generate',
+  ]);
+  await fs.writeFile(rosterPath, JSON.stringify({ [coverFile]: 'cover' }, null, 2) + '\n', { flag: 'wx' });
+  return {
+    ...runtime,
+    projectDir,
+    svgDir,
+    rosterPath,
+    coverPath: path.join(svgDir, coverFile),
+    coverSvg: [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial" data-pptx-page-role="cover">`,
+      `  <rect id="background" data-pptx-role="background" x="0" y="0" width="${width}" height="${height}" fill="#F8F9FB"/>`,
+      `  <g id="cover-title" data-pptx-bounds="96 ${height / 2 - 80} ${width - 192} 120">`,
+      `    <text x="96" y="${height / 2}" font-size="56" font-weight="bold" fill="#162235">${escapeXmlText(title)}</text>`,
+      '  </g>',
+      '</svg>',
+    ].join('\n'),
+  };
 }
 
 function inspectSvg(xml: string, canvas?: string): { canvas: string; aspectRatio: '16:9' | '4:3'; assets: string[] } {
@@ -190,7 +274,8 @@ export async function stagePptMasterDeck(options: {
   const ids = names.map((name) => assertSafeSegment(roster[name] ?? '', 'slideId'));
   if (new Set(ids).size !== names.length) throw new Error('craft-slides.json must give every source page a unique stable ID.');
 
-  const skill = path.dirname(await getPptMasterSkill());
+  const { pythonPath, skillPath } = await getPptMasterRuntime();
+  const skill = path.dirname(skillPath);
   const stage = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'craft-ppt-master-'));
   const snapshot = randomUUID();
   const destination = path.join(artifactDirPath(options.baseDir, 'slides', options.artifactId), 'ppt-master', snapshot);
@@ -232,12 +317,12 @@ export async function stagePptMasterDeck(options: {
       });
     }
 
-    await python([path.join(skill, 'scripts', 'finalize_svg.py'), stage, '-q']);
+    await python(pythonPath, [path.join(skill, 'scripts', 'finalize_svg.py'), stage, '-q']);
     const pptx = path.join(stage, 'deck.pptx');
     if (!options.previewOnly) {
-      await python([path.join(skill, 'scripts', 'svg_quality_checker.py'), stage,
+      await python(pythonPath, [path.join(skill, 'scripts', 'svg_quality_checker.py'), stage,
         '--quick-generate', '--canonical-authoring', '--stage', 'final', '--json']);
-      await python([path.join(skill, 'scripts', 'svg_to_pptx.py'), stage, '--quick-generate',
+      await python(pythonPath, [path.join(skill, 'scripts', 'svg_to_pptx.py'), stage, '--quick-generate',
         slides.some((slide) => slide.notes) ? '--with-notes' : '--no-notes', '-o', pptx,
         ...(options.nativeChartsAndTables ? ['--native-charts-and-tables'] : [])]);
     }

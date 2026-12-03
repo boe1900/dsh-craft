@@ -102,11 +102,29 @@ function formatWarningsText(warnings: DiagnosticItem[]): string {
   );
 }
 
+const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON. For a new board, adapt this complete skeleton example to the user's topic:
+
+\`\`\`json
+{
+  "type": "excalidraw",
+  "version": 2,
+  "elements": [
+    { "id": "n-request", "type": "rectangle", "x": 0, "y": 0, "width": 180, "height": 80, "label": { "id": "t-request", "text": "Request" } },
+    { "id": "n-worker", "type": "rectangle", "x": 300, "y": 0, "width": 180, "height": 80, "label": { "id": "t-worker", "text": "Worker" } },
+    { "id": "a-request-worker", "type": "arrow", "x": 180, "y": 40, "width": 120, "height": 0, "start": { "id": "n-request" }, "end": { "id": "n-worker" } }
+  ]
+}
+\`\`\`
+
+- Sketch the main path on page main. Place successive nodes in columns or rows with space for arrows and keep labels short. Use a named frame with children (element IDs) when part of the board needs its own boundary or document reference.
+- Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
+- For an existing board, use the page source path and snapshotRev from artifact_get with view:"feedback". Start the draft from that page's entire scene, change the intended elements only, then publish the draft with the target pageId. If the revision changed, reread the latest page and merge the change before publishing.`;
+
 const sourceKinds = {
   html: { name: 'index.html', draft: 'draft.html', extensions: ['.html', '.htm'], tool: 'artifact_update_html',
     guide: 'Write a self-contained HTML page with inline CSS/JS. Use stable IDs on controls and data-art-id on significant elements. Optional controls use data-craft-tweaks.' },
   whiteboard: { name: 'scene.excalidraw', draft: 'draft.excalidraw', extensions: ['.excalidraw', '.json'], tool: 'artifact_patch_whiteboard',
-    guide: 'Write an Excalidraw scene with type:"excalidraw", version:2, and elements. Use short stable IDs and skeletons. Place nodes with type, x, y, width, height, and label:{text}; connect arrows with start:{id} and end:{id}. Add only pages needed for this task.' },
+    guide: WHITEBOARD_GUIDE },
   slides: { name: 'deck.xml', draft: 'draft.deck.xml', extensions: ['.xml'], tool: 'artifact_patch_slides',
     guide: 'Write <deck> with stable <slide id="..." layout="..."> IDs and <notes> for speaker notes. Use cover, fact, two-cols, code, quote or end as needed. Keep each slide focused. Use <col> for two-cols and CDATA for Mermaid or code.' },
 } as const;
@@ -242,13 +260,14 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           };
           const paths = v.xmlPath
             ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.`
-            : v.sourcePath && isSourceKind(v.kind)
-              ? `\nPublished source: ${v.sourcePath}\nWrite using native file tools at: ${v.draftPath}\nPublish with ${sourceKinds[v.kind].tool} using sourceFile and snapshotRev ${v.rev}.`
+            : v.sourcePath ? `\nPublished source: ${v.sourcePath}` : '';
+          const draftSteps = v.guide && v.draftPath && isSourceKind(v.kind)
+            ? `\nUse DSH write with file_path=${JSON.stringify(v.draftPath)} and the draft source as content.\nThen call ${sourceKinds[v.kind].tool}(${JSON.stringify({ artifactId: v.artifactId, sourceFile: v.draftPath, snapshotRev: v.rev })}).`
               : '';
           return [
             {
               type: 'text',
-              text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${v.guide ? '\n' + v.guide : ''}${formatWarningsText(v.warnings ?? [])}`,
+              text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${draftSteps}${v.guide ? '\n\n' + v.guide : ''}${formatWarningsText(v.warnings ?? [])}`,
             },
           ];
         },
@@ -491,7 +510,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_patch_whiteboard',
       description:
-        'Publish a saved Excalidraw scene for one whiteboard page by sourceFile and snapshotRev, or patch pages inline.',
+        'Publish a saved Excalidraw scene to the whiteboard card. For a new whiteboard use the draftPath and rev returned by artifact_create as sourceFile and snapshotRev. For existing pages read the latest page source and snapshotRev using artifact_get with view:"feedback". Use upsertPages for inline page updates.',
       parameters: {
         artifactId: { type: 'string', required: true },
         sourceFile: { type: 'string', description: 'Saved .excalidraw or .json scene. Requires snapshotRev.' },

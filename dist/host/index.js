@@ -182,7 +182,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- HTML、白板、幻灯片先调用 `artifact_create`，只传标题和 `payload.kind`，先打开卡片并拿到该类型的格式提示及 `draftPath`。用宿主文件工具写草稿，用创建结果指定的工具传 `sourceFile` 和当前 `snapshotRev` 发布。继续修改时只编辑对应文件，用最新返回的 `rev`。若已有完整文件，创建时直接传 `sourceFile`。\n- 长文档先用 `artifact_create` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- 用户明确要白板时，读完画图所需的信息就调用 `artifact_create`，传 `title` 和 `payload: { kind: "whiteboard" }`。按返回的 Excalidraw 示例用 DSH 的 `write` 写入 `draftPath`，再调用 `artifact_patch_whiteboard` 发布到卡片。默认在主画布画出关键节点和连线。改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取页面路径和版本，再用 `read` 读取最新页面，保留现有节点 ID 和用户编辑。\n- HTML 和幻灯片先调用 `artifact_create`，只传标题和 `payload.kind`，先打开卡片并拿到该类型的格式提示及 `draftPath`。用宿主文件工具写草稿，用创建结果指定的工具传 `sourceFile` 和当前 `snapshotRev` 发布。继续修改时只编辑对应文件，用最新返回的 `rev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 长文档先用 `artifact_create` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -4914,6 +4914,23 @@ function formatWarningsText(warnings) {
     if (0 === warnings.length) return '';
     return '\n[Diagnostics]\n' + warnings.map((w)=>`- [${w.severity.toUpperCase()} ${w.code}] ${w.location ?? ''}: ${w.message}`).join('\n');
 }
+const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON. For a new board, adapt this complete skeleton example to the user's topic:
+
+\`\`\`json
+{
+  "type": "excalidraw",
+  "version": 2,
+  "elements": [
+    { "id": "n-request", "type": "rectangle", "x": 0, "y": 0, "width": 180, "height": 80, "label": { "id": "t-request", "text": "Request" } },
+    { "id": "n-worker", "type": "rectangle", "x": 300, "y": 0, "width": 180, "height": 80, "label": { "id": "t-worker", "text": "Worker" } },
+    { "id": "a-request-worker", "type": "arrow", "x": 180, "y": 40, "width": 120, "height": 0, "start": { "id": "n-request" }, "end": { "id": "n-worker" } }
+  ]
+}
+\`\`\`
+
+- Sketch the main path on page main. Place successive nodes in columns or rows with space for arrows and keep labels short. Use a named frame with children (element IDs) when part of the board needs its own boundary or document reference.
+- Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
+- For an existing board, use the page source path and snapshotRev from artifact_get with view:"feedback". Start the draft from that page's entire scene, change the intended elements only, then publish the draft with the target pageId. If the revision changed, reread the latest page and merge the change before publishing.`;
 const sourceKinds = {
     html: {
         name: 'index.html',
@@ -4933,7 +4950,7 @@ const sourceKinds = {
             '.json'
         ],
         tool: 'artifact_patch_whiteboard',
-        guide: 'Write an Excalidraw scene with type:"excalidraw", version:2, and elements. Use short stable IDs and skeletons. Place nodes with type, x, y, width, height, and label:{text}; connect arrows with start:{id} and end:{id}. Add only pages needed for this task.'
+        guide: WHITEBOARD_GUIDE
     },
     slides: {
         name: 'deck.xml',
@@ -5074,11 +5091,16 @@ function registerCraftTools(ctx, resolveStore) {
                 },
                 render: (_args, value)=>{
                     const v = value;
-                    const paths = v.xmlPath ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.` : v.sourcePath && isSourceKind(v.kind) ? `\nPublished source: ${v.sourcePath}\nWrite using native file tools at: ${v.draftPath}\nPublish with ${sourceKinds[v.kind].tool} using sourceFile and snapshotRev ${v.rev}.` : '';
+                    const paths = v.xmlPath ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.` : v.sourcePath ? `\nPublished source: ${v.sourcePath}` : '';
+                    const draftSteps = v.guide && v.draftPath && isSourceKind(v.kind) ? `\nUse DSH write with file_path=${JSON.stringify(v.draftPath)} and the draft source as content.\nThen call ${sourceKinds[v.kind].tool}(${JSON.stringify({
+                        artifactId: v.artifactId,
+                        sourceFile: v.draftPath,
+                        snapshotRev: v.rev
+                    })}).` : '';
                     return [
                         {
                             type: 'text',
-                            text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${v.guide ? '\n' + v.guide : ''}${formatWarningsText(v.warnings ?? [])}`
+                            text: `Created ${v.kind} artifact "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${paths}${draftSteps}${v.guide ? '\n\n' + v.guide : ''}${formatWarningsText(v.warnings ?? [])}`
                         }
                     ];
                 },
@@ -5400,7 +5422,7 @@ function registerCraftTools(ctx, resolveStore) {
         }),
         defineTool({
             name: 'artifact_patch_whiteboard',
-            description: 'Publish a saved Excalidraw scene for one whiteboard page by sourceFile and snapshotRev, or patch pages inline.',
+            description: 'Publish a saved Excalidraw scene to the whiteboard card. For a new whiteboard use the draftPath and rev returned by artifact_create as sourceFile and snapshotRev. For existing pages read the latest page source and snapshotRev using artifact_get with view:"feedback". Use upsertPages for inline page updates.',
             parameters: {
                 artifactId: {
                     type: 'string',

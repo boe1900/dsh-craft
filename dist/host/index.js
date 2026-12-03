@@ -182,7 +182,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- 用户明确要白板时，读完画图所需的信息就调用 `artifact_create`，传 `title` 和 `payload: { kind: "whiteboard" }`。按返回的 Excalidraw 示例用 DSH 的 `write` 写入 `draftPath`，再调用 `artifact_patch_whiteboard` 发布到卡片。默认在主画布画出关键节点和连线。改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取页面路径和版本，再用 `read` 读取最新页面，保留现有节点 ID 和用户编辑。\n- HTML 和幻灯片先调用 `artifact_create`，只传标题和 `payload.kind`，先打开卡片并拿到该类型的格式提示及 `draftPath`。用宿主文件工具写草稿，用创建结果指定的工具传 `sourceFile` 和当前 `snapshotRev` 发布。继续修改时只编辑对应文件，用最新返回的 `rev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 长文档先用 `artifact_create` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- 用户明确要白板时，用 `artifact_create({kind:"whiteboard", title:"白板标题"})` 打开卡片并获取 Excalidraw 示例。用 DSH 的 `write` 将主画布写入返回的 `draftPath`，按返回的 `artifact_patch_whiteboard` 调用发布。需要多页时，每页写一份草稿，传独立的 `pageId` 和最新的 `snapshotRev`。修改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 长文档先用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -4733,7 +4733,7 @@ function markOrphanedComments(artifact) {
 const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`（结构稳定后，用 `document` 嵌入引用：`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>`）\n   - 单个交互组件调参 → `html`；演示演讲 → `slides`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>` → 顶置 `<alert type="note">` 或 `<banner type="info">`（放跨产物 `<ref>` 与关键决策摘要）\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或嵌入式白板 `<ref whiteboard="..." frame="..." embed="true" />`（**禁止**用代码块画 ASCII 框图）\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **纯文本转义**：正文中出现 `<` / `&` 需转义为 `&lt;` / `&amp;`；代码与 JSON（`<codeblock>`、`<chart>`、`<mermaid>`）优先使用 `<![CDATA[...]]>`。';
 const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts"><![CDATA[...]]></codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>`\n- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。CDATA 内直接写箭头和标签，标签中的换行可写 `<br/>`。发布返回 `E_MERMAID_PARSE` 时按块 ID 修图。\n  ```xml\n  <mermaid id="retry-flow"><![CDATA[\n  flowchart LR\n    A["收到请求<br/>校验参数"] --\x3e B{"通过？"}\n    B --\x3e|通过| C["处理请求"]\n    B --\x3e|拒绝| D["返回错误"]\n  ]]></mermaid>\n  ```\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>`\n- `<banner type="info|success|warning|note"><p>...</p></banner>`\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
 const CHARTS_GUIDE = '# <chart> ChartSpec 完整规范（注意使用 series[].key！）\n\n```xml\n<chart><![CDATA[{\n  "version": 1,\n  "type": "bar",\n  "title": "各区域 P99 延迟对比",\n  "subtitle": "采样窗口：最近 7 天",\n  "x": "region",\n  "xLabel": "边缘区域",\n  "series": [\n    { "key": "before", "label": "改造前" },\n    { "key": "after", "label": "改造后" }\n  ],\n  "highlight": "after",\n  "format": { "unit": "ms", "compact": true, "decimals": 0 },\n  "y": { "min": 0, "max": 450 },\n  "refs": [{ "y": 280, "label": "SLA 红线" }],\n  "data": [\n    { "region": "Tokyo", "before": 312, "after": 148 },\n    { "region": "Virginia", "before": 390, "after": 214 }\n  ],\n  "source": "PulseWatch 灰度观测"\n}]]></chart>\n```\n\n硬约束：\n1. `series` 每项必须写 **`"key"`**（严禁写成 `"field"`），最多 6 个系列。\n2. `type` 支持 `bar` / `line` / `area` / `pie` / `scatter`；`pie` 最多 6 行且数值非负。\n3. `data` 每行必须包含 `x` 字段与所有 `series[].key`，数值必须为纯数字或 `null`（单位放 `format.unit`）。\n4. `highlight` 必须是某个 `series[].key`（或饼图切片名），不能填 `data` 里的分类值。';
-const WORKFLOW_GUIDE = '# 文档增量修改与协同闭环工作流\n\n1. **从文件起稿和发布**\n   - 新长文调用 `artifact_create`，传标题、`payload: { kind: "document" }` 和短 `outline`。\n   - 用宿主文件工具把正文写到 `draftXmlPath`，从 `xmlPath` 读取已发布正文与块 ID。\n   - 用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布一组可读内容。用返回的 `rev` 继续。收到版本冲突时先读取并合并最新版本。\n2. **Block ID 守则**\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 收到用户反馈时，调用 `artifact_get({artifactId, view:"feedback"})` 获取 `snapshotRev`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 `artifact_patch_doc` 的 `ops`。需要额外上下文时按块 ID 从 `xmlPath` 读取。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n3. **问询（Ask）与批注闭环**\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，将 `replyToComments: [{commentId, reply}]` 放在同一次 `artifact_patch_doc` 调用中。已落实的选择用 `noteAsks: [{blockId, askId}]` 记录。只需答复时调用 `artifact_resolve_comments`。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。';
+const WORKFLOW_GUIDE = '# 文档增量修改与协同闭环工作流\n\n1. **从文件起稿和发布**\n   - 新长文调用 `artifact_create`，传顶层 `kind: "document"`、`title` 和短 `outline`。\n   - 用宿主文件工具把正文写到 `draftXmlPath`，从 `xmlPath` 读取已发布正文与块 ID。\n   - 用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布一组可读内容。用返回的 `rev` 继续。收到版本冲突时先读取并合并最新版本。\n2. **Block ID 守则**\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 收到用户反馈时，调用 `artifact_get({artifactId, view:"feedback"})` 获取 `snapshotRev`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 `artifact_patch_doc` 的 `ops`。需要额外上下文时按块 ID 从 `xmlPath` 读取。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n3. **问询（Ask）与批注闭环**\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，将 `replyToComments: [{commentId, reply}]` 放在同一次 `artifact_patch_doc` 调用中。已落实的选择用 `noteAsks: [{blockId, askId}]` 记录。只需答复时调用 `artifact_resolve_comments`。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。';
 function getDocumentGuide(topic = 'all') {
     switch(topic){
         case 'overview':
@@ -4921,6 +4921,7 @@ const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON.
   "type": "excalidraw",
   "version": 2,
   "elements": [
+    { "id": "f-overview", "type": "frame", "name": "Overview", "children": ["n-request", "n-worker", "a-request-worker"] },
     { "id": "n-request", "type": "rectangle", "x": 0, "y": 0, "width": 180, "height": 80, "label": { "id": "t-request", "text": "Request" } },
     { "id": "n-worker", "type": "rectangle", "x": 300, "y": 0, "width": 180, "height": 80, "label": { "id": "t-worker", "text": "Worker" } },
     { "id": "a-request-worker", "type": "arrow", "x": 180, "y": 40, "width": 120, "height": 0, "start": { "id": "n-request" }, "end": { "id": "n-worker" } }
@@ -4929,6 +4930,7 @@ const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON.
 \`\`\`
 
 - Sketch the main path on page main. Place successive nodes in columns or rows with space for arrows and keep labels short. Use a named frame with children (element IDs) when part of the board needs its own boundary or document reference.
+- For additional pages, write one scene per .excalidraw draft file. Publish each with artifact_patch_whiteboard, the same artifactId, a distinct pageId such as failover, and the rev from the previous publish as snapshotRev. Keep arrows and frame children on the same page.
 - Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
 - For an existing board, use the page source path and snapshotRev from artifact_get with view:"feedback". Start the draft from that page's entire scene, change the intended elements only, then publish the draft with the target pageId. If the revision changed, reread the latest page and merge the change before publishing.`;
 const sourceKinds = {
@@ -4988,13 +4990,15 @@ function sceneFromSource(source) {
 const CreateArgsSchema = z.object({
     id: z.string().optional(),
     title: z.string().min(1),
-    payload: z.object({
-        kind: z.string()
-    }).passthrough(),
+    kind: z["enum"](ACTIVE_ARTIFACT_KINDS).optional(),
+    payload: z.unknown().optional(),
     sourceFile: z.string().min(1).optional(),
     outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
     xmlFile: z.string().min(1).optional()
 });
+const InlineCreatePayloadSchema = z.object({
+    kind: z.string().optional()
+}).passthrough();
 const ActivePayloadSchema = ArtifactPayloadSchema.refine((payload)=>isActiveArtifactKind(payload.kind), 'Artifact kind is paused.');
 const PatchSlidesArgsSchema = z.object({
     artifactId: z.string().min(1),
@@ -5052,7 +5056,7 @@ function registerCraftTools(ctx, resolveStore) {
     const toolDefs = [
         defineTool({
             name: 'artifact_create',
-            description: 'Create an interactive Craft artifact (slides, html, document, or whiteboard) and render its card in the conversation.',
+            description: 'Create an interactive Craft artifact and render its card. For a new whiteboard, call with {"kind":"whiteboard","title":"…"} to get the draft path and scene guide.',
             parameters: {
                 id: {
                     type: 'string',
@@ -5063,10 +5067,22 @@ function registerCraftTools(ctx, resolveStore) {
                     required: true,
                     description: 'Human-readable artifact title'
                 },
+                kind: {
+                    type: 'string',
+                    enum: ACTIVE_ARTIFACT_KINDS,
+                    description: 'Artifact type. Set this when starting a draft or creating from a file.'
+                },
                 payload: {
-                    type: 'json',
-                    required: true,
-                    description: 'Use only {"kind":"slides"|"html"|"whiteboard"} with title to open a draft card, or add sourceFile for a complete native file. Documents use outline or xmlFile.'
+                    oneOf: [
+                        {
+                            type: 'object',
+                            additionalProperties: true
+                        },
+                        {
+                            type: 'string'
+                        }
+                    ],
+                    description: 'Optional legacy inline content as an object or a JSON-encoded object. Omit for drafts and file-based creation.'
                 },
                 sourceFile: {
                     type: 'string',
@@ -5108,10 +5124,21 @@ function registerCraftTools(ctx, resolveStore) {
             },
             async execute (args, exec) {
                 const parsed = CreateArgsSchema.parse(args);
-                const store = await resolveStore(exec);
+                let payload = parsed.payload;
+                if ('string' == typeof payload) try {
+                    payload = JSON.parse(payload);
+                } catch  {
+                    throw new Error('payload must be an object or its JSON encoding. For a draft, pass kind and title directly.');
+                }
+                const inline = void 0 === payload ? {} : InlineCreatePayloadSchema.parse(payload);
+                if (parsed.kind && void 0 !== inline.kind && parsed.kind !== inline.kind) throw new Error('kind and payload.kind must match when both are provided.');
+                const artifactKind = parsed.kind ?? inline.kind;
+                if (!artifactKind) throw new Error('Set kind to whiteboard, html, slides, or document.');
                 const input = {
-                    ...parsed.payload
+                    ...inline,
+                    kind: artifactKind
                 };
+                const store = await resolveStore(exec);
                 if (parsed.outline || parsed.xmlFile) {
                     if ('document' !== input.kind || void 0 !== input.xml || parsed.outline && parsed.xmlFile) throw new Error('Provide a Document payload with exactly one of outline, xmlFile, or payload.xml.');
                     input.xml = parsed.xmlFile ? await readDocumentXml(parsed.xmlFile, store.workspaceDir, store.baseDir) : makeDocumentOutline(parsed.title, parsed.outline ?? []);

@@ -223,7 +223,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       },
     ];
     for (const { kind, filename, tool, source } of nativeCases) {
-      const draft = await create({ id: `file-${kind}`, title: 'Starter', payload: { kind } }, exec) as {
+      const draft = await create({ id: `file-${kind}`, title: 'Starter', kind }, exec) as {
         artifactId: string; rev: number; sourcePath: string; draftPath: string; guide: string;
       };
       expect(path.basename(draft.sourcePath)).toBe(filename);
@@ -241,10 +241,20 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       const feedback = await registeredTools.get('artifact_get')!.execute({ artifactId: draft.artifactId, view: 'feedback' }, exec);
       expect(feedback).toMatchObject({ snapshotRev: draft.rev + 1, sourcePath: draft.sourcePath, comments: [] });
       expect(feedback).not.toHaveProperty('artifact');
+      if (kind === 'whiteboard') {
+        await expect(publishSource({ ...args, pageId: 'failover', snapshotRev: draft.rev + 1 }, exec))
+          .resolves.toMatchObject({ rev: draft.rev + 2, itemCount: 2 });
+      }
       const fromNative = await create({ id: `existing-${kind}`, title: 'From native file', payload: { kind }, sourceFile: draft.draftPath }, exec);
       expect(fromNative).toMatchObject({ kind, warnings: [] });
       expect(fromNative).not.toHaveProperty('guide');
     }
+    await expect(create({ id: 'legacy-whiteboard', title: 'Legacy', payload: '{"kind":"whiteboard"}' }, exec))
+      .resolves.toMatchObject({ kind: 'whiteboard', rev: 1, guide: expect.any(String) });
+    await expect(create({ id: 'invalid-whiteboard', title: 'Invalid', payload: 'whiteboard' }, exec))
+      .rejects.toThrow('pass kind and title directly');
+    await expect(create({ id: 'conflicting-kind', title: 'Conflict', kind: 'whiteboard', payload: { kind: 'html' } }, exec))
+      .rejects.toThrow('must match');
     const fromDeck = await store.require('file-slides');
     expect(fromDeck).toMatchObject({ payload: { slides: [{ blocks: [
       expect.objectContaining({ content: 'Actual cover' }),

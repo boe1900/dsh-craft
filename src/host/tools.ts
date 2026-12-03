@@ -13,7 +13,7 @@ import {
   type HumanChangeEntry,
 } from '../shared/schema.js';
 import { escapeXmlAttr, escapeXmlText, serializeDocToXml } from '../shared/doc-xml.js';
-import { isActiveArtifactKind } from '../shared/protocol.js';
+import { ACTIVE_ARTIFACT_KINDS, isActiveArtifactKind } from '../shared/protocol.js';
 import { getDocumentGuide, type DocGuideTopic } from './doc-guide.js';
 import { makeDocumentOutline, readArtifactSource, readDocumentXml, validateArtifactXml } from './document-file.js';
 import { getPendingDocumentAsks } from './feedback.js';
@@ -109,6 +109,7 @@ const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON.
   "type": "excalidraw",
   "version": 2,
   "elements": [
+    { "id": "f-overview", "type": "frame", "name": "Overview", "children": ["n-request", "n-worker", "a-request-worker"] },
     { "id": "n-request", "type": "rectangle", "x": 0, "y": 0, "width": 180, "height": 80, "label": { "id": "t-request", "text": "Request" } },
     { "id": "n-worker", "type": "rectangle", "x": 300, "y": 0, "width": 180, "height": 80, "label": { "id": "t-worker", "text": "Worker" } },
     { "id": "a-request-worker", "type": "arrow", "x": 180, "y": 40, "width": 120, "height": 0, "start": { "id": "n-request" }, "end": { "id": "n-worker" } }
@@ -117,6 +118,7 @@ const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON.
 \`\`\`
 
 - Sketch the main path on page main. Place successive nodes in columns or rows with space for arrows and keep labels short. Use a named frame with children (element IDs) when part of the board needs its own boundary or document reference.
+- For additional pages, write one scene per .excalidraw draft file. Publish each with artifact_patch_whiteboard, the same artifactId, a distinct pageId such as failover, and the rev from the previous publish as snapshotRev. Keep arrows and frame children on the same page.
 - Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
 - For an existing board, use the page source path and snapshotRev from artifact_get with view:"feedback". Start the draft from that page's entire scene, change the intended elements only, then publish the draft with the target pageId. If the revision changed, reread the latest page and merge the change before publishing.`;
 
@@ -155,11 +157,13 @@ function sceneFromSource(source: string): Record<string, unknown> {
 const CreateArgsSchema = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
-  payload: z.object({ kind: z.string() }).passthrough(),
+  kind: z.enum(ACTIVE_ARTIFACT_KINDS).optional(),
+  payload: z.unknown().optional(),
   sourceFile: z.string().min(1).optional(),
   outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
   xmlFile: z.string().min(1).optional(),
 });
+const InlineCreatePayloadSchema = z.object({ kind: z.string().optional() }).passthrough();
 const ActivePayloadSchema = ArtifactPayloadSchema.refine(
   (payload) => isActiveArtifactKind(payload.kind),
   'Artifact kind is paused.',
@@ -237,15 +241,14 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_create',
       description:
-        'Create an interactive Craft artifact (slides, html, document, or whiteboard) and render its card in the conversation.',
+        'Create an interactive Craft artifact and render its card. For a new whiteboard, call with {"kind":"whiteboard","title":"…"} to get the draft path and scene guide.',
       parameters: {
         id: { type: 'string', description: 'Optional lowercase kebab-case slug id' },
         title: { type: 'string', required: true, description: 'Human-readable artifact title' },
+        kind: { type: 'string', enum: ACTIVE_ARTIFACT_KINDS, description: 'Artifact type. Set this when starting a draft or creating from a file.' },
         payload: {
-          type: 'json',
-          required: true,
-          description:
-            'Use only {"kind":"slides"|"html"|"whiteboard"} with title to open a draft card, or add sourceFile for a complete native file. Documents use outline or xmlFile.',
+          oneOf: [{ type: 'object', additionalProperties: true }, { type: 'string' }],
+          description: 'Optional legacy inline content as an object or a JSON-encoded object. Omit for drafts and file-based creation.',
         },
         sourceFile: { type: 'string', description: 'A saved index.html, scene.excalidraw, or deck.xml inside the workspace. Supply this when the native source already exists.' },
         outline: { type: 'array', items: { type: 'string' }, description: 'Document section headings to publish immediately as a draft with pending sections.' },
@@ -275,8 +278,22 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       },
       async execute(args, exec) {
         const parsed = CreateArgsSchema.parse(args);
+        let payload = parsed.payload;
+        if (typeof payload === 'string') {
+          try {
+            payload = JSON.parse(payload);
+          } catch {
+            throw new Error('payload must be an object or its JSON encoding. For a draft, pass kind and title directly.');
+          }
+        }
+        const inline = payload === undefined ? {} : InlineCreatePayloadSchema.parse(payload);
+        if (parsed.kind && inline.kind !== undefined && parsed.kind !== inline.kind) {
+          throw new Error('kind and payload.kind must match when both are provided.');
+        }
+        const artifactKind = parsed.kind ?? inline.kind;
+        if (!artifactKind) throw new Error('Set kind to whiteboard, html, slides, or document.');
+        const input: Record<string, unknown> = { ...inline, kind: artifactKind };
         const store = await resolveStore(exec);
-        const input = { ...parsed.payload };
         if (parsed.outline || parsed.xmlFile) {
           if (input.kind !== 'document' || input.xml !== undefined || (parsed.outline && parsed.xmlFile)) {
             throw new Error('Provide a Document payload with exactly one of outline, xmlFile, or payload.xml.');

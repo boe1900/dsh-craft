@@ -29,7 +29,7 @@ Then restart your DSH profile.
 
 ## Author with native files
 
-For HTML, whiteboards, and slides, call `artifact_create` with a title and `payload.kind` to open a draft card and get the format guide. Write to the returned `draftPath` with the host's file tools. Publish with the corresponding update tool using `sourceFile` and `snapshotRev`. An existing `index.html`, `scene.excalidraw`, or `deck.xml` can be passed as `sourceFile` when creating the artifact.
+For HTML, whiteboards, and slides, call `artifact_create` with top-level `kind` and `title` fields to open a draft card and get the format guide. Write to the returned `draftPath` with the host's file tools. Publish with the corresponding update tool using `sourceFile` and `snapshotRev`. An existing `index.html`, `scene.excalidraw`, or `deck.xml` can be passed as `sourceFile` when creating the artifact.
 
 ## Development
 

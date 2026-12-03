@@ -10,7 +10,7 @@ Documents use Haklex Rich Editor and LiteXML. For an ordinary document, read the
 
 ## Draft and publish
 
-1. For a long document, start with `artifact_create` using `title`, `payload: {kind: "document"}`, and `outline: ["First section", "Second section"]`. The card shows the title, headings, and pending sections. Short documents can use `payload.xml`. Use `xmlFile` on creation if the source file is already complete.
+1. For a long document, start with `artifact_create` using the top-level fields `kind: "document"`, `title`, and `outline: ["First section", "Second section"]`. The card shows the title, headings, and pending sections. Short documents can use `payload.xml`. Use `xmlFile` on creation if the source file is already complete.
 2. Use the host's file tools to write LiteXML at the returned `draftXmlPath`. Use `xmlPath` as the published reference and preserve existing block IDs. The published path is managed by Craft.
 3. Publish a coherent batch with `artifact_patch_doc` using `artifactId`, `xmlFile`, and `snapshotRev` from the creation result or last successful publish. The open document updates through the usual sync. Keep `<pending>` for sections that still need work. Use the returned diagnostics to check the final publish.
 4. For feedback, call `artifact_get({artifactId, view:"feedback"})` for the latest revision, pending threads and choices, and the relevant LiteXML blocks. Use `artifact_patch_doc` with block operations for small edits. Read other blocks from `xmlPath` only as needed. On a revision conflict, use the latest feedback view and merge newer edits before retrying.

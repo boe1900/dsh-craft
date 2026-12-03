@@ -96,7 +96,7 @@ const CHARTS_GUIDE = `# <chart> ChartSpec 完整规范（注意使用 series[].k
 const WORKFLOW_GUIDE = `# 文档增量修改与协同闭环工作流
 
 1. **从文件起稿和发布**
-   - 新长文调用 \`artifact_create\`，传标题、\`payload: { kind: "document" }\` 和短 \`outline\`。
+   - 新长文调用 \`artifact_create\`，传顶层 \`kind: "document"\`、\`title\` 和短 \`outline\`。
    - 用宿主文件工具把正文写到 \`draftXmlPath\`，从 \`xmlPath\` 读取已发布正文与块 ID。
    - 用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布一组可读内容。用返回的 \`rev\` 继续。收到版本冲突时先读取并合并最新版本。
 2. **Block ID 守则**

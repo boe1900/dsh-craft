@@ -28653,7 +28653,7 @@ function parseMetaFromProps(props) {
     const payload = rawArgs.payload && typeof rawArgs.payload === 'object' ? rawArgs.payload : {};
     return {
         artifactId: String(rawArgs.artifactId ?? rawArgs.id ?? ''),
-        kind: String(payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : props.toolName.includes('whiteboard') ? 'whiteboard' : props.toolName.includes('html') ? 'html' : 'artifact')),
+        kind: String(rawArgs.kind ?? payload.kind ?? (props.toolName.includes('slides') ? 'slides' : props.toolName.includes('doc') ? 'document' : props.toolName.includes('whiteboard') ? 'whiteboard' : props.toolName.includes('html') ? 'html' : 'artifact')),
         title: String(rawArgs.title ?? rawArgs.artifactId ?? props.toolName)
     };
 }

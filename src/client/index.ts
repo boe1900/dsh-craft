@@ -45,7 +45,7 @@ function parseMetaFromProps(props: ToolCallViewProps): ArtifactSummaryMeta {
   return {
     artifactId: String(rawArgs.artifactId ?? rawArgs.id ?? ''),
     kind: String(
-      payload.kind ??
+      rawArgs.kind ?? payload.kind ??
         (props.toolName.includes('slides')
           ? 'slides'
           : props.toolName.includes('doc')

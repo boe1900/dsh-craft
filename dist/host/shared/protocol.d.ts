@@ -5,11 +5,12 @@ export declare const CRAFT_EMBED_WEB_PATH = "/dsh-craft-embed";
 export declare const CRAFT_DOCUMENT_WEB_PATH = "/document";
 export declare const CRAFT_WHITEBOARD_WEB_PATH = "/whiteboard";
 export declare const CRAFT_SLIDES_WEB_PATH = "/slides";
+export declare const CRAFT_PPT_MASTER_ASSET_PATH = "/dsh-craft-ppt-master";
 export declare const CRAFT_HTML_WEB_PATH = "/html";
 export declare const CRAFT_ARTIFACT_WEB_PATHS: readonly ["/document", "/whiteboard", "/slides", "/html"];
 export declare const ACTIVE_ARTIFACT_KINDS: readonly ["slides", "html", "document", "whiteboard"];
 export declare function isActiveArtifactKind(kind: string): boolean;
-export declare const CRAFT_TOOLS: readonly ["artifact_create", "artifact_get", "artifact_patch_slides", "artifact_update_html", "artifact_patch_doc", "artifact_patch_whiteboard", "artifact_resolve_comments"];
+export declare const CRAFT_TOOLS: readonly ["artifact_create", "artifact_get", "artifact_patch_slides", "artifact_ppt_master", "artifact_update_html", "artifact_patch_doc", "artifact_patch_whiteboard", "artifact_resolve_comments"];
 export type CraftToolName = (typeof CRAFT_TOOLS)[number];
 export type CraftRpcResult<T> = {
     status: 'ok';

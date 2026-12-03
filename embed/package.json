@@ -22,6 +22,7 @@
     "@haklex/rich-plugin-slash-menu": "0.68.0",
     "@haklex/rich-plugin-toolbar": "0.68.0",
     "@haklex/rich-renderer-alert": "0.68.0",
+    "@haklex/rich-renderer-banner": "0.68.0",
     "@haklex/rich-renderer-codeblock": "0.68.0",
     "@haklex/rich-renderer-image": "0.68.0",
     "@haklex/rich-renderer-katex": "0.68.0",

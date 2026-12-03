@@ -6,6 +6,7 @@ export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式产物
 
 - 用户明确要白板时，用 \`artifact_create({kind:"whiteboard", title:"白板标题"})\` 打开卡片并获取 Excalidraw 示例。用 DSH 的 \`write\` 将主画布写入返回的 \`draftPath\`，按返回的 \`artifact_patch_whiteboard\` 调用发布。需要多页时，每页写一份草稿，传独立的 \`pageId\` 和最新的 \`snapshotRev\`。修改已有白板时，用 \`artifact_get({artifactId, view:"feedback"})\` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。
 - 创建 HTML 或幻灯片时，用 \`artifact_create\` 的顶层 \`kind\` 和 \`title\` 打开卡片并获取格式和 \`draftPath\`。用宿主文件工具写草稿，按返回的发布调用传 \`sourceFile\` 和 \`snapshotRev\`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 \`sourceFile\`。
+- 用户选择 ppt-master 时，先调用 \`artifact_ppt_master({})\` 读取官方 Skill 路径及 Craft 发布步骤。Agent 修改 \`svg_output\` 下的源页，Craft 从同一份源文件刷新预览和编译 PPTX。
 - 长文档先用 \`artifact_create\` 的顶层 \`kind:"document"\`、\`title\` 和短 \`outline\` 打开，再写 \`draftXmlPath\`，用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布。格式按需查 \`artifact_doc_guide\`。Mermaid 用一块 \`<mermaid id="..."><![CDATA[...]]></mermaid>\`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。
 - 收到反馈时用 \`artifact_get({artifactId, view:"feedback"})\` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。`;
 

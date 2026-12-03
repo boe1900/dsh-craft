@@ -1128,6 +1128,7 @@ const CRAFT_EMBED_WEB_PATH = '/dsh-craft-embed';
 const CRAFT_DOCUMENT_WEB_PATH = '/document';
 const CRAFT_WHITEBOARD_WEB_PATH = '/whiteboard';
 const CRAFT_SLIDES_WEB_PATH = '/slides';
+const CRAFT_PPT_MASTER_ASSET_PATH = '/dsh-craft-ppt-master';
 const CRAFT_HTML_WEB_PATH = '/html';
 const CRAFT_ARTIFACT_WEB_PATHS = (/* unused pure expression or super */ null && ([
     CRAFT_DOCUMENT_WEB_PATH,
@@ -1148,6 +1149,7 @@ const CRAFT_TOOLS = [
     'artifact_create',
     'artifact_get',
     'artifact_patch_slides',
+    'artifact_ppt_master',
     'artifact_update_html',
     'artifact_patch_doc',
     'artifact_patch_whiteboard',
@@ -1516,6 +1518,9 @@ const RAW_TEXT_TAGS = new Set([
     'codeblock',
     'math'
 ]);
+function normalizeDocCalloutType(type) {
+    return type === 'tip' || type === 'important' || type === 'warning' || type === 'caution' ? type : 'note';
+}
 // ============================================================================
 // URL / SVG Sanitization (XSS & Protocol Allowlist)
 // ============================================================================
@@ -1893,12 +1898,10 @@ function parseDocXml(xml) {
             return;
         }
         if (tag === 'alert' || tag === 'banner') {
-            const t = node.attrs.type;
-            const alertType = t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
             blocks.push({
                 blockId,
                 type: 'callout',
-                alertType,
+                alertType: normalizeDocCalloutType(node.attrs.type),
                 markdown: doc_xml_extractPlainText(node.children),
                 rawXml: node.rawInner,
                 rawOuterXml: node.rawOuter,
@@ -6056,7 +6059,17 @@ const SlideStaticStage = ({ slide, payload, stepIndex, autoWhiteboards, canvasRe
         },
         onClick: onClick,
         children: [
-            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+            payload.pptMaster ? /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("img", {
+                src: payload.pptMaster.assetBase + '/' + encodeURIComponent(slide.slideId) + '.svg',
+                alt: slide.title ?? '',
+                draggable: false,
+                style: {
+                    display: 'block',
+                    width: '100%',
+                    height: '100%',
+                    pointerEvents: 'none'
+                }
+            }) : /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                 className: "adk-slide-content",
                 style: slide.zoom ? {
                     zoom: slide.zoom
@@ -6066,7 +6079,7 @@ const SlideStaticStage = ({ slide, payload, stepIndex, autoWhiteboards, canvasRe
                     positioned.map(placeBlock)
                 ]
             }),
-            pageNumber !== undefined && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
+            !payload.pptMaster && pageNumber !== undefined && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("span", {
                 className: "adk-slide-page-number",
                 "aria-hidden": "true",
                 children: [
@@ -11181,6 +11194,7 @@ const schema_SlideTransitionSchema = enumType([
 ]);
 const SlideSchema = objectType({
     slideId: StableIdSchema,
+    sourceFile: stringType().optional(),
     layout: SlideLayoutSchema,
     title: stringType().optional(),
     groupId: stringType().optional(),
@@ -11197,6 +11211,13 @@ const SlideGroupSchema = objectType({
 });
 const SlidesPayloadSchema = objectType({
     kind: literalType('slides'),
+    pptMaster: objectType({
+        projectDir: stringType(),
+        assetBase: stringType(),
+        snapshot: stringType().uuid(),
+        exportReady: booleanType(),
+        nativeChartsAndTables: booleanType().default(false)
+    }).optional(),
     xml: stringType().optional(),
     aspectRatio: enumType([
         '16:9',
@@ -21817,6 +21838,8 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
     const [presenterMode, setPresenterMode] = (0,external_react_namespaceObject.useState)('off');
     const [showNotes, setShowNotes] = (0,external_react_namespaceObject.useState)(false);
     const [showExportMenu, setShowExportMenu] = (0,external_react_namespaceObject.useState)(false);
+    const [placePin, setPlacePin] = (0,external_react_namespaceObject.useState)(false);
+    const pptMaster = payload.pptMaster;
     const [exportError, setExportError] = (0,external_react_namespaceObject.useState)();
     const [editingBlockId, setEditingBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [draftText, setDraftText] = (0,external_react_namespaceObject.useState)('');
@@ -21929,7 +21952,13 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
         setShowExportMenu(false);
         setExportError(undefined);
         try {
-            if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
+            if (format === 'pptx' && pptMaster) {
+                if (!pptMaster.exportReady) return;
+                const link = document.createElement('a');
+                link.href = pptMaster.assetBase + '/deck.pptx';
+                link.download = (artifact.title || 'slides') + '.pptx';
+                link.click();
+            } else if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
             else await exportSlidePages(artifact.title, payload, format, autoWhiteboards);
         } catch (err) {
             setExportError(err instanceof Error ? err.message : String(err));
@@ -22188,16 +22217,20 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                 className: "adk-tool-btn",
                                 "aria-label": "评论",
                                 title: "评论",
-                                onClick: ()=>onRequestComment({
+                                "aria-pressed": pptMaster ? placePin : undefined,
+                                onClick: ()=>{
+                                    if (pptMaster) setPlacePin((value)=>!value);
+                                    else onRequestComment({
                                         kind: 'slide_block',
                                         slideId: activeSlide.slideId,
                                         blockIds: []
-                                    }),
+                                    });
+                                },
                                 children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
                                     size: 15
                                 })
                             }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            !pptMaster && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
                                 className: "adk-tool-btn",
                                 "aria-label": "加文本框",
@@ -22207,7 +22240,7 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                     size: 15
                                 })
                             }),
-                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                            !pptMaster && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                 type: "button",
                                 className: "adk-tool-btn",
                                 title: "调整面板",
@@ -22323,41 +22356,45 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                             showExportMenu && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
                                 className: "adk-doc-card adk-doc-menu",
                                 children: [
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        onClick: ()=>{
-                                            setShowExportMenu(false);
-                                            setViewMode(viewMode === 'xml' ? 'editor' : 'xml');
-                                        },
-                                        children: viewMode === 'xml' ? '返回单页' : '查看 deck.xml'
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                        type: "button",
-                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        onClick: ()=>void onCommitEdit({
-                                                kind: 'slides_edit',
-                                                slideId: activeSlide.slideId,
-                                                patch: {
-                                                    hidden: !activeSlide.hidden
-                                                }
-                                            }),
-                                        title: activeSlide.hidden ? '取消隐藏此页' : '隐藏此页',
+                                    !pptMaster && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
                                         children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconEyeOff, {
-                                                size: 12
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                type: "button",
+                                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                                onClick: ()=>{
+                                                    setShowExportMenu(false);
+                                                    setViewMode(viewMode === 'xml' ? 'editor' : 'xml');
+                                                },
+                                                children: viewMode === 'xml' ? '返回单页' : '查看 deck.xml'
                                             }),
-                                            activeSlide.hidden ? '显示' : '隐藏'
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                                type: "button",
+                                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                                onClick: ()=>void onCommitEdit({
+                                                        kind: 'slides_edit',
+                                                        slideId: activeSlide.slideId,
+                                                        patch: {
+                                                            hidden: !activeSlide.hidden
+                                                        }
+                                                    }),
+                                                title: activeSlide.hidden ? '取消隐藏此页' : '隐藏此页',
+                                                children: [
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconEyeOff, {
+                                                        size: 12
+                                                    }),
+                                                    activeSlide.hidden ? '显示' : '隐藏'
+                                                ]
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("hr", {})
                                         ]
                                     }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("hr", {}),
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-sm",
                                         onClick: ()=>void runExport('pdf'),
                                         children: "PDF 文档"
                                     }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                    !pptMaster && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-sm",
                                         onClick: ()=>void runExport('step-pdf'),
@@ -22372,54 +22409,59 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                         type: "button",
                                         className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                        disabled: pptMaster ? !pptMaster.exportReady : false,
                                         onClick: ()=>void runExport('pptx'),
-                                        children: "PowerPoint (.pptx)"
+                                        children: pptMaster && !pptMaster.exportReady ? 'PPTX 待发布' : 'PowerPoint (.pptx)'
                                     }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
-                                        type: "button",
-                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        style: {
-                                            justifyContent: 'flex-start'
-                                        },
-                                        onClick: ()=>{
-                                            setShowExportMenu(false);
-                                            const blob = new Blob([
-                                                currentXml
-                                            ], {
-                                                type: 'application/xml'
-                                            });
-                                            const url = URL.createObjectURL(blob);
-                                            const a = document.createElement('a');
-                                            a.href = url;
-                                            a.download = `${artifact.title || 'deck'}.xml`;
-                                            a.click();
-                                            setTimeout(()=>URL.revokeObjectURL(url), 500);
-                                        },
+                                    !pptMaster && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
                                         children: [
-                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
-                                                size: 12
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                                type: "button",
+                                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                                style: {
+                                                    justifyContent: 'flex-start'
+                                                },
+                                                onClick: ()=>{
+                                                    setShowExportMenu(false);
+                                                    const blob = new Blob([
+                                                        currentXml
+                                                    ], {
+                                                        type: 'application/xml'
+                                                    });
+                                                    const url = URL.createObjectURL(blob);
+                                                    const a = document.createElement('a');
+                                                    a.href = url;
+                                                    a.download = `${artifact.title || 'deck'}.xml`;
+                                                    a.click();
+                                                    setTimeout(()=>URL.revokeObjectURL(url), 500);
+                                                },
+                                                children: [
+                                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
+                                                        size: 12
+                                                    }),
+                                                    "导出 deck.xml"
+                                                ]
                                             }),
-                                            "导出 deck.xml"
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                                style: {
+                                                    height: 1,
+                                                    background: 'var(--adk-line-soft)',
+                                                    margin: '2px 4px'
+                                                }
+                                            }),
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                                type: "button",
+                                                className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                                style: {
+                                                    justifyContent: 'flex-start'
+                                                },
+                                                onClick: ()=>{
+                                                    setShowExportMenu(false);
+                                                    xmlInputRef.current?.click();
+                                                },
+                                                children: "导入 deck.xml"
+                                            })
                                         ]
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
-                                        style: {
-                                            height: 1,
-                                            background: 'var(--adk-line-soft)',
-                                            margin: '2px 4px'
-                                        }
-                                    }),
-                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
-                                        type: "button",
-                                        className: "adk-btn adk-btn-ghost adk-btn-sm",
-                                        style: {
-                                            justifyContent: 'flex-start'
-                                        },
-                                        onClick: ()=>{
-                                            setShowExportMenu(false);
-                                            xmlInputRef.current?.click();
-                                        },
-                                        children: "导入 deck.xml"
                                     })
                                 ]
                             }),
@@ -22705,7 +22747,42 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                     onOpenReferencedArtifact: onOpenReferencedArtifact,
                                     blockProps: blockProps,
                                     renderBlock: renderEditableContent,
-                                    onClick: ()=>onSelectBlock(null)
+                                    cursor: placePin ? 'crosshair' : undefined,
+                                    onClick: (event)=>{
+                                        if (!pptMaster || !placePin) return onSelectBlock(null);
+                                        const bounds = event.currentTarget.getBoundingClientRect();
+                                        const ratio = (value)=>Math.max(0, Math.min(1, value));
+                                        onRequestComment({
+                                            kind: 'slide_block',
+                                            slideId: activeSlide.slideId,
+                                            blockIds: [],
+                                            xRatio: ratio((event.clientX - bounds.left) / bounds.width),
+                                            yRatio: ratio((event.clientY - bounds.top) / bounds.height)
+                                        });
+                                        setPlacePin(false);
+                                    },
+                                    children: pptMaster && artifact.comments.map((comment)=>{
+                                        const anchor = comment.anchor;
+                                        if (comment.status !== 'open' || anchor.kind !== 'slide_block' || anchor.slideId !== activeSlide.slideId || anchor.xRatio === undefined || anchor.yRatio === undefined) return null;
+                                        return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn adk-btn-sm",
+                                            style: {
+                                                position: 'absolute',
+                                                left: anchor.xRatio * 100 + '%',
+                                                top: anchor.yRatio * 100 + '%',
+                                                transform: 'translate(-50%, -50%)'
+                                            },
+                                            "aria-label": '批注 ' + comment.body,
+                                            onClick: (event)=>{
+                                                event.stopPropagation();
+                                                onOpenComments();
+                                            },
+                                            children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconComment, {
+                                                size: 16
+                                            })
+                                        }, comment.id);
+                                    })
                                 })
                             ]
                         }),
@@ -22725,7 +22802,7 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                                 fontWeight: 500,
                                                 color: 'var(--adk-muted)'
                                             },
-                                            children: "Speaker Notes \xb7 失焦自动保存"
+                                            children: pptMaster ? '演讲者备注' : 'Speaker Notes · 失焦自动保存'
                                         }),
                                         /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
                                             type: "button",
@@ -22738,6 +22815,7 @@ const SlidesView = ({ artifact, payload, onEnterPlayback, onToggleAdjustments, a
                                 /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("textarea", {
                                     className: "adk-notes-textarea",
                                     value: notesDraft,
+                                    readOnly: Boolean(pptMaster),
                                     placeholder: "输入演讲者提词备注...",
                                     onChange: (e)=>setNotesDraft(e.target.value),
                                     onBlur: ()=>{

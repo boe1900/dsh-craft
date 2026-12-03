@@ -19,6 +19,10 @@ export interface XmlNode {
 const VOID_TAGS = new Set(['hr', 'br', 'img', 'ref', 'footnote']);
 const RAW_TEXT_TAGS = new Set(['mermaid', 'codeblock', 'math']);
 
+export function normalizeDocCalloutType(type: string | undefined): NonNullable<DocBlock['alertType']> {
+  return type === 'tip' || type === 'important' || type === 'warning' || type === 'caution' ? type : 'note';
+}
+
 // ============================================================================
 // URL / SVG Sanitization (XSS & Protocol Allowlist)
 // ============================================================================
@@ -476,13 +480,10 @@ export function parseDocXml(xml: string): { blocks: DocBlock[]; warnings: string
     }
 
     if (tag === 'alert' || tag === 'banner') {
-      const t = node.attrs.type;
-      const alertType =
-        t === 'tip' || t === 'important' || t === 'warning' || t === 'caution' ? t : 'note';
       blocks.push({
         blockId,
         type: 'callout',
-        alertType,
+        alertType: normalizeDocCalloutType(node.attrs.type),
         markdown: extractPlainText(node.children),
         rawXml: node.rawInner,
         rawOuterXml: node.rawOuter,

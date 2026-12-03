@@ -1,4 +1,4 @@
-import { type Artifact, type ArtifactPayloadInput, type CommentAnchor, type CommentReplyInput, type DiagnosticItem, type DocPatchOp, type HumanChangeEntry, type SlidePatchOp, type VerifyClaim, type VerifyGap } from '../shared/schema.js';
+import { type Artifact, type ArtifactPayloadInput, type CommentAnchor, type CommentReplyInput, type DiagnosticItem, type DocPatchOp, type HumanChangeEntry, type SlidePatchOp, type SlidesPayload, type VerifyClaim, type VerifyGap } from '../shared/schema.js';
 import type { ReportRuntimeDiagnosticsRequest, SubmitFeedbackRequest, UserEditOperation } from '../shared/protocol.js';
 export declare class ConflictError extends Error {
     readonly code = "CONFLICT";
@@ -56,6 +56,7 @@ export declare class ArtifactStore {
         artifactId: string;
         ops?: SlidePatchOp[];
         xml?: string;
+        pptMasterDeck?: SlidesPayload;
         replyToComments?: CommentReplyInput[];
         snapshotRev?: number;
         overwriteReason?: string;

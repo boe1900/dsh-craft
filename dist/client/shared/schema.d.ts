@@ -1303,6 +1303,7 @@ export declare const SlideLayoutSchema: z.ZodEnum<["cover", "section", "statemen
 export declare const SlideTransitionSchema: z.ZodEnum<["view", "fade", "slide-left", "slide-up", "none"]>;
 export declare const SlideSchema: z.ZodObject<{
     slideId: z.ZodString;
+    sourceFile: z.ZodOptional<z.ZodString>;
     layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
     title: z.ZodOptional<z.ZodString>;
     groupId: z.ZodOptional<z.ZodString>;
@@ -1524,6 +1525,7 @@ export declare const SlideSchema: z.ZodObject<{
         } | undefined;
     }[];
     title?: string | undefined;
+    sourceFile?: string | undefined;
     groupId?: string | undefined;
     zoom?: number | undefined;
     transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -1571,6 +1573,7 @@ export declare const SlideSchema: z.ZodObject<{
         } | undefined;
     }[];
     title?: string | undefined;
+    sourceFile?: string | undefined;
     groupId?: string | undefined;
     free?: boolean | undefined;
     hidden?: boolean | undefined;
@@ -1592,6 +1595,25 @@ export declare const SlideGroupSchema: z.ZodObject<{
 export type SlideGroup = z.infer<typeof SlideGroupSchema>;
 export declare const SlidesPayloadSchema: z.ZodObject<{
     kind: z.ZodLiteral<"slides">;
+    pptMaster: z.ZodOptional<z.ZodObject<{
+        projectDir: z.ZodString;
+        assetBase: z.ZodString;
+        snapshot: z.ZodString;
+        exportReady: z.ZodBoolean;
+        nativeChartsAndTables: z.ZodDefault<z.ZodBoolean>;
+    }, "strip", z.ZodTypeAny, {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables: boolean;
+    }, {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables?: boolean | undefined;
+    }>>;
     xml: z.ZodOptional<z.ZodString>;
     aspectRatio: z.ZodDefault<z.ZodEnum<["16:9", "4:3"]>>;
     themePreset: z.ZodDefault<z.ZodEnum<["paper", "mono"]>>;
@@ -1610,6 +1632,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
     }>, "many">>;
     slides: z.ZodDefault<z.ZodArray<z.ZodObject<{
         slideId: z.ZodString;
+        sourceFile: z.ZodOptional<z.ZodString>;
         layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
         title: z.ZodOptional<z.ZodString>;
         groupId: z.ZodOptional<z.ZodString>;
@@ -1831,6 +1854,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -1878,6 +1902,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;
@@ -1933,6 +1958,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -1947,6 +1973,13 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         id: string;
         title: string;
     }[];
+    pptMaster?: {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables: boolean;
+    } | undefined;
     xml?: string | undefined;
 }, {
     kind: "slides";
@@ -1994,6 +2027,7 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;
@@ -2001,6 +2035,13 @@ export declare const SlidesPayloadSchema: z.ZodObject<{
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
         notes?: string | undefined;
     }[] | undefined;
+    pptMaster?: {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables?: boolean | undefined;
+    } | undefined;
     xml?: string | undefined;
     aspectRatio?: "16:9" | "4:3" | undefined;
     themePreset?: "paper" | "mono" | undefined;
@@ -3939,6 +3980,25 @@ export declare const VerifyPayloadSchema: z.ZodObject<{
 export type VerifyPayload = z.infer<typeof VerifyPayloadSchema>;
 export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
     kind: z.ZodLiteral<"slides">;
+    pptMaster: z.ZodOptional<z.ZodObject<{
+        projectDir: z.ZodString;
+        assetBase: z.ZodString;
+        snapshot: z.ZodString;
+        exportReady: z.ZodBoolean;
+        nativeChartsAndTables: z.ZodDefault<z.ZodBoolean>;
+    }, "strip", z.ZodTypeAny, {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables: boolean;
+    }, {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables?: boolean | undefined;
+    }>>;
     xml: z.ZodOptional<z.ZodString>;
     aspectRatio: z.ZodDefault<z.ZodEnum<["16:9", "4:3"]>>;
     themePreset: z.ZodDefault<z.ZodEnum<["paper", "mono"]>>;
@@ -3957,6 +4017,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
     }>, "many">>;
     slides: z.ZodDefault<z.ZodArray<z.ZodObject<{
         slideId: z.ZodString;
+        sourceFile: z.ZodOptional<z.ZodString>;
         layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
         title: z.ZodOptional<z.ZodString>;
         groupId: z.ZodOptional<z.ZodString>;
@@ -4178,6 +4239,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -4225,6 +4287,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;
@@ -4280,6 +4343,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -4294,6 +4358,13 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         id: string;
         title: string;
     }[];
+    pptMaster?: {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables: boolean;
+    } | undefined;
     xml?: string | undefined;
 }, {
     kind: "slides";
@@ -4341,6 +4412,7 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;
@@ -4348,6 +4420,13 @@ export declare const ArtifactPayloadSchema: z.ZodDiscriminatedUnion<"kind", [z.Z
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
         notes?: string | undefined;
     }[] | undefined;
+    pptMaster?: {
+        projectDir: string;
+        assetBase: string;
+        snapshot: string;
+        exportReady: boolean;
+        nativeChartsAndTables?: boolean | undefined;
+    } | undefined;
     xml?: string | undefined;
     aspectRatio?: "16:9" | "4:3" | undefined;
     themePreset?: "paper" | "mono" | undefined;
@@ -5641,6 +5720,25 @@ export declare const ArtifactSchema: z.ZodObject<{
     }>>;
     payload: z.ZodDiscriminatedUnion<"kind", [z.ZodObject<{
         kind: z.ZodLiteral<"slides">;
+        pptMaster: z.ZodOptional<z.ZodObject<{
+            projectDir: z.ZodString;
+            assetBase: z.ZodString;
+            snapshot: z.ZodString;
+            exportReady: z.ZodBoolean;
+            nativeChartsAndTables: z.ZodDefault<z.ZodBoolean>;
+        }, "strip", z.ZodTypeAny, {
+            projectDir: string;
+            assetBase: string;
+            snapshot: string;
+            exportReady: boolean;
+            nativeChartsAndTables: boolean;
+        }, {
+            projectDir: string;
+            assetBase: string;
+            snapshot: string;
+            exportReady: boolean;
+            nativeChartsAndTables?: boolean | undefined;
+        }>>;
         xml: z.ZodOptional<z.ZodString>;
         aspectRatio: z.ZodDefault<z.ZodEnum<["16:9", "4:3"]>>;
         themePreset: z.ZodDefault<z.ZodEnum<["paper", "mono"]>>;
@@ -5659,6 +5757,7 @@ export declare const ArtifactSchema: z.ZodObject<{
         }>, "many">>;
         slides: z.ZodDefault<z.ZodArray<z.ZodObject<{
             slideId: z.ZodString;
+            sourceFile: z.ZodOptional<z.ZodString>;
             layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
             title: z.ZodOptional<z.ZodString>;
             groupId: z.ZodOptional<z.ZodString>;
@@ -5880,6 +5979,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 } | undefined;
             }[];
             title?: string | undefined;
+            sourceFile?: string | undefined;
             groupId?: string | undefined;
             zoom?: number | undefined;
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -5927,6 +6027,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 } | undefined;
             }[];
             title?: string | undefined;
+            sourceFile?: string | undefined;
             groupId?: string | undefined;
             free?: boolean | undefined;
             hidden?: boolean | undefined;
@@ -5982,6 +6083,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 } | undefined;
             }[];
             title?: string | undefined;
+            sourceFile?: string | undefined;
             groupId?: string | undefined;
             zoom?: number | undefined;
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -5996,6 +6098,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             id: string;
             title: string;
         }[];
+        pptMaster?: {
+            projectDir: string;
+            assetBase: string;
+            snapshot: string;
+            exportReady: boolean;
+            nativeChartsAndTables: boolean;
+        } | undefined;
         xml?: string | undefined;
     }, {
         kind: "slides";
@@ -6043,6 +6152,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 } | undefined;
             }[];
             title?: string | undefined;
+            sourceFile?: string | undefined;
             groupId?: string | undefined;
             free?: boolean | undefined;
             hidden?: boolean | undefined;
@@ -6050,6 +6160,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
             notes?: string | undefined;
         }[] | undefined;
+        pptMaster?: {
+            projectDir: string;
+            assetBase: string;
+            snapshot: string;
+            exportReady: boolean;
+            nativeChartsAndTables?: boolean | undefined;
+        } | undefined;
         xml?: string | undefined;
         aspectRatio?: "16:9" | "4:3" | undefined;
         themePreset?: "paper" | "mono" | undefined;
@@ -7871,6 +7988,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 } | undefined;
             }[];
             title?: string | undefined;
+            sourceFile?: string | undefined;
             groupId?: string | undefined;
             zoom?: number | undefined;
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -7885,6 +8003,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             id: string;
             title: string;
         }[];
+        pptMaster?: {
+            projectDir: string;
+            assetBase: string;
+            snapshot: string;
+            exportReady: boolean;
+            nativeChartsAndTables: boolean;
+        } | undefined;
         xml?: string | undefined;
     } | {
         kind: "artboard";
@@ -8272,6 +8397,7 @@ export declare const ArtifactSchema: z.ZodObject<{
                 } | undefined;
             }[];
             title?: string | undefined;
+            sourceFile?: string | undefined;
             groupId?: string | undefined;
             free?: boolean | undefined;
             hidden?: boolean | undefined;
@@ -8279,6 +8405,13 @@ export declare const ArtifactSchema: z.ZodObject<{
             transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
             notes?: string | undefined;
         }[] | undefined;
+        pptMaster?: {
+            projectDir: string;
+            assetBase: string;
+            snapshot: string;
+            exportReady: boolean;
+            nativeChartsAndTables?: boolean | undefined;
+        } | undefined;
         xml?: string | undefined;
         aspectRatio?: "16:9" | "4:3" | undefined;
         themePreset?: "paper" | "mono" | undefined;
@@ -8658,6 +8791,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
     op: z.ZodLiteral<"replaceSlide">;
     slide: z.ZodObject<{
         slideId: z.ZodString;
+        sourceFile: z.ZodOptional<z.ZodString>;
         layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
         title: z.ZodOptional<z.ZodString>;
         groupId: z.ZodOptional<z.ZodString>;
@@ -8879,6 +9013,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -8926,6 +9061,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;
@@ -8981,6 +9117,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -9031,6 +9168,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;
@@ -9044,6 +9182,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
     afterSlideId: z.ZodNullable<z.ZodString>;
     slide: z.ZodObject<{
         slideId: z.ZodString;
+        sourceFile: z.ZodOptional<z.ZodString>;
         layout: z.ZodEnum<["cover", "section", "statement", "two_column", "image", "quote", "fact", "code", "metrics_grid", "end", "blank"]>;
         title: z.ZodOptional<z.ZodString>;
         groupId: z.ZodOptional<z.ZodString>;
@@ -9265,6 +9404,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -9312,6 +9452,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;
@@ -9367,6 +9508,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         zoom?: number | undefined;
         transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -9418,6 +9560,7 @@ export declare const SlidePatchOpSchema: z.ZodDiscriminatedUnion<"op", [z.ZodObj
             } | undefined;
         }[];
         title?: string | undefined;
+        sourceFile?: string | undefined;
         groupId?: string | undefined;
         free?: boolean | undefined;
         hidden?: boolean | undefined;

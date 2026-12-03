@@ -361,9 +361,16 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
     expect(roundTripped).toContain('<code>document</code>');
   });
 
+  it('reads the five Haklex banner types and defaults unknown types to note', () => {
+    const types = ['note', 'tip', 'important', 'warning', 'caution'];
+    const xml = `<doc>${[...types, 'unknown'].map((type) => `<banner type="${type}"><p>Notice</p></banner>`).join('')}</doc>`;
+    const { blocks } = parseDocXml(xml);
+    expect(blocks.map((block) => block.alertType)).toEqual([...types, 'note']);
+  });
+
   it('recognizes Haklex banner/grid/code-snippet/pending without fallback warnings and flags chart/markdown issues', async () => {
     const extendedXml = `<doc>
-      <banner type="info"><p>内部文档评审</p></banner>
+      <banner type="note"><p>内部文档评审</p></banner>
       <grid cols="2"><cell><h3>A</h3><p>左栏</p></cell><cell><h3>B</h3><p>右栏</p></cell></grid>
       <code-snippet><file name="a.ts" lang="ts">export const x = 1;</file></code-snippet>
       <pending intent="待补充真实压测数据" />

@@ -42,7 +42,9 @@ Do not write a wall of paragraphs. Match each piece of information to the highes
 - **Exact attributes, API fields, status matrices** -> `<table>` (`<tr>` with `<th><p>...</p></th>` / `<td><p>...</p></td>`).
 - **Ordered multi-block procedure (commands + explanation)** -> `<steps>` with `<step title="...">` (omit manual numbering in titles; renderer numbers them). Short single-line items -> `<ol>`.
 - **Task tracking / readiness** -> `<ul type="check"><li checked="true"><p>Done</p></li></ul>`.
-- **Callouts vs citations**: warnings, notes, tips, caveats -> `<alert type="note|tip|important|warning|caution">` (with `<p>` child); top announcement -> `<banner type="info|warning|...">`; cited external quote -> `<blockquote attribution="— Source"><p>...</p></blockquote>`.
+- **Section-level notes, tips, or warnings** → `<alert type="note|tip|important|warning|caution">` with a `<p>` child.
+- **Document-wide status or announcement** → an optional banner near the title, such as `<banner type="note"><p>Draft open for review.</p></banner>`. Banners use the same `type` values as alerts.
+- **Cited external quote** → `<blockquote attribution="— Source"><p>...</p></blockquote>`.
 - **Secondary depth / raw payload / long logs** -> `<details summary="展开详情"><p>...</p></details>` (omit `open="true"` to default collapsed).
 - **Decisions needing human pick** -> `<ask id="kebab-id" recommend="opt-a"><option value="opt-a">Option A</option><option value="opt-b">Option B</option></ask>` inside a `<p>` (or as its own `<p>`). Never reuse old ask IDs or fabricate answers.
 - **Unfinished investigation in first draft** -> `<pending intent="待实测 Tokyo 与 Virginia 节点 P99 压测数据" />`. Resolve remaining placeholders before final handoff, or state which evidence is still missing.

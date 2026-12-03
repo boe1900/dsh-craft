@@ -8,6 +8,7 @@ import {
   CRAFT_ARTIFACT_WEB_PATHS,
   CRAFT_EMBED_API_ROUTE,
   CRAFT_EMBED_WEB_PATH,
+  CRAFT_PPT_MASTER_ASSET_PATH,
   CRAFT_RPC_CHANNEL,
   isActiveArtifactKind,
   type CraftRpcResult,
@@ -17,6 +18,7 @@ import { deliverFeedbackWake } from './feedback.js';
 import { registerCraftPrompt } from './prompt.js';
 import { ArtifactStore, ConflictError } from './store.js';
 import { registerCraftTools, type StoreResolver } from './tools.js';
+import { readPptMasterAsset } from './ppt-master.js';
 
 export const name = 'dsh-craft';
 export const inject = ['connection'];
@@ -262,7 +264,7 @@ function makeRpcHandler(ctx: Context, service: CraftHostService) {
   };
 }
 
-function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof makeRpcHandler>): void {
+function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof makeRpcHandler>, service: CraftHostService): void {
   const webServer = (webCtx as unknown as {
     webServer?: {
       register(route: {
@@ -273,6 +275,50 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
     };
   }).webServer;
   if (!webServer?.register) return;
+
+  webCtx.effect(() => webServer.register({
+    kind: 'prefix',
+    path: CRAFT_PPT_MASTER_ASSET_PATH,
+    handler: async (req, res) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+        return;
+      }
+      const connection = getOptionalService<{ requestRejection?(r: unknown): number | undefined }>(webCtx, 'connection');
+      const rejection = connection?.requestRejection?.(req);
+      if (rejection !== undefined) {
+        res.writeHead(rejection).end();
+        return;
+      }
+      try {
+        const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+        const segments = pathname.slice(CRAFT_PPT_MASTER_ASSET_PATH.length + 1).split('/').map(decodeURIComponent);
+        const [sessionId, artifactId, snapshot, file] = segments;
+        if (segments.length !== 4 || !sessionId || !artifactId || !snapshot || !file) throw new Error('Invalid asset path.');
+        const store = await service.resolveStoreForSession(sessionId);
+        const artifact = await store.require(artifactId);
+        const payload = artifact.payload;
+        if (artifact.sessionId !== sessionId || payload.kind !== 'slides' || payload.pptMaster?.snapshot !== snapshot) {
+          throw new Error('No published snapshot.');
+        }
+        const isDeck = file === 'deck.pptx';
+        if (isDeck ? !payload.pptMaster.exportReady : !payload.slides.some((slide) => file === slide.slideId + '.svg')) {
+          throw new Error('No such asset.');
+        }
+        const bytes = await readPptMasterAsset(store.baseDir, artifactId, snapshot, file);
+        res.writeHead(200, {
+          'Content-Type': isDeck ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'image/svg+xml',
+          'Content-Length': bytes.length,
+          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, no-cache',
+          ...(isDeck ? { 'Content-Disposition': 'attachment; filename="slides.pptx"' } : {}),
+        }).end(req.method === 'HEAD' ? undefined : bytes);
+      } catch {
+        res.writeHead(404).end();
+      }
+    },
+  }));
 
   webCtx.effect(() =>
     webServer.register({
@@ -426,7 +472,7 @@ export function apply(
   }
 
   ctx.inject(['webServer'], (webCtx) => {
-    registerHttpFallback(webCtx, rpcHandler);
+    registerHttpFallback(webCtx, rpcHandler, service);
     try {
       const conn = getOptionalService<{
         rpc?: {

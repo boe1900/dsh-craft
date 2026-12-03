@@ -256,6 +256,7 @@ export const SlideTransitionSchema = z.enum(['view', 'fade', 'slide-left', 'slid
 
 export const SlideSchema = z.object({
   slideId: StableIdSchema,
+  sourceFile: z.string().optional(),
   layout: SlideLayoutSchema,
   title: z.string().optional(),
   groupId: z.string().optional(),
@@ -276,6 +277,13 @@ export type SlideGroup = z.infer<typeof SlideGroupSchema>;
 
 export const SlidesPayloadSchema = z.object({
   kind: z.literal('slides'),
+  pptMaster: z.object({
+    projectDir: z.string(),
+    assetBase: z.string(),
+    snapshot: z.string().uuid(),
+    exportReady: z.boolean(),
+    nativeChartsAndTables: z.boolean().default(false),
+  }).optional(),
   xml: z.string().optional(),
   aspectRatio: z.enum(['16:9', '4:3']).default('16:9'),
   themePreset: z.enum(['paper', 'mono']).default('paper'),

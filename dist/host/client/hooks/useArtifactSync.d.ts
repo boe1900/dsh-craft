@@ -131,6 +131,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     } | undefined;
                 }[];
                 title?: string | undefined;
+                sourceFile?: string | undefined;
                 groupId?: string | undefined;
                 zoom?: number | undefined;
                 transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -145,6 +146,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            pptMaster?: {
+                projectDir: string;
+                assetBase: string;
+                snapshot: string;
+                exportReady: boolean;
+                nativeChartsAndTables: boolean;
+            } | undefined;
             xml?: string | undefined;
         } | {
             kind: "artboard";
@@ -568,6 +576,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     } | undefined;
                 }[];
                 title?: string | undefined;
+                sourceFile?: string | undefined;
                 groupId?: string | undefined;
                 zoom?: number | undefined;
                 transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -582,6 +591,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            pptMaster?: {
+                projectDir: string;
+                assetBase: string;
+                snapshot: string;
+                exportReady: boolean;
+                nativeChartsAndTables: boolean;
+            } | undefined;
             xml?: string | undefined;
         } | {
             kind: "artboard";
@@ -1001,6 +1017,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     } | undefined;
                 }[];
                 title?: string | undefined;
+                sourceFile?: string | undefined;
                 groupId?: string | undefined;
                 zoom?: number | undefined;
                 transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -1015,6 +1032,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            pptMaster?: {
+                projectDir: string;
+                assetBase: string;
+                snapshot: string;
+                exportReady: boolean;
+                nativeChartsAndTables: boolean;
+            } | undefined;
             xml?: string | undefined;
         } | {
             kind: "artboard";
@@ -1434,6 +1458,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     } | undefined;
                 }[];
                 title?: string | undefined;
+                sourceFile?: string | undefined;
                 groupId?: string | undefined;
                 zoom?: number | undefined;
                 transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -1448,6 +1473,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            pptMaster?: {
+                projectDir: string;
+                assetBase: string;
+                snapshot: string;
+                exportReady: boolean;
+                nativeChartsAndTables: boolean;
+            } | undefined;
             xml?: string | undefined;
         } | {
             kind: "artboard";
@@ -1867,6 +1899,7 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                     } | undefined;
                 }[];
                 title?: string | undefined;
+                sourceFile?: string | undefined;
                 groupId?: string | undefined;
                 zoom?: number | undefined;
                 transition?: "view" | "fade" | "slide-left" | "slide-up" | "none" | undefined;
@@ -1881,6 +1914,13 @@ export declare function useArtifactSync(client: CraftClientApi | null, artifactI
                 id: string;
                 title: string;
             }[];
+            pptMaster?: {
+                projectDir: string;
+                assetBase: string;
+                snapshot: string;
+                exportReady: boolean;
+                nativeChartsAndTables: boolean;
+            } | undefined;
             xml?: string | undefined;
         } | {
             kind: "artboard";

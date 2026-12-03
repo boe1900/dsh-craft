@@ -24,6 +24,7 @@ import {
   type DocPatchOp,
   type HumanChangeEntry,
   type SlidePatchOp,
+  type SlidesPayload,
   type VerifyClaim,
   type VerifyGap,
 } from '../shared/schema.js';
@@ -182,7 +183,7 @@ export class ArtifactStore {
       if (sp.slides.length === 0) {
         throw new Error('Slides payload requires at least 1 slide (or valid deck.xml).');
       }
-      if (!sp.xml) {
+      if (!sp.xml && !sp.pptMaster) {
         sp = { ...sp, xml: serializeSlidesToXml(sp, next.title) };
       }
       next = { ...next, payload: sp };
@@ -361,6 +362,7 @@ export class ArtifactStore {
     artifactId: string;
     ops?: SlidePatchOp[];
     xml?: string;
+    pptMasterDeck?: SlidesPayload;
     replyToComments?: CommentReplyInput[];
     snapshotRev?: number;
     overwriteReason?: string;
@@ -370,7 +372,10 @@ export class ArtifactStore {
       throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not slides.`);
     }
 
-    if (input.xml !== undefined) this.assertSourceRevision(current, input.snapshotRev);
+    if (Boolean(current.payload.pptMaster) !== Boolean(input.pptMasterDeck)) {
+      throw new Error('Use the publishing tool for this deck’s engine.');
+    }
+    if (input.xml !== undefined || input.pptMasterDeck) this.assertSourceRevision(current, input.snapshotRev);
 
     const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
     if (unconsumed.length > 0 && !input.overwriteReason) {
@@ -381,6 +386,10 @@ export class ArtifactStore {
     let nextPayload = { ...current.payload };
     const overwriteWarnings: DiagnosticItem[] = [];
 
+    if (input.pptMasterDeck) {
+      nextPayload = input.pptMasterDeck;
+      slides = nextPayload.slides;
+    }
     if (input.xml !== undefined) {
       const { title: _title, ...deck } = parseDeckXml(input.xml);
       slides = deck.slides;
@@ -487,7 +496,7 @@ export class ArtifactStore {
       updatedAt: new Date().toISOString(),
       payload: {
         ...updatedSlidesPayload,
-        xml: input.xml ?? serializeSlidesToXml(updatedSlidesPayload, current.title),
+        xml: nextPayload.pptMaster ? undefined : input.xml ?? serializeSlidesToXml(updatedSlidesPayload, current.title),
       },
       comments: updatedComments,
     });
@@ -874,6 +883,9 @@ export class ArtifactStore {
     let nextPayload: ArtifactPayload = current.payload;
     const m = req.mutation;
 
+    if (current.payload.kind === 'slides' && current.payload.pptMaster && m.kind.startsWith('slides_')) {
+      throw new Error('Edit the ppt-master source project and publish it again.');
+    }
     if (m.kind === 'slides_edit' && current.payload.kind === 'slides') {
       nextPayload = {
         ...current.payload,

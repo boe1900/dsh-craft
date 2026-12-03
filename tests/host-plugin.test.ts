@@ -87,6 +87,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       'artifact_patch_doc',
       'artifact_patch_slides',
       'artifact_patch_whiteboard',
+      'artifact_ppt_master',
       'artifact_resolve_comments',
       'artifact_update_html',
     ]);
@@ -164,6 +165,11 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect((await store.require(paused.id)).payload.kind).toBe('verify');
 
     const exec = { agent: { id: 'sess_host_1' } };
+    const pptMaster = registeredTools.get('artifact_ppt_master')!.execute;
+    await expect(pptMaster({ title: 'Outside workspace', projectDir: path.dirname(tmpDir) }, exec))
+      .rejects.toThrow('inside the current workspace');
+    await expect(pptMaster({ artifactId: 'deck-test', projectDir: tmpDir, snapshotRev: 1 }, exec))
+      .rejects.toThrow('does not use ppt-master');
     const create = registeredTools.get('artifact_create')!.execute;
     const publish = registeredTools.get('artifact_patch_doc')!.execute;
     const start = await create({ id: 'fast-doc', title: 'A & B', payload: { kind: 'document' },
@@ -396,7 +402,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);
-    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(8);
 
     await fork.dispose();
   });
@@ -522,7 +528,7 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     expect(
       registrations.some((r) => r.name === 'conversation.input.left' && r.id === 'dsh-craft'),
     ).toBe(true);
-    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(7);
+    expect(registrations.filter((r) => r.name === 'tool.call.toolview')).toHaveLength(8);
   });
 
   it('serves the built React 19 + @haklex embed bundle on both connection.fetch and webServer routes', async () => {

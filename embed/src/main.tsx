@@ -12,6 +12,7 @@ import '@haklex/rich-plugin-link-edit/style.css';
 import '@haklex/rich-plugin-slash-menu/style.css';
 import '@haklex/rich-plugin-toolbar/style.css';
 import '@haklex/rich-renderer-alert/style.css';
+import '@haklex/rich-renderer-banner/style.css';
 import '@haklex/rich-renderer-codeblock/style.css';
 import '@haklex/rich-renderer-image/style.css';
 import '@haklex/rich-renderer-katex/style.css';

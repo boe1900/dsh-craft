@@ -189,11 +189,16 @@ export const SlideStaticStage: React.FC<SlideStageProps> = ({
       } as React.CSSProperties}
       onClick={onClick}
     >
-      <div className="adk-slide-content" style={slide.zoom ? { zoom: slide.zoom } : undefined}>
+      {payload.pptMaster ? <img
+        src={payload.pptMaster.assetBase + '/' + encodeURIComponent(slide.slideId) + '.svg'}
+        alt={slide.title ?? ''}
+        draggable={false}
+        style={{ display: 'block', width: '100%', height: '100%', pointerEvents: 'none' }}
+      /> : <div className="adk-slide-content" style={slide.zoom ? { zoom: slide.zoom } : undefined}>
         {arrangeBlocks()}
         {positioned.map(placeBlock)}
-      </div>
-      {pageNumber !== undefined && <span className="adk-slide-page-number" aria-hidden="true">
+      </div>}
+      {!payload.pptMaster && pageNumber !== undefined && <span className="adk-slide-page-number" aria-hidden="true">
         <strong>{pageNumber}</strong> / {payload.slides.length}
       </span>}
       {children}

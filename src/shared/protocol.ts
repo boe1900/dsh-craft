@@ -12,6 +12,7 @@ export const CRAFT_EMBED_WEB_PATH = '/dsh-craft-embed';
 export const CRAFT_DOCUMENT_WEB_PATH = '/document';
 export const CRAFT_WHITEBOARD_WEB_PATH = '/whiteboard';
 export const CRAFT_SLIDES_WEB_PATH = '/slides';
+export const CRAFT_PPT_MASTER_ASSET_PATH = '/dsh-craft-ppt-master';
 export const CRAFT_HTML_WEB_PATH = '/html';
 export const CRAFT_ARTIFACT_WEB_PATHS = [
   CRAFT_DOCUMENT_WEB_PATH,
@@ -29,6 +30,7 @@ export const CRAFT_TOOLS = [
   'artifact_create',
   'artifact_get',
   'artifact_patch_slides',
+  'artifact_ppt_master',
   'artifact_update_html',
   'artifact_patch_doc',
   'artifact_patch_whiteboard',

@@ -195,6 +195,9 @@ function readPayloadFromFiles(
       return { kind: 'whiteboard', activePageId, pages: loaded, scene: loaded.find((page) => page.id === 'main')?.scene };
     }
     case 'slides': {
+      if (pm.pptMaster !== undefined) {
+        return { kind: 'slides', pptMaster: pm.pptMaster, slides: pm.slidesSnapshot, aspectRatio: pm.aspectRatio } as ArtifactPayload;
+      }
       const xmlRaw = readText(path.join(dir, 'deck.xml'));
       if (xmlRaw !== undefined) {
         const parsed = parseDeckXml(xmlRaw);
@@ -503,6 +506,14 @@ export async function writeArtifactSplitAtomic(
       break;
     }
     case 'slides': {
+      if (normalized.payload.pptMaster) {
+        payloadMeta = {
+          pptMaster: normalized.payload.pptMaster,
+          slidesSnapshot: normalized.payload.slides,
+          aspectRatio: normalized.payload.aspectRatio,
+        };
+        break;
+      }
       const deckXml =
         normalized.payload.xml ?? serializeSlidesToXml(normalized.payload, normalized.title);
       await writeFileAtomic(path.join(dir, 'deck.xml'), deckXml);

@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
 import { z } from 'zod';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import {
   ArtifactPayloadSchema,
   CommentReplyInputSchema,
@@ -19,6 +20,7 @@ import { makeDocumentOutline, readArtifactSource, readDocumentXml, validateArtif
 import { getPendingDocumentAsks } from './feedback.js';
 import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
 import type { ArtifactStore } from './store.js';
+import { getPptMasterSkill, PPT_MASTER_GUIDE, stagePptMasterDeck } from './ppt-master.js';
 
 export type StoreResolver = (exec: { agent?: { id?: string } }) => Promise<ArtifactStore>;
 
@@ -294,6 +296,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         const artifactKind = parsed.kind ?? inline.kind;
         if (!artifactKind) throw new Error('Set kind to whiteboard, html, slides, or document.');
         const input: Record<string, unknown> = { ...inline, kind: artifactKind };
+        if (input.pptMaster !== undefined) throw new Error('Use artifact_ppt_master to publish ppt-master slides.');
         const store = await resolveStore(exec);
         if (parsed.outline || parsed.xmlFile) {
           if (input.kind !== 'document' || input.xml !== undefined || (parsed.outline && parsed.xmlFile)) {
@@ -376,7 +379,16 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         if (!isActiveArtifactKind(payload.kind)) throw new Error('Artifact kind is paused.');
         const res = await store.getForAgent(artifactId, ack);
         const kind = res.artifact.payload.kind;
-        const paths = kind === 'document' ? store.documentPaths(artifactId)
+        const pptMaster = res.artifact.payload.kind === 'slides' && res.artifact.payload.pptMaster;
+        const paths = pptMaster && res.artifact.payload.kind === 'slides'
+          ? {
+              projectDir: path.resolve(store.workspaceDir, pptMaster.projectDir),
+              pages: res.artifact.payload.slides.map((s) => ({
+                slideId: s.slideId,
+                sourcePath: path.resolve(store.workspaceDir, pptMaster.projectDir, s.sourceFile!),
+              })),
+            }
+          : kind === 'document' ? store.documentPaths(artifactId)
           : isSourceKind(kind) ? sourcePaths(store, kind, artifactId) : {};
         if (args.view === 'feedback') {
           return JSON.parse(JSON.stringify({
@@ -396,6 +408,66 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           })) as Record<string, JsonValue>;
         }
         return JSON.parse(JSON.stringify({ ...res, ...paths })) as Record<string, JsonValue>;
+      },
+    }),
+
+    defineTool({
+      name: 'artifact_ppt_master',
+      description: 'Prepare the official ppt-master Skill, or publish a saved Quick Generate project as Craft Slides. Omit projectDir to get the Skill path and authoring instructions.',
+      parameters: {
+        projectDir: { type: 'string', description: 'Workspace project directory containing svg_output and craft-slides.json.' },
+        title: { type: 'string', description: 'Title for a new artifact.' },
+        artifactId: { type: 'string', description: 'Existing ppt-master artifact to republish.' },
+        snapshotRev: { type: 'integer', description: 'Latest artifact revision. Required when republishing.' },
+        previewOnly: { type: 'boolean', description: 'Publish the pages without compiling PPTX.' },
+        nativeChartsAndTables: { type: 'boolean', description: 'Compile marked charts and tables as native PowerPoint objects.' },
+        replyToComments: COMMENT_REPLIES,
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+        presentationMeta: (_args, value) => value,
+      },
+      async execute(args, exec): Promise<Record<string, JsonValue>> {
+        const input = z.object({
+          projectDir: z.string().min(1).optional(), title: z.string().min(1).optional(),
+          artifactId: z.string().min(1).optional(), snapshotRev: z.number().int().optional(),
+          previewOnly: z.boolean().default(false), nativeChartsAndTables: z.boolean().optional(),
+          replyToComments: z.array(CommentReplyInputSchema).optional(),
+        }).parse(args);
+        if (!input.projectDir) return { skillPath: await getPptMasterSkill(), guide: PPT_MASTER_GUIDE };
+        const store = await resolveStore(exec);
+        const current = input.artifactId ? await store.require(input.artifactId) : undefined;
+        if (current && (current.payload.kind !== 'slides' || !current.payload.pptMaster)) {
+          throw new Error('The artifact does not use ppt-master.');
+        }
+        if (current && current.rev !== input.snapshotRev) throw new Error('Artifact changed. Read the latest snapshotRev with artifact_get.');
+        if (!current && !input.title) throw new Error('Provide a title for a new artifact.');
+        if (input.previewOnly && input.replyToComments?.length) throw new Error('Compile the revised PPTX when replying to comments.');
+        const id = current?.id ?? 'art_' + randomUUID().replace(/-/g, '').slice(0, 12);
+        const sessionId = current?.sessionId ?? exec.agent?.id ?? 'default';
+        const staged = await stagePptMasterDeck({
+          ...input, projectDir: input.projectDir, workspaceDir: store.workspaceDir,
+          baseDir: store.baseDir, artifactId: id, sessionId,
+          nativeChartsAndTables: input.nativeChartsAndTables ??
+            (current?.payload.kind === 'slides' && current.payload.pptMaster?.nativeChartsAndTables) ?? false,
+        });
+        try {
+          const { artifact, warnings } = current
+            ? await store.patchSlides({
+                artifactId: id, snapshotRev: input.snapshotRev, pptMasterDeck: staged.payload,
+                replyToComments: input.replyToComments,
+              })
+            : await store.create({ id, sessionId, title: input.title!, payload: staged.payload });
+          return {
+            ...summarizeArtifactMeta(artifact, warnings), warnings,
+            exportReady: staged.payload.pptMaster!.exportReady,
+            ...(staged.payload.pptMaster!.exportReady ? { downloadPath: staged.payload.pptMaster!.assetBase + '/deck.pptx' } : {}),
+          };
+        } catch (error) {
+          await staged.cleanup();
+          throw error;
+        }
       },
     }),
 

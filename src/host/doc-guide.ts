@@ -8,7 +8,7 @@ const OVERVIEW_GUIDE = `# Document 写作核心规范（Haklex LiteXML + Artidec
    - 单个交互组件调参 → \`html\`；演示演讲 → \`slides\`
 
 2. **高表现力文档结构节奏**
-   - \`<h1>\` 标题 → 简洁导语 \`<p>\` → 顶置 \`<alert type="note">\` 或 \`<banner type="info">\`（放跨产物 \`<ref>\` 与关键决策摘要）
+   - \`<h1>\` 标题 → 简洁导语 \`<p>\`。有适用于全文的公告或评审状态时，可在标题附近加 \`<banner type="note"><p>评审中</p></banner>\`。
    - 按模块分节 \`<h2>\` / \`<h3>\`：每节先给结论，再按“最适合读者理解”的方式选块：
      - 关系与时序 → \`<mermaid>\` 或嵌入式白板 \`<ref whiteboard="..." frame="..." embed="true" />\`（**禁止**用代码块画 ASCII 框图）
      - 数值对比/趋势 → \`<chart>\`（\`ChartSpec\` JSON）
@@ -43,8 +43,8 @@ const NODES_GUIDE = `# LiteXML 节点速查表
   ]]></mermaid>
   \`\`\`
 - \`<math display="block">\\int_0^1 x^2 dx</math>\`
-- \`<alert type="note|tip|important|warning|caution"><p>...</p></alert>\`
-- \`<banner type="info|success|warning|note"><p>...</p></banner>\`
+- \`<alert type="note|tip|important|warning|caution"><p>...</p></alert>\` 用于所在章节的提示或风险。
+- \`<banner type="note|tip|important|warning|caution"><p>...</p></banner>\` 用于全文公告或状态，适合放在标题附近。两者默认均为 \`note\`。
 - \`<details summary="查看详情"><p>...</p></details>\`（默认折叠；需要默认展开才加 \`open="true"\`）
 - \`<steps><step title="步骤名"><p>...</p></step></steps>\`
 - \`<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>\`

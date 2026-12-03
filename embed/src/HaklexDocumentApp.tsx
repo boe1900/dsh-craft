@@ -29,13 +29,14 @@ import { findCommentBlock, findCommentTarget, getCommentSelection } from './docu
 import { SlashMenuPlugin } from '@haklex/rich-plugin-slash-menu';
 import { ToolbarPlugin } from '@haklex/rich-plugin-toolbar';
 import { AlertEditRenderer } from '@haklex/rich-renderer-alert';
+import { BannerRenderer } from '@haklex/rich-renderer-banner/static';
 import { CodeBlockEditRenderer } from '@haklex/rich-renderer-codeblock';
 import { ImageEditRenderer } from '@haklex/rich-renderer-image';
 import { HaklexMermaidDiagram } from './HaklexMermaidDiagram';
 import { getDocumentCommentBlockIds } from '../../src/shared/document-comments.js';
-import { escapeXmlText, parseXmlFragment, preserveUneditedDocXml, type XmlNode } from '../../src/shared/doc-xml.js';
-import type { MermaidRendererProps } from '@haklex/rich-editor/renderers';
-import { Info, MessageSquare, MessageSquarePlus } from 'lucide-react';
+import { escapeXmlText, normalizeDocCalloutType, parseXmlFragment, preserveUneditedDocXml, type XmlNode } from '../../src/shared/doc-xml.js';
+import type { BannerRendererProps, MermaidRendererProps } from '@haklex/rich-editor/renderers';
+import { MessageSquare, MessageSquarePlus } from 'lucide-react';
 import {
   type DocumentEmbedState,
   type DocumentCommentLocation,
@@ -561,11 +562,7 @@ export const HaklexDocumentApp: React.FC<{
   const rendererConfig = useMemo(
     () => ({
       Alert: AlertEditRenderer,
-      Banner: ({ type }: { type: string }) => (
-        <span className={`dsh-banner-badge dsh-banner-${type}`}>
-          <Info size={14} />
-        </span>
-      ),
+      Banner: ({ type }: BannerRendererProps) => <BannerRenderer type={normalizeDocCalloutType(type)} />,
       CodeBlock: CodeBlockEditRenderer,
       Footnote: FootnoteRenderer,
       Image: ImageEditRenderer,

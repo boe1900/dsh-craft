@@ -76,6 +76,8 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   const [presenterMode, setPresenterMode] = useState<'off' | 'presenter' | 'audience'>('off');
   const [showNotes, setShowNotes] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [placePin, setPlacePin] = useState(false);
+  const pptMaster = payload.pptMaster;
   const [exportError, setExportError] = useState<string>();
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
@@ -189,7 +191,13 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
     setShowExportMenu(false);
     setExportError(undefined);
     try {
-      if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
+      if (format === 'pptx' && pptMaster) {
+        if (!pptMaster.exportReady) return;
+        const link = document.createElement('a');
+        link.href = pptMaster.assetBase + '/deck.pptx';
+        link.download = (artifact.title || 'slides') + '.pptx';
+        link.click();
+      } else if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
       else await exportSlidePages(artifact.title, payload, format, autoWhiteboards);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : String(err));
@@ -387,15 +395,19 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             <IconPointer size={15} />
           </button>
           <button type="button" className="adk-tool-btn" aria-label="评论" title="评论"
-            onClick={() => onRequestComment({ kind: 'slide_block', slideId: activeSlide.slideId, blockIds: [] })}>
+            aria-pressed={pptMaster ? placePin : undefined}
+            onClick={() => {
+              if (pptMaster) setPlacePin((value) => !value);
+              else onRequestComment({ kind: 'slide_block', slideId: activeSlide.slideId, blockIds: [] });
+            }}>
             <IconComment size={15} />
           </button>
-          <button type="button" className="adk-tool-btn" aria-label="加文本框" title="加文本框" onClick={() => void addTextBox()}>
+          {!pptMaster && <button type="button" className="adk-tool-btn" aria-label="加文本框" title="加文本框" onClick={() => void addTextBox()}>
             <IconTextBox size={15} />
-          </button>
-          <button type="button" className="adk-tool-btn" title="调整面板" onClick={onToggleAdjustments}>
+          </button>}
+          {!pptMaster && <button type="button" className="adk-tool-btn" title="调整面板" onClick={onToggleAdjustments}>
             <IconSliders size={15} />
-          </button>
+          </button>}
           <button type="button" className="adk-tool-btn" title="备注" aria-label="备注" aria-pressed={showNotes} data-active={showNotes} onClick={() => setShowNotes((visible) => !visible)}>
             <IconDocument size={15} />
           </button>
@@ -468,6 +480,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
 
           {showExportMenu && (
             <div className="adk-doc-card adk-doc-menu">
+              {!pptMaster && <>
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
@@ -495,18 +508,21 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
           </button>
 
               <hr />
+              </>}
               <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runExport('pdf')}>
                 PDF 文档
               </button>
-              <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runExport('step-pdf')}>
+              {!pptMaster && <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runExport('step-pdf')}>
                 PDF（每步一页）
-              </button>
+              </button>}
               <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runExport('png')}>
                 PNG（每页一张）
               </button>
-              <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runExport('pptx')}>
-                PowerPoint (.pptx)
+              <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm"
+                disabled={pptMaster ? !pptMaster.exportReady : false} onClick={() => void runExport('pptx')}>
+                {pptMaster && !pptMaster.exportReady ? 'PPTX 待发布' : 'PowerPoint (.pptx)'}
               </button>
+              {!pptMaster && <>
               <button
                 type="button"
                 className="adk-btn adk-btn-ghost adk-btn-sm"
@@ -537,6 +553,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               >
                 导入 deck.xml
               </button>
+              </>}
             </div>
           )}
 
@@ -718,15 +735,38 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                 autoWhiteboards={autoWhiteboards} canvasRef={canvasRef} scale={scale}
                 onOpenReferencedArtifact={onOpenReferencedArtifact}
                 blockProps={blockProps} renderBlock={renderEditableContent}
-                onClick={() => onSelectBlock(null)}
-              />
+                cursor={placePin ? 'crosshair' : undefined}
+                onClick={(event) => {
+                  if (!pptMaster || !placePin) return onSelectBlock(null);
+                  const bounds = event.currentTarget.getBoundingClientRect();
+                  const ratio = (value: number) => Math.max(0, Math.min(1, value));
+                  onRequestComment({
+                    kind: 'slide_block', slideId: activeSlide.slideId, blockIds: [],
+                    xRatio: ratio((event.clientX - bounds.left) / bounds.width),
+                    yRatio: ratio((event.clientY - bounds.top) / bounds.height),
+                  });
+                  setPlacePin(false);
+                }}
+              >
+                {pptMaster && artifact.comments.map((comment) => {
+                  const anchor = comment.anchor;
+                  if (comment.status !== 'open' || anchor.kind !== 'slide_block' ||
+                      anchor.slideId !== activeSlide.slideId || anchor.xRatio === undefined || anchor.yRatio === undefined) return null;
+                  return <button key={comment.id} type="button" className="adk-btn adk-btn-sm"
+                    style={{ position: 'absolute', left: anchor.xRatio * 100 + '%', top: anchor.yRatio * 100 + '%',
+                      transform: 'translate(-50%, -50%)' }}
+                    aria-label={'批注 ' + comment.body} onClick={(event) => { event.stopPropagation(); onOpenComments(); }}>
+                    <IconComment size={16} />
+                  </button>;
+                })}
+              </SlideStaticStage>
             </div>
 
             {showNotes && (
               <div className="adk-slide-notes">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--adk-muted)' }}>
-                    Speaker Notes · 失焦自动保存
+                    {pptMaster ? '演讲者备注' : 'Speaker Notes · 失焦自动保存'}
                   </span>
                   <button
                     type="button"
@@ -739,6 +779,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                 <textarea
                   className="adk-notes-textarea"
                   value={notesDraft}
+                  readOnly={Boolean(pptMaster)}
                   placeholder="输入演讲者提词备注..."
                   onChange={(e) => setNotesDraft(e.target.value)}
                   onBlur={() => {

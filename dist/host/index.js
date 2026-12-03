@@ -9,12 +9,16 @@ import { z } from "zod";
 import { parse } from "pele";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SaxesParser } from "saxes";
+import { execFile } from "node:child_process";
+import node_os from "node:os";
+import { promisify } from "node:util";
 const CRAFT_RPC_CHANNEL = '/dsh-craft';
 const CRAFT_EMBED_API_ROUTE = '/dsh-craft/embed';
 const CRAFT_EMBED_WEB_PATH = '/dsh-craft-embed';
 const CRAFT_DOCUMENT_WEB_PATH = '/document';
 const CRAFT_WHITEBOARD_WEB_PATH = '/whiteboard';
 const CRAFT_SLIDES_WEB_PATH = '/slides';
+const CRAFT_PPT_MASTER_ASSET_PATH = '/dsh-craft-ppt-master';
 const CRAFT_HTML_WEB_PATH = '/html';
 const CRAFT_ARTIFACT_WEB_PATHS = [
     CRAFT_DOCUMENT_WEB_PATH,
@@ -34,7 +38,11 @@ function isActiveArtifactKind(kind) {
 function formatAnchor(anchor) {
     switch(anchor.kind){
         case 'slide_block':
-            return anchor.blockIds.length > 0 ? `slide ${anchor.slideId}, blocks [${anchor.blockIds.join(', ')}]` : `slide ${anchor.slideId}`;
+            {
+                const position = void 0 === anchor.xRatio || void 0 === anchor.yRatio ? '' : ` (x ${Math.round(100 * anchor.xRatio)}%, y ${Math.round(100 * anchor.yRatio)}%)`;
+                const blocks = anchor.blockIds.length ? `, blocks [${anchor.blockIds.join(', ')}]` : '';
+                return `slide ${anchor.slideId}${blocks}${position}`;
+            }
         case 'html_page':
             return `HTML page ${anchor.route}`;
         case 'element':
@@ -116,6 +124,7 @@ function buildFeedbackNoticeText(artifact) {
         }
     }
     if ('document' === artifact.payload.kind) lines.push(`调用 artifact_get({"artifactId":${JSON.stringify(artifact.id)},"view":"feedback"}) 读取待处理批注、原文块、已选项和 snapshotRev。明确的局部修改直接用 artifact_patch_doc 的 ops，修改并用 replyToComments 一次提交。需要额外上下文时，按块 ID 从 xmlPath 读取相关原文。仅需答复时用 artifact_resolve_comments。`);
+    else if ('slides' === artifact.payload.kind && artifact.payload.pptMaster) lines.push('调用 artifact_get 的 feedback 视图，按 slideId 找到对应 sourcePath，修改源 SVG，再用 artifact_ppt_master 传最新 snapshotRev 编译并回复批注。');
     else lines.push('请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。');
     return lines.join('\n');
 }
@@ -182,7 +191,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- 用户明确要白板时，用 `artifact_create({kind:"whiteboard", title:"白板标题"})` 打开卡片并获取 Excalidraw 示例。用 DSH 的 `write` 将主画布写入返回的 `draftPath`，按返回的 `artifact_patch_whiteboard` 调用发布。需要多页时，每页写一份草稿，传独立的 `pageId` 和最新的 `snapshotRev`。修改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 长文档先用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- 用户明确要白板时，用 `artifact_create({kind:"whiteboard", title:"白板标题"})` 打开卡片并获取 Excalidraw 示例。用 DSH 的 `write` 将主画布写入返回的 `draftPath`，按返回的 `artifact_patch_whiteboard` 调用发布。需要多页时，每页写一份草稿，传独立的 `pageId` 和最新的 `snapshotRev`。修改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 用户选择 ppt-master 时，先调用 `artifact_ppt_master({})` 读取官方 Skill 路径及 Craft 发布步骤。Agent 修改 `svg_output` 下的源页，Craft 从同一份源文件刷新预览和编译 PPTX。\n- 长文档先用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -205,6 +214,9 @@ const RAW_TEXT_TAGS = new Set([
     'codeblock',
     'math'
 ]);
+function normalizeDocCalloutType(type) {
+    return 'tip' === type || 'important' === type || 'warning' === type || 'caution' === type ? type : 'note';
+}
 function sanitizeSafeImageSrc(raw) {
     if (!raw) return null;
     const trimmed = raw.trim();
@@ -518,25 +530,20 @@ function parseDocXml(xml) {
                 refs
             } : {}
         });
-        if ('alert' === tag || 'banner' === tag) {
-            const t = node.attrs.type;
-            const alertType = 'tip' === t || 'important' === t || 'warning' === t || 'caution' === t ? t : 'note';
-            blocks.push({
-                blockId,
-                type: 'callout',
-                alertType,
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
+        if ('alert' === tag || 'banner' === tag) return void blocks.push({
+            blockId,
+            type: 'callout',
+            alertType: normalizeDocCalloutType(node.attrs.type),
+            markdown: extractPlainText(node.children),
+            rawXml: node.rawInner,
+            rawOuterXml: node.rawOuter,
+            ...asks.length ? {
+                asks
+            } : {},
+            ...refs.length ? {
+                refs
+            } : {}
+        });
         if ('mermaid' === tag) return void blocks.push({
             blockId,
             type: 'mermaid',
@@ -1135,6 +1142,7 @@ const SlideTransitionSchema = z["enum"]([
 ]);
 const SlideSchema = z.object({
     slideId: StableIdSchema,
+    sourceFile: z.string().optional(),
     layout: SlideLayoutSchema,
     title: z.string().optional(),
     groupId: z.string().optional(),
@@ -1151,6 +1159,13 @@ const SlideGroupSchema = z.object({
 });
 const SlidesPayloadSchema = z.object({
     kind: z.literal('slides'),
+    pptMaster: z.object({
+        projectDir: z.string(),
+        assetBase: z.string(),
+        snapshot: z.string().uuid(),
+        exportReady: z.boolean(),
+        nativeChartsAndTables: z.boolean().default(false)
+    }).optional(),
     xml: z.string().optional(),
     aspectRatio: z["enum"]([
         '16:9',
@@ -2743,6 +2758,12 @@ function readPayloadFromFiles(dir, meta, readText) {
             }
         case 'slides':
             {
+                if (void 0 !== pm.pptMaster) return {
+                    kind: 'slides',
+                    pptMaster: pm.pptMaster,
+                    slides: pm.slidesSnapshot,
+                    aspectRatio: pm.aspectRatio
+                };
                 const xmlRaw = readText(node_path.join(dir, 'deck.xml'));
                 if (void 0 !== xmlRaw) {
                     const parsed = parseDeckXml(xmlRaw);
@@ -3030,6 +3051,14 @@ async function writeArtifactSplitAtomic(rootDir, artifact, deletedCommentId) {
             }
         case 'slides':
             {
+                if (normalized.payload.pptMaster) {
+                    payloadMeta = {
+                        pptMaster: normalized.payload.pptMaster,
+                        slidesSnapshot: normalized.payload.slides,
+                        aspectRatio: normalized.payload.aspectRatio
+                    };
+                    break;
+                }
                 const deckXml = normalized.payload.xml ?? serializeSlidesToXml(normalized.payload, normalized.title);
                 await writeFileAtomic(node_path.join(dir, 'deck.xml'), deckXml);
                 payloadMeta = {
@@ -3740,7 +3769,7 @@ class ArtifactStore {
                 };
             }
             if (0 === sp.slides.length) throw new Error('Slides payload requires at least 1 slide (or valid deck.xml).');
-            if (!sp.xml) sp = {
+            if (!sp.xml && !sp.pptMaster) sp = {
                 ...sp,
                 xml: serializeSlidesToXml(sp, next.title)
             };
@@ -3899,7 +3928,8 @@ class ArtifactStore {
     async patchSlides(input) {
         const current = await this.require(input.artifactId);
         if ('slides' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not slides.`);
-        if (void 0 !== input.xml) this.assertSourceRevision(current, input.snapshotRev);
+        if (Boolean(current.payload.pptMaster) !== Boolean(input.pptMasterDeck)) throw new Error('Use the publishing tool for this deck’s engine.');
+        if (void 0 !== input.xml || input.pptMasterDeck) this.assertSourceRevision(current, input.snapshotRev);
         const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
         if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
         let slides = [
@@ -3909,6 +3939,10 @@ class ArtifactStore {
             ...current.payload
         };
         const overwriteWarnings = [];
+        if (input.pptMasterDeck) {
+            nextPayload = input.pptMasterDeck;
+            slides = nextPayload.slides;
+        }
         if (void 0 !== input.xml) {
             const { title: _title, ...deck } = parseDeckXml(input.xml);
             slides = deck.slides;
@@ -4019,7 +4053,7 @@ class ArtifactStore {
             updatedAt: new Date().toISOString(),
             payload: {
                 ...updatedSlidesPayload,
-                xml: input.xml ?? serializeSlidesToXml(updatedSlidesPayload, current.title)
+                xml: nextPayload.pptMaster ? void 0 : input.xml ?? serializeSlidesToXml(updatedSlidesPayload, current.title)
             },
             comments: updatedComments
         });
@@ -4312,6 +4346,7 @@ class ArtifactStore {
         };
         let nextPayload = current.payload;
         const m = req.mutation;
+        if ('slides' === current.payload.kind && current.payload.pptMaster && m.kind.startsWith('slides_')) throw new Error('Edit the ppt-master source project and publish it again.');
         if ('slides_edit' === m.kind && 'slides' === current.payload.kind) nextPayload = {
             ...current.payload,
             slides: current.payload.slides.map((s)=>{
@@ -4835,8 +4870,8 @@ function markOrphanedComments(artifact) {
         };
     });
 }
-const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`（结构稳定后，用 `document` 嵌入引用：`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>`）\n   - 单个交互组件调参 → `html`；演示演讲 → `slides`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>` → 顶置 `<alert type="note">` 或 `<banner type="info">`（放跨产物 `<ref>` 与关键决策摘要）\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或嵌入式白板 `<ref whiteboard="..." frame="..." embed="true" />`（**禁止**用代码块画 ASCII 框图）\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **纯文本转义**：正文中出现 `<` / `&` 需转义为 `&lt;` / `&amp;`；代码与 JSON（`<codeblock>`、`<chart>`、`<mermaid>`）优先使用 `<![CDATA[...]]>`。';
-const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts"><![CDATA[...]]></codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>`\n- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。CDATA 内直接写箭头和标签，标签中的换行可写 `<br/>`。发布返回 `E_MERMAID_PARSE` 时按块 ID 修图。\n  ```xml\n  <mermaid id="retry-flow"><![CDATA[\n  flowchart LR\n    A["收到请求<br/>校验参数"] --\x3e B{"通过？"}\n    B --\x3e|通过| C["处理请求"]\n    B --\x3e|拒绝| D["返回错误"]\n  ]]></mermaid>\n  ```\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>`\n- `<banner type="info|success|warning|note"><p>...</p></banner>`\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
+const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`（结构稳定后，用 `document` 嵌入引用：`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>`）\n   - 单个交互组件调参 → `html`；演示演讲 → `slides`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>`。有适用于全文的公告或评审状态时，可在标题附近加 `<banner type="note"><p>评审中</p></banner>`。\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或嵌入式白板 `<ref whiteboard="..." frame="..." embed="true" />`（**禁止**用代码块画 ASCII 框图）\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **纯文本转义**：正文中出现 `<` / `&` 需转义为 `&lt;` / `&amp;`；代码与 JSON（`<codeblock>`、`<chart>`、`<mermaid>`）优先使用 `<![CDATA[...]]>`。';
+const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts"><![CDATA[...]]></codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>`\n- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。CDATA 内直接写箭头和标签，标签中的换行可写 `<br/>`。发布返回 `E_MERMAID_PARSE` 时按块 ID 修图。\n  ```xml\n  <mermaid id="retry-flow"><![CDATA[\n  flowchart LR\n    A["收到请求<br/>校验参数"] --\x3e B{"通过？"}\n    B --\x3e|通过| C["处理请求"]\n    B --\x3e|拒绝| D["返回错误"]\n  ]]></mermaid>\n  ```\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>` 用于所在章节的提示或风险。\n- `<banner type="note|tip|important|warning|caution"><p>...</p></banner>` 用于全文公告或状态，适合放在标题附近。两者默认均为 `note`。\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
 const CHARTS_GUIDE = '# <chart> ChartSpec 完整规范（注意使用 series[].key！）\n\n```xml\n<chart><![CDATA[{\n  "version": 1,\n  "type": "bar",\n  "title": "各区域 P99 延迟对比",\n  "subtitle": "采样窗口：最近 7 天",\n  "x": "region",\n  "xLabel": "边缘区域",\n  "series": [\n    { "key": "before", "label": "改造前" },\n    { "key": "after", "label": "改造后" }\n  ],\n  "highlight": "after",\n  "format": { "unit": "ms", "compact": true, "decimals": 0 },\n  "y": { "min": 0, "max": 450 },\n  "refs": [{ "y": 280, "label": "SLA 红线" }],\n  "data": [\n    { "region": "Tokyo", "before": 312, "after": 148 },\n    { "region": "Virginia", "before": 390, "after": 214 }\n  ],\n  "source": "PulseWatch 灰度观测"\n}]]></chart>\n```\n\n硬约束：\n1. `series` 每项必须写 **`"key"`**（严禁写成 `"field"`），最多 6 个系列。\n2. `type` 支持 `bar` / `line` / `area` / `pie` / `scatter`；`pie` 最多 6 行且数值非负。\n3. `data` 每行必须包含 `x` 字段与所有 `series[].key`，数值必须为纯数字或 `null`（单位放 `format.unit`）。\n4. `highlight` 必须是某个 `series[].key`（或饼图切片名），不能填 `data` 里的分类值。';
 const WORKFLOW_GUIDE = '# 文档增量修改与协同闭环工作流\n\n1. **从文件起稿和发布**\n   - 新长文调用 `artifact_create`，传顶层 `kind: "document"`、`title` 和短 `outline`。\n   - 用宿主文件工具把正文写到 `draftXmlPath`，从 `xmlPath` 读取已发布正文与块 ID。\n   - 用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布一组可读内容。用返回的 `rev` 继续。收到版本冲突时先读取并合并最新版本。\n2. **Block ID 守则**\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 收到用户反馈时，调用 `artifact_get({artifactId, view:"feedback"})` 获取 `snapshotRev`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 `artifact_patch_doc` 的 `ops`。需要额外上下文时按块 ID 从 `xmlPath` 读取。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n3. **问询（Ask）与批注闭环**\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，将 `replyToComments: [{commentId, reply}]` 放在同一次 `artifact_patch_doc` 调用中。已落实的选择用 `noteAsks: [{blockId, askId}]` 记录。只需答复时调用 `artifact_resolve_comments`。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。';
 function getDocumentGuide(topic = 'all') {
@@ -4929,6 +4964,328 @@ async function readDocumentXml(xmlFile, workspaceDir, artifactsDir) {
         '.xml'
     ], 'xmlFile');
     return validateArtifactXml(xml, xmlFile, 'doc');
+}
+const VERSION = '6.10.1';
+const ARCHIVE_SHA256 = '52675f5e4ce0e01996660a6adfb586ce47017683dd609b59b616ae286bff9e0d';
+const RELEASE_URL = 'https://github.com/hugohe3/ppt-master/releases/download/v' + VERSION;
+const ARCHIVE_NAME = 'ppt-master-skill-v' + VERSION + '.zip';
+const run = promisify(execFile);
+const SVG_LIMIT = 33554432;
+const DECK_LIMIT = 67108864;
+const PAGE_NAME = /^(\d{2,4})[_-][a-zA-Z0-9_-]{1,115}\.svg$/;
+const ASSET_EXTENSIONS = new Set([
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.webp',
+    '.gif',
+    '.svg'
+]);
+const PPT_MASTER_GUIDE = 'Read the installed upstream SKILL.md and use its Quick Generate profile for an explicitly selected Craft ppt-master deck. Write source pages into projectDir/svg_output with zero-padded filenames. In projectDir/craft-slides.json write an object mapping each SVG filename to a stable slide ID (for example {"01_cover.svg":"cover"}). Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes. Publish the first page with previewOnly:true, then reuse artifactId and the latest snapshotRev to publish the complete deck. For revisions read artifact_get with view:"feedback", edit the affected source SVGs and publish again. Reply to comments in the same publish call.';
+function inside(root, filename) {
+    const relative = node_path.relative(root, filename);
+    return '..' !== relative && !relative.startsWith('..' + node_path.sep) && !node_path.isAbsolute(relative);
+}
+async function readFile(root, filename, limit) {
+    const resolved = await promises.realpath(filename);
+    if (!inside(root, resolved)) throw new Error('File resolves outside its allowed directory.');
+    const file = await promises.open(resolved, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+        const before = await file.stat();
+        if (!before.isFile() || before.size > limit) throw new Error('File is not a regular file within its size limit.');
+        const bytes = Buffer.alloc(before.size + 1);
+        let offset = 0;
+        while(offset < bytes.length){
+            const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
+            if (!bytesRead) break;
+            offset += bytesRead;
+        }
+        const after = await file.stat();
+        if (offset !== before.size || after.mtimeMs !== before.mtimeMs || after.size !== before.size) throw new Error('File changed during publishing. Retry after saving.');
+        return bytes.subarray(0, offset);
+    } finally{
+        await file.close();
+    }
+}
+async function python(args, timeout = 90000) {
+    const executable = process.env.CRAFT_PPT_MASTER_PYTHON || 'python3';
+    try {
+        await run(executable, args, {
+            timeout,
+            maxBuffer: 4194304,
+            windowsHide: true
+        });
+    } catch (error) {
+        const failure = error;
+        if ('ENOENT' === failure.code) throw new Error('Set CRAFT_PPT_MASTER_PYTHON to a Python 3.10–3.14 executable.', {
+            cause: error
+        });
+        if (failure.killed) throw new Error('ppt-master exceeded the command time limit.', {
+            cause: error
+        });
+        throw new Error(((failure.stdout?.slice(-4500) ?? '') + '\n' + (failure.stderr?.slice(-2500) ?? '')).trim() || failure.message, {
+            cause: error
+        });
+    }
+}
+let installing;
+function getPptMasterSkill() {
+    installing ??= installPptMaster().catch((error)=>{
+        installing = void 0;
+        throw error;
+    });
+    return installing;
+}
+async function installPptMaster() {
+    const cache = node_path.join(process.env.XDG_CACHE_HOME || node_path.join(node_os.homedir(), '.cache'), 'dsh-craft', 'ppt-master');
+    const installed = node_path.join(cache, VERSION);
+    const skillRoot = node_path.join(installed, 'ppt-master', 'skills', 'ppt-master');
+    let marker;
+    try {
+        marker = await promises.readFile(node_path.join(installed, 'sha256'), 'utf8');
+    } catch (error) {
+        if ('ENOENT' !== error.code) throw error;
+    }
+    if (marker !== ARCHIVE_SHA256) {
+        await promises.mkdir(cache, {
+            recursive: true
+        });
+        const staging = await promises.mkdtemp(node_path.join(cache, 'install-'));
+        try {
+            const response = await fetch(RELEASE_URL + '/' + ARCHIVE_NAME, {
+                signal: AbortSignal.timeout(45000)
+            });
+            if (!response.ok) throw new Error('Unable to download official ppt-master release (' + response.status + ').');
+            const archive = Buffer.from(await response.arrayBuffer());
+            if (createHash('sha256').update(archive).digest('hex') !== ARCHIVE_SHA256) throw new Error('ppt-master release checksum mismatch.');
+            const zip = node_path.join(staging, ARCHIVE_NAME);
+            await promises.writeFile(zip, archive);
+            await python([
+                '-I',
+                '-m',
+                'zipfile',
+                '-e',
+                zip,
+                staging
+            ]);
+            await promises.unlink(zip);
+            await promises.writeFile(node_path.join(staging, 'sha256'), ARCHIVE_SHA256);
+            try {
+                await promises.rename(staging, installed);
+            } catch (error) {
+                if (await promises.readFile(node_path.join(installed, 'sha256'), 'utf8').catch(()=>'') !== ARCHIVE_SHA256) throw error;
+            }
+        } finally{
+            await promises.rm(staging, {
+                recursive: true,
+                force: true
+            });
+        }
+    }
+    try {
+        await python([
+            '-I',
+            '-c',
+            'import sys, pptx, lxml, PIL, numpy; assert (3, 10) <= sys.version_info[:2] <= (3, 14)'
+        ]);
+    } catch (error) {
+        throw new Error('ppt-master requires Python 3.10–3.14 with python-pptx, lxml, Pillow and numpy. Set CRAFT_PPT_MASTER_PYTHON to that interpreter.', {
+            cause: error
+        });
+    }
+    return node_path.join(skillRoot, 'SKILL.md');
+}
+function inspectSvg(xml, canvas) {
+    const parser = new SaxesParser({
+        xmlns: true
+    });
+    const assets = [];
+    let result;
+    parser.on('doctype', ()=>{
+        throw new Error('SVG documents must omit DOCTYPE.');
+    });
+    parser.on('opentag', (tag)=>{
+        if (!result) {
+            const [x, y, w, h] = (tag.attributes.viewBox?.value ?? '').trim().split(/[\s,]+/).map(Number);
+            if ('svg' !== tag.local || 'http://www.w3.org/2000/svg' !== tag.uri || 0 !== x || 0 !== y || !Number.isFinite(w) || !Number.isFinite(h) || !(w > 0 && h > 0) || w / h !== 16 / 9 && w / h !== 4 / 3) throw new Error('Each SVG requires a 16:9 or 4:3 viewBox starting at 0 0.');
+            const viewBox = [
+                x,
+                y,
+                w,
+                h
+            ].join(' ');
+            if (canvas && canvas !== viewBox) throw new Error('All pages must use the same viewBox.');
+            result = {
+                canvas: viewBox,
+                aspectRatio: w / h === 4 / 3 ? '4:3' : '16:9',
+                assets
+            };
+        }
+        if ([
+            "script",
+            'foreignObject',
+            'iframe'
+        ].includes(tag.local)) throw new Error('Unsupported active content in SVG.');
+        for (const attribute of Object.values(tag.attributes)){
+            if (/^on/i.test(attribute.local) || 'xml' === attribute.prefix && 'base' === attribute.local) throw new Error('Unsupported active content or base path in SVG.');
+            if ('image' !== tag.local || 'href' !== attribute.local) continue;
+            const href = attribute.value;
+            if (/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/.test(href)) continue;
+            if (!/^\.\.\/(?:images|icons)\/[A-Za-z0-9_./-]+$/.test(href)) throw new Error('SVG image href must use ../images/, ../icons/ or embedded raster data.');
+            const relative = href.slice(3);
+            if (relative.split('/').some((part)=>!part || '.' === part || '..' === part) || !ASSET_EXTENSIONS.has(node_path.extname(relative).toLowerCase())) throw new Error('Invalid SVG image asset path.');
+            assets.push(relative);
+        }
+    });
+    parser.write(xml).close();
+    if (!result) throw new Error('SVG is empty.');
+    return result;
+}
+async function readOptional(root, filename, limit) {
+    try {
+        return await readFile(root, filename, limit);
+    } catch (error) {
+        if ('ENOENT' !== error.code) throw error;
+    }
+}
+async function stagePptMasterDeck(options) {
+    const workspace = await promises.realpath(options.workspaceDir);
+    const project = await promises.realpath(node_path.resolve(workspace, options.projectDir));
+    if (!inside(workspace, project)) throw new Error('ppt-master project must be inside the current workspace.');
+    const dir = node_path.join(project, 'svg_output');
+    if (await promises.realpath(dir) !== dir) throw new Error('svg_output must be a project directory.');
+    const names = (await promises.readdir(dir)).filter((name)=>name.endsWith('.svg'));
+    if (!names.length || names.length > 100 || names.some((name)=>!PAGE_NAME.test(name))) throw new Error('svg_output requires 1–100 SVG pages with simple filenames.');
+    const prefixes = names.map((name)=>PAGE_NAME.exec(name)[1]);
+    if (new Set(prefixes).size !== names.length || prefixes.some((prefix)=>prefix.length !== prefixes[0].length)) throw new Error('Use unique, equally padded numeric prefixes for slide filenames.');
+    names.sort();
+    const roster = z.record(z.string(), StableIdSchema).parse(JSON.parse((await readFile(project, node_path.join(project, 'craft-slides.json'), 65536)).toString('utf8')));
+    const ids = names.map((name)=>assertSafeSegment(roster[name] ?? '', 'slideId'));
+    if (new Set(ids).size !== names.length) throw new Error('craft-slides.json must give every source page a unique stable ID.');
+    const skill = node_path.dirname(await getPptMasterSkill());
+    const stage = await promises.mkdtemp(node_path.join(await promises.realpath(node_os.tmpdir()), 'craft-ppt-master-'));
+    const snapshot = randomUUID();
+    const destination = node_path.join(artifactDirPath(options.baseDir, 'slides', options.artifactId), 'ppt-master', snapshot);
+    try {
+        await promises.mkdir(node_path.join(stage, 'svg_output'));
+        await promises.mkdir(node_path.join(stage, 'notes'));
+        let canvas;
+        let aspectRatio = '16:9';
+        let size = 0;
+        const copiedAssets = new Set();
+        const slides = [];
+        for (const [index, name] of names.entries()){
+            const svg = await readFile(project, node_path.join(dir, name), SVG_LIMIT);
+            const inspected = inspectSvg(svg.toString('utf8'), canvas);
+            canvas = inspected.canvas;
+            aspectRatio = inspected.aspectRatio;
+            size += svg.length;
+            if (size > DECK_LIMIT) throw new Error('ppt-master source project exceeds 64 MiB.');
+            await promises.writeFile(node_path.join(stage, 'svg_output', name), svg);
+            for (const relative of inspected.assets){
+                if (copiedAssets.has(relative)) continue;
+                const bytes = await readFile(project, node_path.join(project, relative), SVG_LIMIT);
+                size += bytes.length;
+                if (size > DECK_LIMIT) throw new Error('ppt-master source project exceeds 64 MiB.');
+                const target = node_path.join(stage, relative);
+                await promises.mkdir(node_path.dirname(target), {
+                    recursive: true
+                });
+                await promises.writeFile(target, bytes);
+                copiedAssets.add(relative);
+            }
+            const noteName = name.slice(0, -4) + '.md';
+            const note = await readOptional(project, node_path.join(project, 'notes', noteName), 65536);
+            if (note) await promises.writeFile(node_path.join(stage, 'notes', noteName), note);
+            slides.push({
+                slideId: ids[index],
+                sourceFile: node_path.posix.join('svg_output', name),
+                notes: note?.toString('utf8').trimEnd() ?? '',
+                layout: 0 === index ? 'cover' : 'blank',
+                blocks: []
+            });
+        }
+        await python([
+            node_path.join(skill, "scripts", 'finalize_svg.py'),
+            stage,
+            '-q'
+        ]);
+        const pptx = node_path.join(stage, 'deck.pptx');
+        if (!options.previewOnly) {
+            await python([
+                node_path.join(skill, "scripts", 'svg_quality_checker.py'),
+                stage,
+                '--quick-generate',
+                '--canonical-authoring',
+                '--stage',
+                'final',
+                '--json'
+            ]);
+            await python([
+                node_path.join(skill, "scripts", 'svg_to_pptx.py'),
+                stage,
+                '--quick-generate',
+                slides.some((slide)=>slide.notes) ? '--with-notes' : '--no-notes',
+                '-o',
+                pptx,
+                ...options.nativeChartsAndTables ? [
+                    '--native-charts-and-tables'
+                ] : []
+            ]);
+        }
+        await promises.mkdir(destination, {
+            recursive: true
+        });
+        for (const [index, name] of names.entries()){
+            const preview = await readFile(stage, node_path.join(stage, 'svg_final', name), SVG_LIMIT);
+            await promises.writeFile(node_path.join(destination, ids[index] + '.svg'), preview);
+        }
+        if (!options.previewOnly) await promises.writeFile(node_path.join(destination, 'deck.pptx'), await readFile(stage, pptx, DECK_LIMIT));
+        const assetBase = [
+            CRAFT_PPT_MASTER_ASSET_PATH,
+            ...[
+                options.sessionId,
+                options.artifactId,
+                snapshot
+            ].map(encodeURIComponent)
+        ].join('/');
+        const payload = SlidesPayloadSchema.parse({
+            kind: 'slides',
+            aspectRatio,
+            slides,
+            pptMaster: {
+                projectDir: node_path.relative(workspace, project) || '.',
+                assetBase,
+                snapshot,
+                exportReady: !options.previewOnly,
+                nativeChartsAndTables: options.nativeChartsAndTables
+            }
+        });
+        return {
+            payload,
+            cleanup: ()=>promises.rm(destination, {
+                    recursive: true,
+                    force: true
+                })
+        };
+    } catch (error) {
+        await promises.rm(destination, {
+            recursive: true,
+            force: true
+        });
+        throw error;
+    } finally{
+        await promises.rm(stage, {
+            recursive: true,
+            force: true
+        });
+    }
+}
+async function readPptMasterAsset(baseDir, artifactId, snapshot, file) {
+    const root = await promises.realpath(baseDir);
+    const assetRoot = node_path.join(artifactDirPath(root, 'slides', artifactId), 'ppt-master', assertSafeSegment(snapshot));
+    if ('deck.pptx' !== file) assertSafeSegment(file.slice(0, -4), 'slideId');
+    return readFile(root, node_path.join(assetRoot, file), 'deck.pptx' === file ? DECK_LIMIT : SVG_LIMIT);
 }
 const COMMENT_REPLY_ITEM = {
     type: 'object',
@@ -5244,6 +5601,7 @@ function registerCraftTools(ctx, resolveStore) {
                     ...inline,
                     kind: artifactKind
                 };
+                if (void 0 !== input.pptMaster) throw new Error('Use artifact_ppt_master to publish ppt-master slides.');
                 const store = await resolveStore(exec);
                 if (parsed.outline || parsed.xmlFile) {
                     if ('document' !== input.kind || void 0 !== input.xml || parsed.outline && parsed.xmlFile) throw new Error('Provide a Document payload with exactly one of outline, xmlFile, or payload.xml.');
@@ -5338,7 +5696,14 @@ function registerCraftTools(ctx, resolveStore) {
                 if (!isActiveArtifactKind(payload.kind)) throw new Error('Artifact kind is paused.');
                 const res = await store.getForAgent(artifactId, ack);
                 const kind = res.artifact.payload.kind;
-                const paths = 'document' === kind ? store.documentPaths(artifactId) : isSourceKind(kind) ? sourcePaths(store, kind, artifactId) : {};
+                const pptMaster = 'slides' === res.artifact.payload.kind && res.artifact.payload.pptMaster;
+                const paths = pptMaster && 'slides' === res.artifact.payload.kind ? {
+                    projectDir: node_path.resolve(store.workspaceDir, pptMaster.projectDir),
+                    pages: res.artifact.payload.slides.map((s)=>({
+                            slideId: s.slideId,
+                            sourcePath: node_path.resolve(store.workspaceDir, pptMaster.projectDir, s.sourceFile)
+                        }))
+                } : 'document' === kind ? store.documentPaths(artifactId) : isSourceKind(kind) ? sourcePaths(store, kind, artifactId) : {};
                 if ('feedback' === args.view) return JSON.parse(JSON.stringify({
                     ...summarizeArtifactMeta(res.artifact),
                     snapshotRev: res.snapshotRev,
@@ -5363,6 +5728,106 @@ function registerCraftTools(ctx, resolveStore) {
                     ...res,
                     ...paths
                 }));
+            }
+        }),
+        defineTool({
+            name: 'artifact_ppt_master',
+            description: 'Prepare the official ppt-master Skill, or publish a saved Quick Generate project as Craft Slides. Omit projectDir to get the Skill path and authoring instructions.',
+            parameters: {
+                projectDir: {
+                    type: 'string',
+                    description: 'Workspace project directory containing svg_output and craft-slides.json.'
+                },
+                title: {
+                    type: 'string',
+                    description: 'Title for a new artifact.'
+                },
+                artifactId: {
+                    type: 'string',
+                    description: 'Existing ppt-master artifact to republish.'
+                },
+                snapshotRev: {
+                    type: 'integer',
+                    description: 'Latest artifact revision. Required when republishing.'
+                },
+                previewOnly: {
+                    type: 'boolean',
+                    description: 'Publish the pages without compiling PPTX.'
+                },
+                nativeChartsAndTables: {
+                    type: 'boolean',
+                    description: 'Compile marked charts and tables as native PowerPoint objects.'
+                },
+                replyToComments: COMMENT_REPLIES
+            },
+            output: {
+                schema: {
+                    type: 'object',
+                    additionalProperties: true
+                },
+                render: (_args, value)=>[
+                        {
+                            type: 'text',
+                            text: JSON.stringify(value, null, 2)
+                        }
+                    ],
+                presentationMeta: (_args, value)=>value
+            },
+            async execute (args, exec) {
+                const input = z.object({
+                    projectDir: z.string().min(1).optional(),
+                    title: z.string().min(1).optional(),
+                    artifactId: z.string().min(1).optional(),
+                    snapshotRev: z.number().int().optional(),
+                    previewOnly: z.boolean().default(false),
+                    nativeChartsAndTables: z.boolean().optional(),
+                    replyToComments: z.array(CommentReplyInputSchema).optional()
+                }).parse(args);
+                if (!input.projectDir) return {
+                    skillPath: await getPptMasterSkill(),
+                    guide: PPT_MASTER_GUIDE
+                };
+                const store = await resolveStore(exec);
+                const current = input.artifactId ? await store.require(input.artifactId) : void 0;
+                if (current && ('slides' !== current.payload.kind || !current.payload.pptMaster)) throw new Error('The artifact does not use ppt-master.');
+                if (current && current.rev !== input.snapshotRev) throw new Error('Artifact changed. Read the latest snapshotRev with artifact_get.');
+                if (!current && !input.title) throw new Error('Provide a title for a new artifact.');
+                if (input.previewOnly && input.replyToComments?.length) throw new Error('Compile the revised PPTX when replying to comments.');
+                const id = current?.id ?? 'art_' + randomUUID().replace(/-/g, '').slice(0, 12);
+                const sessionId = current?.sessionId ?? exec.agent?.id ?? 'default';
+                const staged = await stagePptMasterDeck({
+                    ...input,
+                    projectDir: input.projectDir,
+                    workspaceDir: store.workspaceDir,
+                    baseDir: store.baseDir,
+                    artifactId: id,
+                    sessionId,
+                    nativeChartsAndTables: input.nativeChartsAndTables ?? (current?.payload.kind === 'slides' && current.payload.pptMaster?.nativeChartsAndTables) ?? false
+                });
+                try {
+                    const { artifact, warnings } = current ? await store.patchSlides({
+                        artifactId: id,
+                        snapshotRev: input.snapshotRev,
+                        pptMasterDeck: staged.payload,
+                        replyToComments: input.replyToComments
+                    }) : await store.create({
+                        id,
+                        sessionId,
+                        title: input.title,
+                        payload: staged.payload
+                    });
+                    return {
+                        ...summarizeArtifactMeta(artifact, warnings),
+                        warnings,
+                        exportReady: staged.payload.pptMaster.exportReady,
+                        ...staged.payload.pptMaster.exportReady ? {
+                            downloadPath: staged.payload.pptMaster.assetBase + '/deck.pptx'
+                        } : {}
+                    };
+                } catch (error) {
+                    await staged.cleanup();
+                    throw error;
+                }
             }
         }),
         defineTool({
@@ -5948,9 +6413,46 @@ function makeRpcHandler(ctx, service) {
         }
     };
 }
-function registerHttpFallback(webCtx, rpcHandler) {
+function registerHttpFallback(webCtx, rpcHandler, service) {
     const webServer = webCtx.webServer;
     if (!webServer?.register) return;
+    webCtx.effect(()=>webServer.register({
+            kind: 'prefix',
+            path: CRAFT_PPT_MASTER_ASSET_PATH,
+            handler: async (req, res)=>{
+                if ('GET' !== req.method && 'HEAD' !== req.method) return void res.writeHead(405, {
+                    Allow: 'GET, HEAD'
+                }).end();
+                const connection = host_getOptionalService(webCtx, 'connection');
+                const rejection = connection?.requestRejection?.(req);
+                if (void 0 !== rejection) return void res.writeHead(rejection).end();
+                try {
+                    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+                    const segments = pathname.slice(CRAFT_PPT_MASTER_ASSET_PATH.length + 1).split('/').map(decodeURIComponent);
+                    const [sessionId, artifactId, snapshot, file] = segments;
+                    if (4 !== segments.length || !sessionId || !artifactId || !snapshot || !file) throw new Error('Invalid asset path.');
+                    const store = await service.resolveStoreForSession(sessionId);
+                    const artifact = await store.require(artifactId);
+                    const payload = artifact.payload;
+                    if (artifact.sessionId !== sessionId || 'slides' !== payload.kind || payload.pptMaster?.snapshot !== snapshot) throw new Error('No published snapshot.');
+                    const isDeck = 'deck.pptx' === file;
+                    if (isDeck ? !payload.pptMaster.exportReady : !payload.slides.some((slide)=>file === slide.slideId + '.svg')) throw new Error('No such asset.');
+                    const bytes = await readPptMasterAsset(store.baseDir, artifactId, snapshot, file);
+                    res.writeHead(200, {
+                        'Content-Type': isDeck ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'image/svg+xml',
+                        'Content-Length': bytes.length,
+                        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+                        'X-Content-Type-Options': 'nosniff',
+                        'Cache-Control': 'private, no-cache',
+                        ...isDeck ? {
+                            'Content-Disposition': 'attachment; filename="slides.pptx"'
+                        } : {}
+                    }).end('HEAD' === req.method ? void 0 : bytes);
+                } catch  {
+                    res.writeHead(404).end();
+                }
+            }
+        }));
     webCtx.effect(()=>webServer.register({
             kind: 'prefix',
             path: CRAFT_RPC_CHANNEL,
@@ -6066,7 +6568,7 @@ function apply(ctx, config = {}) {
     ctx.inject([
         'webServer'
     ], (webCtx)=>{
-        registerHttpFallback(webCtx, rpcHandler);
+        registerHttpFallback(webCtx, rpcHandler, service);
         try {
             const conn = host_getOptionalService(ctx, 'connection');
             conn?.rpc?.handle?.(CRAFT_RPC_CHANNEL, async (endpoint, payload)=>({

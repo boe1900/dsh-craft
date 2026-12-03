@@ -7,6 +7,7 @@ export interface XmlNode {
     rawOuter: string;
     offset: number;
 }
+export declare function normalizeDocCalloutType(type: string | undefined): NonNullable<DocBlock['alertType']>;
 export declare function sanitizeSafeHref(raw: string | undefined): string;
 export declare function sanitizeSafeImageSrc(raw: string | undefined): string | null;
 export declare function sanitizeSvgMarkup(rawSvg: string): string;

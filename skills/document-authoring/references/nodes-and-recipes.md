@@ -9,7 +9,7 @@
 | Prose / explanation | `<p>` | bare unwrapped text under `<doc>` |
 | Quoted external text | `<blockquote attribution="...">` | `<alert>` |
 | Semantic callout / warning | `<alert type="note\|tip\|important\|warning\|caution">` | `<blockquote>` |
-| Page-top notice banner | `<banner type="info\|warning\|success\|note">` | `<alert>` |
+| Document-wide status or announcement | `<banner type="note\|tip\|important\|warning\|caution">` | Repeated banners for individual sections |
 | Numbers compared over categories / time | `<chart>` | `<table>` / prose |
 | Exact attribute / status matrix | `<table>` (`<th><p>...</p></th>`) | `<grid>` / Markdown pipe tables |
 | Multi-column editorial cards | `<grid cols="2" gap="20px"><cell>...</cell></grid>` | `<table>` |
@@ -105,8 +105,11 @@ export function clampThreshold(ms: number): number {
 ```
 
 ### `<alert>`, `<banner>`, `<details>`, `<steps>`, `<grid>`
+
+Place a banner near the title when the whole document has a status or announcement. Place an alert in the section it applies to. Both default to `note`.
+
 ```xml
-<banner type="info"><p>评审状态：待确认告警抑制窗口。</p></banner>
+<banner type="note"><p>评审状态：待确认告警抑制窗口。</p></banner>
 
 <alert type="warning">
   <p>调整冷却窗口前需先关联 <ref whiteboard="pulsewatch-topology" />。</p>

@@ -249,6 +249,56 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
       expect(fromNative).toMatchObject({ kind, warnings: [] });
       expect(fromNative).not.toHaveProperty('guide');
     }
+
+    const shape = { type: 'rectangle', y: 0, width: 120, height: 60 };
+    const fullElement = { seed: 1, strokeWidth: 1, roughness: 0, opacity: 100 };
+    const frame = { id: 'group', type: 'frame', children: ['start', 'route'] };
+    const firstNode = { ...shape, id: 'start', x: 0, label: { text: 'Start' } };
+    const fixedFrame = { ...fullElement, id: 'panel', type: 'frame', x: 280, y: -10, width: 200, height: 100 };
+    const lastNode = { ...fullElement, ...shape, id: 'finish', x: 300, frameId: 'panel' };
+    const route = { id: 'route', type: 'arrow', start: { id: 'start' }, end: { id: 'finish' } };
+    const line = { ...fullElement, id: 'line', type: 'line', startBinding: { elementId: 'start' }, endBinding: null };
+    const deleted = { ...shape, id: 'deleted', x: 10, isDeleted: true, frameId: 'missing' };
+    const sceneFile = path.join(tmpDir, 'diagnostics.excalidraw');
+    await fs.writeFile(sceneFile, JSON.stringify({ elements: [
+      { ...frame, children: [...frame.children, 'missing-child'] },
+      firstNode, fixedFrame, { ...lastNode, x: 390 }, deleted,
+      { ...route, end: { id: 'missing-target' } },
+      { ...line, endBinding: { elementId: 'deleted' } },
+      { ...shape, id: 'finish', x: 650 },
+      { ...shape, id: 'overlap', x: 10, frameId: 'start' },
+    ] }));
+
+    const whiteboardTool = registeredTools.get('artifact_patch_whiteboard')!.execute;
+    const feedbackTool = registeredTools.get('artifact_get')!.execute;
+    const diagnosed = await create({ id: 'board-diagnostics', title: 'Diagnostics', kind: 'whiteboard', sourceFile: sceneFile }, exec) as { artifactId: string; rev: number; warnings: unknown[] };
+    expect(diagnosed.warnings).toHaveLength(7);
+    expect(diagnosed.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'E_DUPLICATE_ID', location: 'main:finish' }),
+      expect.objectContaining({ code: 'W_WHITEBOARD_BROKEN_BINDING', location: 'main:route', message: expect.stringContaining('missing-target') }),
+      expect.objectContaining({ code: 'W_WHITEBOARD_BROKEN_BINDING', location: 'main:line', message: expect.stringContaining('deleted') }),
+      expect.objectContaining({ code: 'W_WHITEBOARD_FRAME_MEMBER', location: 'main:group', message: expect.stringContaining('missing-child') }),
+      expect.objectContaining({ code: 'W_WHITEBOARD_FRAME_MEMBER', location: 'main:overlap', message: expect.stringContaining('start') }),
+      expect.objectContaining({ code: 'W_WHITEBOARD_FRAME_CLIP', location: 'main:finish', message: expect.stringContaining('panel') }),
+      expect.objectContaining({ code: 'W_WHITEBOARD_OVERLAP', location: 'main:start', message: expect.stringContaining('main:overlap') }),
+    ]));
+    const publishArgs = { artifactId: diagnosed.artifactId, sourceFile: sceneFile };
+    await expect(whiteboardTool({ ...publishArgs, snapshotRev: diagnosed.rev }, exec))
+      .resolves.toMatchObject({ rev: diagnosed.rev + 1, warnings: diagnosed.warnings });
+    await expect(feedbackTool({ artifactId: diagnosed.artifactId, view: 'feedback' }, exec))
+      .resolves.toMatchObject({ diagnostics: diagnosed.warnings });
+
+    await fs.writeFile(sceneFile, JSON.stringify({ elements: [
+      frame, firstNode, fixedFrame, lastNode, route, line, deleted,
+      { ...shape, id: 'inset', x: 315, y: 10, width: 24, height: 24 },
+      { ...shape, id: 'rotated', x: 330, angle: 0.4 },
+    ] }));
+    await expect(whiteboardTool({ ...publishArgs, snapshotRev: diagnosed.rev }, exec)).rejects.toThrow('changed');
+    await expect(whiteboardTool({ ...publishArgs, snapshotRev: diagnosed.rev + 1 }, exec))
+      .resolves.toMatchObject({ rev: diagnosed.rev + 2, warnings: [] });
+    await expect(feedbackTool({ artifactId: diagnosed.artifactId, view: 'feedback' }, exec))
+      .resolves.toMatchObject({ diagnostics: [] });
+
     await expect(create({ id: 'legacy-whiteboard', title: 'Legacy', payload: '{"kind":"whiteboard"}' }, exec))
       .resolves.toMatchObject({ kind: 'whiteboard', rev: 1, guide: expect.any(String) });
     await expect(create({ id: 'invalid-whiteboard', title: 'Invalid', payload: 'whiteboard' }, exec))

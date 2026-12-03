@@ -7,6 +7,7 @@ import type {
   HumanChangeEntry,
   Slide,
   VerifyClaim,
+  WhiteboardPage,
 } from '../shared/schema.js';
 
 export type ArtifactLookup = (artifactId: string) => Artifact | undefined;
@@ -75,6 +76,106 @@ function checkMermaid(source: string, location: string, issues: DiagnosticItem[]
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     issues.push({ code: 'E_MERMAID_PARSE', severity: 'error', source: 'static', location, message: message.slice(0, 350) });
+  }
+}
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function whiteboardBox(element: Record<string, unknown>) {
+  const { x, y, width, height, angle } = element;
+  if (angle !== undefined && angle !== 0) return;
+  if (!finiteNumber(x) || !finiteNumber(y) || !finiteNumber(width) || !finiteNumber(height)) return;
+  if (width > 0 && height > 0) return { x, y, width, height, right: x + width, bottom: y + height };
+}
+
+function checkWhiteboardPage(page: WhiteboardPage, issues: DiagnosticItem[]): void {
+  const raw = page.scene.elements;
+  if (!Array.isArray(raw)) return;
+
+  const elements: Array<{ element: Record<string, unknown>; location: string }> = [];
+  const byId = new Map<string, Record<string, unknown>>();
+  const report = (code: string, location: string, message: string, severity: DiagnosticItem['severity'] = 'warning') => {
+    issues.push({ code, source: 'static', severity, location, message });
+  };
+  for (const [index, element] of raw.entries()) {
+    if (!element || typeof element.type !== 'string' || element.isDeleted) continue;
+    const id = typeof element.id === 'string' && element.id ? element.id : undefined;
+    const location = `${page.id}:${id ?? `elements[${index}]`}`;
+    if (id) {
+      if (byId.has(id)) {
+        report('E_DUPLICATE_ID', location, `Element ${index + 1} repeats ID "${id}". Give the elements distinct IDs and update their references.`, 'error');
+      }
+      byId.set(id, element);
+    }
+    elements.push({ element, location });
+  }
+
+  const shorthandFrames = new Map<Record<string, unknown>, Record<string, unknown>>();
+  for (const { element, location } of elements) {
+    if (element.type === 'arrow' || element.type === 'line') {
+      for (const end of ['start', 'end'] as const) {
+        const shorthand = element[end] as { id?: unknown } | null | undefined;
+        const binding = element[`${end}Binding`] as { elementId?: unknown } | null | undefined;
+        const targetId = shorthand?.id ?? binding?.elementId;
+        if (typeof targetId === 'string' && targetId && (!byId.has(targetId) || targetId === element.id)) {
+          report('W_WHITEBOARD_BROKEN_BINDING', location, `The ${end} endpoint references "${targetId}". Bind it to another active element on this page or clear the binding.`);
+        }
+      }
+    }
+
+    if (element.type === 'frame' && Array.isArray(element.children)) {
+      for (const [index, childId] of element.children.entries()) {
+        const child = typeof childId === 'string' ? byId.get(childId) : undefined;
+        if (!child || childId === element.id) {
+          const target = typeof childId === 'string' ? `"${childId}"` : `entry ${index + 1}`;
+          report('W_WHITEBOARD_FRAME_MEMBER', location, `Invalid frame child ${target}. Use the ID of another active element on this page or remove the entry.`);
+        } else {
+          shorthandFrames.set(child, element);
+        }
+      }
+    }
+
+    if (typeof element.frameId === 'string' && element.frameId) {
+      const frame = byId.get(element.frameId);
+      if ((frame?.type !== 'frame' && frame?.type !== 'magicframe') || element.frameId === element.id) {
+        report('W_WHITEBOARD_FRAME_MEMBER', location, `frameId references "${element.frameId}". Point it at another active frame on this page or clear it.`);
+      }
+    }
+  }
+
+  // shortcut: use fixed-size, unrotated shapes for layout checks until browser geometry is available.
+  const shapes = elements.flatMap(({ element, location }) => {
+    if (element.opacity === 0 || !['rectangle', 'ellipse', 'diamond', 'image', 'svg'].includes(String(element.type))) return [];
+    const box = whiteboardBox(element);
+    if (!box) return [];
+    const frame = shorthandFrames.get(element) ?? (typeof element.frameId === 'string' ? byId.get(element.frameId) : undefined);
+    if (frame?.type === 'frame' || frame?.type === 'magicframe') {
+      const boundary = whiteboardBox(frame);
+      if (boundary && (box.x < boundary.x || box.y < boundary.y || box.right > boundary.right || box.bottom > boundary.bottom)) {
+        report('W_WHITEBOARD_FRAME_CLIP', location, `Shape extends outside frame "${frame.id}". Move it inside or expand the frame.`);
+      }
+    }
+    return [{ ...box, location }];
+  }).sort((a, b) => a.x - b.x);
+
+  // shortcut: bound the pair checks on large boards until a spatial index is needed.
+  let comparisons = 0;
+  for (const [index, shape] of shapes.entries()) {
+    for (let other = index + 1; other < shapes.length; other++) {
+      const next = shapes[other]!;
+      if (next.x >= shape.right) break;
+      if (++comparisons > 50_000) return;
+      const width = Math.min(shape.right, next.right) - next.x;
+      const height = Math.min(shape.bottom, next.bottom) - Math.max(shape.y, next.y);
+      if (width < Math.min(shape.width, next.width) / 2 || height < Math.min(shape.height, next.height) / 2) continue;
+      const nested = (width === shape.width && height === shape.height) || (width === next.width && height === next.height);
+      if (nested && (shape.width !== next.width || shape.height !== next.height)) continue;
+      const target = shape.location === next.location ? 'another shape with the same ID' : next.location;
+      report('W_WHITEBOARD_OVERLAP', shape.location, `Shape substantially overlaps ${target}. Space them apart if the overlap is unintended.`);
+      break;
+    }
   }
 }
 
@@ -294,6 +395,7 @@ export function runStaticDiagnostics(
         });
       }
       pageIds.add(page.id);
+      checkWhiteboardPage(page, issues);
     }
   } else if (p.kind === 'verify') {
     const { issues: claimIssues } = validateVerifyClaims(p.claims);

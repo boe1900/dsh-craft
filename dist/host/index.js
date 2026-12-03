@@ -3174,6 +3174,110 @@ function checkMermaid(source, location, issues) {
         });
     }
 }
+function finiteNumber(value) {
+    return 'number' == typeof value && Number.isFinite(value);
+}
+function whiteboardBox(element) {
+    const { x, y, width, height, angle } = element;
+    if (void 0 !== angle && 0 !== angle) return;
+    if (!finiteNumber(x) || !finiteNumber(y) || !finiteNumber(width) || !finiteNumber(height)) return;
+    if (width > 0 && height > 0) return {
+        x,
+        y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height
+    };
+}
+function checkWhiteboardPage(page, issues) {
+    const raw = page.scene.elements;
+    if (!Array.isArray(raw)) return;
+    const elements = [];
+    const byId = new Map();
+    const report = (code, location, message, severity = 'warning')=>{
+        issues.push({
+            code,
+            source: 'static',
+            severity,
+            location,
+            message
+        });
+    };
+    for (const [index, element] of raw.entries()){
+        if (!element || 'string' != typeof element.type || element.isDeleted) continue;
+        const id = 'string' == typeof element.id && element.id ? element.id : void 0;
+        const location = `${page.id}:${id ?? `elements[${index}]`}`;
+        if (id) {
+            if (byId.has(id)) report('E_DUPLICATE_ID', location, `Element ${index + 1} repeats ID "${id}". Give the elements distinct IDs and update their references.`, 'error');
+            byId.set(id, element);
+        }
+        elements.push({
+            element,
+            location
+        });
+    }
+    const shorthandFrames = new Map();
+    for (const { element, location } of elements){
+        if ('arrow' === element.type || 'line' === element.type) for (const end of [
+            'start',
+            'end'
+        ]){
+            const shorthand = element[end];
+            const binding = element[`${end}Binding`];
+            const targetId = shorthand?.id ?? binding?.elementId;
+            if ('string' == typeof targetId && targetId && (!byId.has(targetId) || targetId === element.id)) report('W_WHITEBOARD_BROKEN_BINDING', location, `The ${end} endpoint references "${targetId}". Bind it to another active element on this page or clear the binding.`);
+        }
+        if ('frame' === element.type && Array.isArray(element.children)) for (const [index, childId] of element.children.entries()){
+            const child = 'string' == typeof childId ? byId.get(childId) : void 0;
+            if (child && childId !== element.id) shorthandFrames.set(child, element);
+            else {
+                const target = 'string' == typeof childId ? `"${childId}"` : `entry ${index + 1}`;
+                report('W_WHITEBOARD_FRAME_MEMBER', location, `Invalid frame child ${target}. Use the ID of another active element on this page or remove the entry.`);
+            }
+        }
+        if ('string' == typeof element.frameId && element.frameId) {
+            const frame = byId.get(element.frameId);
+            if (frame?.type !== 'frame' && frame?.type !== 'magicframe' || element.frameId === element.id) report('W_WHITEBOARD_FRAME_MEMBER', location, `frameId references "${element.frameId}". Point it at another active frame on this page or clear it.`);
+        }
+    }
+    const shapes = elements.flatMap(({ element, location })=>{
+        if (0 === element.opacity || ![
+            'rectangle',
+            'ellipse',
+            'diamond',
+            'image',
+            'svg'
+        ].includes(String(element.type))) return [];
+        const box = whiteboardBox(element);
+        if (!box) return [];
+        const frame = shorthandFrames.get(element) ?? ('string' == typeof element.frameId ? byId.get(element.frameId) : void 0);
+        if (frame?.type === 'frame' || frame?.type === 'magicframe') {
+            const boundary = whiteboardBox(frame);
+            if (boundary && (box.x < boundary.x || box.y < boundary.y || box.right > boundary.right || box.bottom > boundary.bottom)) report('W_WHITEBOARD_FRAME_CLIP', location, `Shape extends outside frame "${frame.id}". Move it inside or expand the frame.`);
+        }
+        return [
+            {
+                ...box,
+                location
+            }
+        ];
+    }).sort((a, b)=>a.x - b.x);
+    let comparisons = 0;
+    for (const [index, shape] of shapes.entries())for(let other = index + 1; other < shapes.length; other++){
+        const next = shapes[other];
+        if (next.x >= shape.right) break;
+        if (++comparisons > 50000) return;
+        const width = Math.min(shape.right, next.right) - next.x;
+        const height = Math.min(shape.bottom, next.bottom) - Math.max(shape.y, next.y);
+        if (width < Math.min(shape.width, next.width) / 2 || height < Math.min(shape.height, next.height) / 2) continue;
+        const nested = width === shape.width && height === shape.height || width === next.width && height === next.height;
+        if (nested && (shape.width !== next.width || shape.height !== next.height)) continue;
+        const target = shape.location === next.location ? 'another shape with the same ID' : next.location;
+        report('W_WHITEBOARD_OVERLAP', shape.location, `Shape substantially overlaps ${target}. Space them apart if the overlap is unintended.`);
+        break;
+    }
+}
 function runStaticDiagnostics(artifact, lookup) {
     const issues = [];
     const p = artifact.payload;
@@ -3335,6 +3439,7 @@ function runStaticDiagnostics(artifact, lookup) {
                 message: `Duplicate whiteboard page id "${page.id}".`
             });
             pageIds.add(page.id);
+            checkWhiteboardPage(page, issues);
         }
     } else if ('verify' === p.kind) {
         const { issues: claimIssues } = validateVerifyClaims(p.claims);
@@ -4932,6 +5037,7 @@ const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON.
 - Sketch the main path on page main. Place successive nodes in columns or rows with space for arrows and keep labels short. Use a named frame with children (element IDs) when part of the board needs its own boundary or document reference.
 - For additional pages, write one scene per .excalidraw draft file. Publish each with artifact_patch_whiteboard, the same artifactId, a distinct pageId such as failover, and the rev from the previous publish as snapshotRev. Keep arrows and frame children on the same page.
 - Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
+- Read the diagnostics returned by publishing and use the page and element IDs to fix broken references or unintended layout problems. Publish the corrected page with the latest rev as snapshotRev.
 - For an existing board, use the page source path and snapshotRev from artifact_get with view:"feedback". Start the draft from that page's entire scene, change the intended elements only, then publish the draft with the target pageId. If the revision changed, reread the latest page and merge the change before publishing.`;
 const sourceKinds = {
     html: {

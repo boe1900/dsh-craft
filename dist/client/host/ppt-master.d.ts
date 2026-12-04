@@ -12,6 +12,7 @@ export declare function preparePptMasterProject(workspaceDir: string, title: str
     coverSvg: string;
     templateId?: "clean-white" | "business-blue" | "dark-tech" | undefined;
     templateSpecPath?: string | undefined;
+    templateSpecText?: string | undefined;
     projectDir: string;
     svgDir: string;
     rosterPath: string;

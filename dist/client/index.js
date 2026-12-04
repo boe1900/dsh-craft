@@ -1570,6 +1570,12 @@ function escapeXmlAttr(value) {
 function doc_xml_escapeXmlText(value) {
     return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+/** Haklex reads this markup with an HTML parser, which treats CDATA as a bogus comment. */ function normalizeXmlForLitexml(xml) {
+    const source = xml.trim();
+    if (!source) return '<doc><p></p></doc>';
+    const markup = source.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>/g, (token, content)=>content === undefined ? token : doc_xml_escapeXmlText(content));
+    return /^<doc[\s>]/i.test(markup) ? markup : '<doc>\n' + markup + '\n</doc>';
+}
 function parseAttributes(raw) {
     const attrs = {};
     const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -1624,18 +1630,6 @@ function readRawXmlText(raw) {
     let i = 0;
     const len = xml.length;
     while(i < len){
-        if (xml.startsWith('<!--', i)) {
-            const end = xml.indexOf('-->', i + 4);
-            i = end === -1 ? len : end + 3;
-            continue;
-        }
-        if (xml.startsWith('<![CDATA[', i)) {
-            const end = xml.indexOf(']]>', i + 9);
-            const cdata = end === -1 ? xml.slice(i + 9) : xml.slice(i + 9, end);
-            pushNode(cdata);
-            i = end === -1 ? len : end + 3;
-            continue;
-        }
         const lt = xml.indexOf('<', i);
         if (lt === -1) {
             const txt = doc_xml_decodeXmlEntities(xml.slice(i));
@@ -1645,6 +1639,17 @@ function readRawXmlText(raw) {
         if (lt > i) {
             const txt = doc_xml_decodeXmlEntities(xml.slice(i, lt));
             if (txt) pushNode(txt);
+        }
+        if (xml.startsWith('<!--', lt)) {
+            const end = xml.indexOf('-->', lt + 4);
+            i = end === -1 ? len : end + 3;
+            continue;
+        }
+        if (xml.startsWith('<![CDATA[', lt)) {
+            const end = xml.indexOf(']]>', lt + 9);
+            pushNode(end === -1 ? xml.slice(lt + 9) : xml.slice(lt + 9, end));
+            i = end === -1 ? len : end + 3;
+            continue;
         }
         // Closing tag `</tag>`
         if (xml.startsWith('</', lt)) {
@@ -25426,29 +25431,42 @@ const CraftStudioPanel = ({ rpc, onFillDraft })=>{
         ]
     });
 };
-const CraftComposerControl = ({ sessionId, rpc, onFillDraft, onOpenStudioPanel, onOpenRightSidebar })=>{
+function latestCraftCreation({ legacy }) {
+    for(let index = legacy.nodes.length - 1; index >= 0; index--){
+        const node = legacy.nodes[index];
+        if (node.kind !== 'tool-result' || node.isError) continue;
+        if (node.name !== 'artifact_create' && node.name !== 'artifact_ppt_master') continue;
+        const meta = node.meta;
+        if (meta?.artifactId && meta.rev === 1) return node.seq;
+    }
+}
+const CraftComposerControl = ({ sessionId, rpc, useChat, onFillDraft, onOpenStudioPanel, onOpenRightSidebar })=>{
     const [open, setOpen] = (0,external_react_namespaceObject.useState)(false);
-    const [artifacts, setArtifacts] = (0,external_react_namespaceObject.useState)([]);
+    const [badge, setBadge] = (0,external_react_namespaceObject.useState)();
+    const creationSeq = useChat?.(latestCraftCreation);
     const client = (0,external_react_namespaceObject.useMemo)(()=>rpc ? createCraftClient(rpc, sessionId) : null, [
         rpc,
         sessionId
     ]);
-    const refresh = (0,external_react_namespaceObject.useCallback)(async ()=>{
-        if (!client) return;
-        try {
-            const list = await client.listArtifacts();
-            setArtifacts(list);
-        } catch  {
-        // Non-blocking badge count.
-        }
-    }, [
-        client
-    ]);
     (0,external_react_namespaceObject.useEffect)(()=>{
-        void refresh();
+        if (!client) return;
+        let current = true;
+        void client.listArtifacts().then((artifacts)=>{
+            if (current) setBadge({
+                client,
+                count: artifacts.length
+            });
+        }).catch(()=>{
+        // Non-blocking badge count.
+        });
+        return ()=>{
+            current = false;
+        };
     }, [
-        refresh
+        client,
+        creationSeq
     ]);
+    const count = badge?.client === client ? badge.count : 0;
     return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, {
         children: [
             /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
@@ -25475,7 +25493,7 @@ const CraftComposerControl = ({ sessionId, rpc, onFillDraft, onOpenStudioPanel, 
                     /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                         children: "Craft"
                     }),
-                    artifacts.length > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
+                    count > 0 && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("span", {
                         className: "adk-tabular",
                         style: {
                             minWidth: 16,
@@ -25490,7 +25508,7 @@ const CraftComposerControl = ({ sessionId, rpc, onFillDraft, onOpenStudioPanel, 
                             alignItems: 'center',
                             justifyContent: 'center'
                         },
-                        children: artifacts.length
+                        children: count
                     })
                 ]
             }),
@@ -29023,6 +29041,7 @@ function client_apply(ctx) {
         }, (props)=>external_react_default().createElement(CraftComposerControl, {
                 sessionId: props.sessionId,
                 rpc: props.rpc,
+                useChat: props.useChat,
                 onFillDraft: props.onFillDraft,
                 onOpenStudioPanel: props.onOpenStudioPanel,
                 onOpenRightSidebar: props.onOpenRightSidebar

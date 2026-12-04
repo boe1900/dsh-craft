@@ -1,6 +1,6 @@
 {
   "name": "@cola1900/dsh-craft",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Pure TypeScript DeepSeek Harness native plugin for interactive Slides, HTML Bench, Document, and Whiteboard artifacts",
   "repository": {
     "type": "git",

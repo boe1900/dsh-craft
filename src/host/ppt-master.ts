@@ -29,8 +29,8 @@ const PAGE_TEXT_ATTR = /^(?:font-.+|text-anchor|letter-spacing|word-spacing)$/;
 
 export const PPT_MASTER_GUIDE = [
   'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.',
-  'When the brief is complete, use one outline from the brief, adapt the cover in coverPath, set the SVG lang and call coverPublishArgs as soon as the cover is saved. Start the remaining pages after the cover preview.',
-  'Request the upstream references for the remaining pages in one call. Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Read the upstream Skill only when you need additional capabilities. Use the returned pythonPath for upstream scripts, including icon_sync.py for project-local icons.',
+  'When the brief is complete, adapt coverSvg using the template instructions in this result when present. Save it to coverPath with the SVG lang set, then call artifact_ppt_master with coverPublishArgs. Start the remaining pages after the cover preview.',
+  'When a page needs an upstream reference, request it through artifact_ppt_master({references:[…]}). Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Use the returned pythonPath for optional scripts such as icon_sync.py for project-local icons.',
   'Save each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.',
   'After saving each complete page and its roster entry, immediately call artifact_ppt_master with the latest previewArgs before starting the next page. This updates the same artifact with all pages written so far. If the revision changed, read the latest snapshotRev with artifact_get and retry.',
   'For editable charts or tables, author the upstream native-data markers and set nativeChartsAndTables:true. After all pages are previewed, use the latest publishArgs to run the final check and publish the full deck. Fix any reported blocking issues in their source pages and retry the same call. For a requested PPTX file, add exportPptx:true to that call and deliver the returned pptxPath. Otherwise export on demand from the Craft menu.',
@@ -215,10 +215,16 @@ export async function preparePptMasterProject(
   workspaceDir: string, title: string, aspectRatio: '16:9' | '4:3', templateId?: PptTemplateId,
 ) {
   if (templateId && aspectRatio !== '16:9') throw new Error('Built-in PPT templates use the 16:9 canvas.');
+  const templateRoot = templateId
+    ? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../templates/ppt-master', templateId)
+    : undefined;
+  const templateSpecText = templateRoot
+    ? (await fs.readFile(path.join(templateRoot, 'templates', 'design_spec.md'), 'utf8')).trim()
+    : undefined;
   const runtime = await getPptMasterRuntime();
   const skill = path.dirname(runtime.skillPath);
   let yamlPath: string | undefined;
-  if (templateId) {
+  if (templateRoot) {
     yamlSetup ??= prepareTemplateYaml(runtime.pythonPath).catch((cause) => {
       yamlSetup = undefined;
       throw new Error('Could not prepare PyYAML for PPT templates. ' + String(cause), { cause });
@@ -241,11 +247,10 @@ export async function preparePptMasterProject(
     path.join(skill, 'scripts', 'project_manager.py'),
     'init', name, '--dir', projectRoot, '--format', is43 ? 'ppt43' : 'ppt169', '--quick-generate',
   ]);
-  if (templateId) {
+  if (templateRoot) {
     try {
-      const templatesRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../templates/ppt-master');
       await python(runtime.pythonPath, [path.join(skill, 'scripts', 'apply_template.py'), projectDir,
-        '--root', path.join(templatesRoot, templateId)], 90_000,
+        '--root', templateRoot], 90_000,
       yamlPath ? { ...process.env, PYTHONPATH: yamlPath } : undefined);
       await fs.writeFile(path.join(projectDir, TEMPLATE_MARKER), JSON.stringify(templateId), { flag: 'wx' });
     } catch (error) {
@@ -262,6 +267,7 @@ export async function preparePptMasterProject(
     ...(templateId ? {
       templateId,
       templateSpecPath: path.join(projectDir, 'templates', 'design_spec.deck.' + templateId + '.md'),
+      templateSpecText,
     } : {}),
     coverPath: path.join(svgDir, coverFile),
     coverSvg: [

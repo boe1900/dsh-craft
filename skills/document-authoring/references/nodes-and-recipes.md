@@ -18,7 +18,7 @@
 | Numbered multi-block procedure | `<steps><step title="...">...</step></steps>` | `<ol>` |
 | Short ordered list / checklist | `<ol>` / `<ul type="check">` | `<steps>` |
 | Collapsible secondary logs / config | `<details summary="...">...</details>` | inline `<spoiler>` |
-| Single-language code | `<codeblock lang="ts"><![CDATA[...]]></codeblock>` | `<code-snippet>` |
+| Single-language code | `<codeblock lang="ts">...</codeblock>` | `<code-snippet>` |
 | Multi-file code snippet | `<code-snippet><file name="..." lang="...">...</file></code-snippet>` | repeated `<codeblock>` |
 | Inline decision / option pick | `<ask id="..." recommend="..."><option value="...">...</option></ask>` | plain bullet lists |
 | Open investigation gap in draft | `<pending intent="..." />` | TODO comments in prose |
@@ -49,7 +49,7 @@
 
 ### `<chart>` — Data Visualization (`@haklex/rich-ext-chart`)
 ```xml
-<chart><![CDATA[{
+<chart>{
   "version": 1,
   "type": "bar",
   "title": "区域 P99 延迟对比",
@@ -67,7 +67,7 @@
     { "region": "Virginia", "before": 390, "after": 214 }
   ],
   "source": "PulseWatch 7d benchmark"
-}]]></chart>
+}</chart>
 ```
 **Rules**:
 - `type`: `"bar"` | `"line"` | `"area"` | `"pie"` | `"scatter"` (at most 6 series; `"pie"` has <= 6 rows and no negative values).
@@ -76,26 +76,35 @@
 
 ### `<mermaid>` — Diagrams
 
-Write raw Mermaid in CDATA. Put the diagram type on its own line, followed by one statement per line. Use a stable block ID. Pele handles rendering in Haklex. Fix errors reported as `E_MERMAID_PARSE` on the indicated block.
+Escape literal XML characters in Mermaid source. Put the diagram type on its own line, followed by one statement per line. Use a stable block ID. Pele handles rendering in Haklex. Fix errors reported as `E_MERMAID_PARSE` on the indicated block.
 
 ```xml
-<mermaid id="request-flow"><![CDATA[
+<mermaid id="request-flow">
 flowchart LR
-  A["收到请求<br/>校验参数"] --> B{"通过？"}
-  B -->|通过| C["处理请求"]
-  B -->|拒绝| D["返回错误"]
-]]></mermaid>
+  A["收到请求&lt;br/&gt;校验参数"] --&gt; B{"通过？"}
+  B --&gt;|通过| C["处理请求"]
+  B --&gt;|拒绝| D["返回错误"]
+</mermaid>
 ```
 
-For sequence diagrams, start with `sequenceDiagram` and use lines such as `Client->>API: 发起请求`. For state diagrams, start with `stateDiagram-v2` and use lines such as `[*] --> Idle`. Put the source directly inside the block without a Markdown fence.
+For sequence diagrams, start with `sequenceDiagram` and use lines such as `Client-&gt;&gt;API: 发起请求`. For state diagrams, start with `stateDiagram-v2` and use lines such as `[*] --&gt; Idle`. Put the source directly inside the block without a Markdown fence.
 
 ### `<codeblock>` & `<code-snippet>`
 ```xml
-<codeblock lang="ts"><![CDATA[
+<codeblock lang="ts">
 export function clampThreshold(ms: number): number {
-  return ms < 50 ? 50 : ms;
+  return ms &lt; 50 ? 50 : ms;
 }
-]]></codeblock>
+</codeblock>
+```
+
+For multiple files, give each file its own name and language.
+
+```xml
+<code-snippet>
+  <file name="example.xml" lang="xml">&lt;p&gt;Example&lt;/p&gt;</file>
+  <file name="run.sh" lang="bash">npm run verify</file>
+</code-snippet>
 ```
 
 ### `<math>` — KaTeX Equations
@@ -120,12 +129,12 @@ Place a banner near the title when the whole document has a status or announceme
     <p>探针侧执行指数退避并附带 Jitter。</p>
   </step>
   <step title="验证告警降噪">
-    <codeblock lang="bash"><![CDATA[npm run verify:noise]]></codeblock>
+    <codeblock lang="bash">npm run verify:noise</codeblock>
   </step>
 </steps>
 
 <details summary="查看完整采样配置" open="false">
-  <codeblock lang="json"><![CDATA[{ "intervalMs": 5000, "jitter": 0.2 }]]></codeblock>
+  <codeblock lang="json">{ "intervalMs": 5000, "jitter": 0.2 }</codeblock>
 </details>
 ```
 

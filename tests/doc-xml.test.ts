@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from '@rstest/core';
 import { ArtifactStore } from '../src/host/store.js';
 import {
   extractMarkdownFromBlocks,
+  normalizeXmlForLitexml,
   parseDocXml,
+  parseXmlFragment,
   preserveUneditedDocXml,
   sanitizeSafeHref,
   sanitizeSafeImageSrc,
@@ -342,6 +344,26 @@ describe('Artideck LiteXML (doc.xml) parser, serializer & store integration', ()
       type: 'doc', content: [{ type: 'docChart', attrs: { blockId: 'chart', specJson: JSON.stringify(spec) } }],
     });
     expect(parseDocXml(xml).blocks[0]?.chartSpec).toEqual(spec);
+  });
+
+  it('keeps markup inside multi-file code and CDATA out of the HTML document structure', () => {
+    const xml = `<doc lang="zh">
+<!-- <![CDATA[comment text]]> -->
+<code-snippet id="sample"><file name="refs.xml">
+<![CDATA[<ref document="guide" /> &lt;]]></file></code-snippet>
+<mermaid id="flow"><![CDATA[flowchart LR
+A["Line<br/>Break"] --> B]]></mermaid>
+<chart id="chart"><![CDATA[{"title":"Before > After"}]]></chart>
+<p id="end">End</p>
+</doc>`;
+    const markup = normalizeXmlForLitexml(xml);
+    expect(markup).toContain('<!-- <![CDATA[comment text]]> -->');
+    expect(markup).toContain('&lt;ref document="guide" /&gt; &amp;lt;');
+    expect(markup).toContain('A["Line&lt;br/&gt;Break"] --&gt; B');
+    expect(markup).toContain('{"title":"Before &gt; After"}');
+    expect(parseDocXml(markup).blocks.map((block) => block.blockId)).toEqual(['sample', 'flow', 'chart', 'end']);
+    expect(parseXmlFragment('<file>prefix <![CDATA[<ref /> &lt;]]></file>')[0])
+      .toMatchObject({ children: ['prefix ', '<ref /> &lt;'] });
   });
 
   it('round-trips PULSEWATCH_SAMPLE_XML through Tiptap JSON codec without losing rich nodes', () => {

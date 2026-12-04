@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
+import type { UseChat } from '@deepseek-ai/dsh-client-ui-chat/client';
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -443,6 +444,7 @@ export function apply(ctx: Context): void {
       (props: {
         sessionId: string;
         rpc?: RpcCaller;
+        useChat?: UseChat;
         onFillDraft?: (prompt: string) => void;
         onOpenStudioPanel?: () => void;
         onOpenRightSidebar?: () => void;
@@ -450,6 +452,7 @@ export function apply(ctx: Context): void {
         React.createElement(CraftComposerControl, {
           sessionId: props.sessionId,
           rpc: props.rpc,
+          useChat: props.useChat,
           onFillDraft: props.onFillDraft,
           onOpenStudioPanel: props.onOpenStudioPanel,
           onOpenRightSidebar: props.onOpenRightSidebar,

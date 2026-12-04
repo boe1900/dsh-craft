@@ -14,6 +14,8 @@ export declare function sanitizeSvgMarkup(rawSvg: string): string;
 export declare function decodeXmlEntities(input: string): string;
 export declare function escapeXmlAttr(value: string): string;
 export declare function escapeXmlText(value: string): string;
+/** Haklex reads this markup with an HTML parser, which treats CDATA as a bogus comment. */
+export declare function normalizeXmlForLitexml(xml: string): string;
 /**
  * Pure TypeScript LiteXML tokenizer tolerant of unescaped `<` / `&` in LLM prose
  * (`x < 10 && y > 0`), raw-text tags (`<math>`, `<mermaid>`, `<codeblock>`), and CDATA.

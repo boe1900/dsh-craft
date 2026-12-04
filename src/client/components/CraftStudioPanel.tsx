@@ -1,3 +1,4 @@
+import type { ChatSnapshot, UseChat } from '@deepseek-ai/dsh-client-ui-chat/client';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Artifact } from '../../shared/schema.js';
 import { createCraftClient, type CraftClientApi, type RpcCaller } from '../hooks/useArtifactSync.js';
@@ -651,39 +652,50 @@ export const CraftStudioPanel: React.FC<CraftStudioPanelProps> = ({ rpc, onFillD
 export interface CraftComposerControlProps {
   sessionId: string;
   rpc?: RpcCaller;
+  useChat?: UseChat;
   onFillDraft?: (prompt: string) => void;
   onOpenStudioPanel?: () => void;
   onOpenRightSidebar?: () => void;
 }
 
+function latestCraftCreation({ legacy }: ChatSnapshot): number | undefined {
+  for (let index = legacy.nodes.length - 1; index >= 0; index--) {
+    const node = legacy.nodes[index];
+    if (node.kind !== 'tool-result' || node.isError) continue;
+    if (node.name !== 'artifact_create' && node.name !== 'artifact_ppt_master') continue;
+    const meta = node.meta as { artifactId?: string; rev?: number } | undefined;
+    if (meta?.artifactId && meta.rev === 1) return node.seq;
+  }
+}
+
 export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
   sessionId,
   rpc,
+  useChat,
   onFillDraft,
   onOpenStudioPanel,
   onOpenRightSidebar,
 }) => {
   const [open, setOpen] = useState(false);
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [badge, setBadge] = useState<{ client: CraftClientApi; count: number }>();
+  const creationSeq = useChat?.(latestCraftCreation);
 
   const client = useMemo(
     () => (rpc ? createCraftClient(rpc, sessionId) : null),
     [rpc, sessionId],
   );
 
-  const refresh = useCallback(async () => {
-    if (!client) return;
-    try {
-      const list = await client.listArtifacts();
-      setArtifacts(list);
-    } catch {
-      // Non-blocking badge count.
-    }
-  }, [client]);
-
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!client) return;
+    let current = true;
+    void client.listArtifacts().then((artifacts) => {
+      if (current) setBadge({ client, count: artifacts.length });
+    }).catch(() => {
+      // Non-blocking badge count.
+    });
+    return () => { current = false; };
+  }, [client, creationSeq]);
+  const count = badge?.client === client ? badge.count : 0;
 
   return (
     <>
@@ -703,7 +715,7 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
           <IconSparkles size={13} />
         </span>
         <span>Craft</span>
-        {artifacts.length > 0 && (
+        {count > 0 && (
           <span
             className="adk-tabular"
             style={{
@@ -720,7 +732,7 @@ export const CraftComposerControl: React.FC<CraftComposerControlProps> = ({
               justifyContent: 'center',
             }}
           >
-            {artifacts.length}
+            {count}
           </span>
         )}
       </button>

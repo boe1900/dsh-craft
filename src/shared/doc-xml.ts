@@ -100,6 +100,17 @@ export function escapeXmlText(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
+/** Haklex reads this markup with an HTML parser, which treats CDATA as a bogus comment. */
+export function normalizeXmlForLitexml(xml: string): string {
+  const source = xml.trim();
+  if (!source) return '<doc><p></p></doc>';
+  const markup = source.replace(
+    /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>/g,
+    (token, content: string | undefined) => content === undefined ? token : escapeXmlText(content),
+  );
+  return /^<doc[\s>]/i.test(markup) ? markup : '<doc>\n' + markup + '\n</doc>';
+}
+
 function parseAttributes(raw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   const attrRe = /([a-zA-Z_][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -167,20 +178,6 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
   let i = 0;
   const len = xml.length;
   while (i < len) {
-    if (xml.startsWith('<!--', i)) {
-      const end = xml.indexOf('-->', i + 4);
-      i = end === -1 ? len : end + 3;
-      continue;
-    }
-
-    if (xml.startsWith('<![CDATA[', i)) {
-      const end = xml.indexOf(']]>', i + 9);
-      const cdata = end === -1 ? xml.slice(i + 9) : xml.slice(i + 9, end);
-      pushNode(cdata);
-      i = end === -1 ? len : end + 3;
-      continue;
-    }
-
     const lt = xml.indexOf('<', i);
     if (lt === -1) {
       const txt = decodeXmlEntities(xml.slice(i));
@@ -191,6 +188,19 @@ export function parseXmlFragment(xml: string): Array<XmlNode | string> {
     if (lt > i) {
       const txt = decodeXmlEntities(xml.slice(i, lt));
       if (txt) pushNode(txt);
+    }
+
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4);
+      i = end === -1 ? len : end + 3;
+      continue;
+    }
+
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9);
+      pushNode(end === -1 ? xml.slice(lt + 9) : xml.slice(lt + 9, end));
+      i = end === -1 ? len : end + 3;
+      continue;
     }
 
     // Closing tag `</tag>`

@@ -11,7 +11,7 @@ Documents use Haklex Rich Editor and LiteXML. For an ordinary document, read the
 ## Draft and publish
 
 1. For a long document, start with `artifact_create` using the top-level fields `kind: "document"`, `title`, and `outline: ["First section", "Second section"]`. The card shows the title, headings, and pending sections. Short documents can use `payload.xml`. Use `xmlFile` on creation if the source file is already complete.
-2. Use the host's file tools to write LiteXML at the returned `draftXmlPath`. Use `xmlPath` as the published reference and preserve existing block IDs. The published path is managed by Craft.
+2. Use the host's file tools to write a complete LiteXML document at the returned `draftXmlPath`. Wrap all headings and blocks in one `<doc>...</doc>` root. Use `xmlPath` as the published reference and preserve existing block IDs. The published path is managed by Craft.
 3. Publish a coherent batch with `artifact_patch_doc` using `artifactId`, `xmlFile`, and `snapshotRev` from the creation result or last successful publish. The open document updates through the usual sync. Keep `<pending>` for sections that still need work. Use the returned diagnostics to check the final publish.
 4. For feedback, call `artifact_get({artifactId, view:"feedback"})` for the latest revision, pending threads and choices, and the relevant LiteXML blocks. Use `artifact_patch_doc` with block operations for small edits. Read other blocks from `xmlPath` only as needed. On a revision conflict, use the latest feedback view and merge newer edits before retrying.
 
@@ -38,7 +38,7 @@ Read [node recipes](./references/nodes-and-recipes.md) or call `artifact_doc_gui
 Do not write a wall of paragraphs. Match each piece of information to the highest-signal block:
 
 - **Relationships / flows / sequence** -> `<mermaid>` (clean flowchart / sequenceDiagram / stateDiagram-v2) OR embedded `<ref whiteboard="..." frame="..." embed="true" />`. Never draw ASCII box diagrams inside `<codeblock>`, and never generate fake screenshots of text.
-- **Comparing numbers across categories / before-after / time** -> `<chart>` (with `<![CDATA[{ "version": 1, ... }]]>`); static tables only when exact lookup numbers matter.
+- **Comparing numbers across categories / before-after / time** -> `<chart>`; static tables only when exact lookup numbers matter.
 - **Exact attributes, API fields, status matrices** -> `<table>` (`<tr>` with `<th><p>...</p></th>` / `<td><p>...</p></td>`).
 - **Ordered multi-block procedure (commands + explanation)** -> `<steps>` with `<step title="...">` (omit manual numbering in titles; renderer numbers them). Short single-line items -> `<ol>`.
 - **Task tracking / readiness** -> `<ul type="check"><li checked="true"><p>Done</p></li></ul>`.
@@ -60,9 +60,9 @@ Do not write a wall of paragraphs. Match each piece of information to the highes
    - `<alert>`, `<banner>`, `<details>`, `<step>`, `<grid><cell>`, `<blockquote>`, `<li>`, `<th>`, `<td>` must wrap inline text in block children (`<p>`, `<ul>`, `<codeblock>`, etc.), e.g. `<alert type="note"><p>摘要内容</p></alert>` and `<th><p>列头</p></th>`.
 3. **`<chart>` uses `series[].key` (NOT `field`)**:
    - Always validate: `version: 1`, `type`, `x`, `series: [{ key, label? }]` (<= 6 series), `data` rows containing `x` and each `series[].key` with bare numeric/null values (units in `format.unit`), and `highlight` equal to a `series.key` (never a row category value).
-4. **CDATA & XML escaping**:
-   - Use `<![CDATA[...]]>` for `<mermaid>` source, `<chart>` JSON, `<excalidraw>` JSON, `<codeblock>`, and `<code-snippet><file>` bodies containing `<`, `>`, or `&`.
-   - In prose (`<p>`, `<h1>`, `<li>`, `<td>`), escape `&amp;`, `&lt;`, `&gt;`, `&quot;` instead of CDATA.
+4. **Escape literal text**:
+   - In prose, code, Mermaid, and JSON bodies, write literal `&`, `<`, and `>` as `&amp;`, `&lt;`, and `&gt;`. Escape an XML attribute’s surrounding quote character when it occurs in its value.
+   - Put each file in a `<file name="..." lang="...">` child of `<code-snippet>`. Escape any example LiteXML markup inside the file as literal code.
 5. **Preserve IDs, human edits, and close comment threads**:
    - Omit `id="..."` when authoring brand-new blocks (the server/editor assigns stable IDs); **preserve** existing `id="..."` when patching (`artifact_patch_doc`) so comments and `<ref block="..."/>` links stay attached.
    - Publish the focused edit and `replyToComments: [{commentId, reply}]` together. Record choices applied in the edit with `noteAsks: [{blockId, askId}]`. For a reply without a document edit, use `artifact_resolve_comments`.

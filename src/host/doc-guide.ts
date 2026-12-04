@@ -22,7 +22,8 @@ const OVERVIEW_GUIDE = `# Document 写作核心规范（Haklex LiteXML + Artidec
 3. **绝对红线（Hard Rules）**
    - **LiteXML 内禁止写任何 Markdown 语法**：\`**粗体**\`、\`\\\`code\\\`\`、\`## 标题\`、\`- 列表\`、\`[文](url)\` 会被当作纯字面量原样显示！必须使用 \`<b>\`、\`<code>\`、\`<h2>\`、\`<ul><li><p>...</p></li></ul>\`、\`<a href="...">\`。
    - **嵌套容器必须包裹块级子元素**：\`<alert>\`、\`<banner>\`、\`<details>\`、\`<step>\`、\`<grid><cell>\`、\`<blockquote>\`、\`<li>\`、\`<th>\`、\`<td>\` 内部必须放 \`<p>\` / \`<ul>\` / \`<codeblock>\` 等块级标签，不能裸放纯文本。
-   - **纯文本转义**：正文中出现 \`<\` / \`&\` 需转义为 \`&lt;\` / \`&amp;\`；代码与 JSON（\`<codeblock>\`、\`<chart>\`、\`<mermaid>\`）优先使用 \`<![CDATA[...]]>\`。`;
+   - **根元素**：草稿文件用一个 \`<doc>...</doc>\` 包住全部标题和正文。
+   - **纯文本转义**：正文、代码、Mermaid 与 JSON 中的字面量 \`&\`、\`<\`、\`>\` 分别写成 \`&amp;\`、\`&lt;\`、\`&gt;\`。`;
 
 const NODES_GUIDE = `# LiteXML 节点速查表
 
@@ -31,16 +32,16 @@ const NODES_GUIDE = `# LiteXML 节点速查表
 - 行内：\`<b>\`、\`<i>\`、\`<u>\`、\`<s>\`、\`<code>\`、\`<sub>\`、\`<sup>\`、\`<mark>\`、\`<a href="...">\`、\`<br />\`、\`<math>...</math>\`、\`<footnote ref="1" />\`、\`<spoiler>\`、\`<ruby rt="...">\`、\`<tag>\`、\`<mention platform="github" handle="...">\`
 
 ## 扩展块级标签
-- \`<codeblock lang="ts"><![CDATA[...]]></codeblock>\`（注意标签名是 \`codeblock\`，不是 \`code-block\`）
-- \`<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>\`
-- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。CDATA 内直接写箭头和标签，标签中的换行可写 \`<br/>\`。发布返回 \`E_MERMAID_PARSE\` 时按块 ID 修图。
+- \`<codeblock lang="ts">if (a &lt; b) warn();</codeblock>\`（注意标签名是 \`codeblock\`，不是 \`code-block\`）
+- \`<code-snippet><file name="a.xml" lang="xml">&lt;p&gt;示例&lt;/p&gt;</file></code-snippet>\`
+- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。箭头 \`-->\` 写成 \`--&gt;\`，标签内的换行写成 \`&lt;br/&gt;\`。发布返回 \`E_MERMAID_PARSE\` 时按块 ID 修图。
   \`\`\`xml
-  <mermaid id="retry-flow"><![CDATA[
+  <mermaid id="retry-flow">
   flowchart LR
-    A["收到请求<br/>校验参数"] --> B{"通过？"}
-    B -->|通过| C["处理请求"]
-    B -->|拒绝| D["返回错误"]
-  ]]></mermaid>
+    A["收到请求&lt;br/&gt;校验参数"] --&gt; B{"通过？"}
+    B --&gt;|通过| C["处理请求"]
+    B --&gt;|拒绝| D["返回错误"]
+  </mermaid>
   \`\`\`
 - \`<math display="block">\\int_0^1 x^2 dx</math>\`
 - \`<alert type="note|tip|important|warning|caution"><p>...</p></alert>\` 用于所在章节的提示或风险。
@@ -64,7 +65,7 @@ const NODES_GUIDE = `# LiteXML 节点速查表
 const CHARTS_GUIDE = `# <chart> ChartSpec 完整规范（注意使用 series[].key！）
 
 \`\`\`xml
-<chart><![CDATA[{
+<chart>{
   "version": 1,
   "type": "bar",
   "title": "各区域 P99 延迟对比",
@@ -84,7 +85,7 @@ const CHARTS_GUIDE = `# <chart> ChartSpec 完整规范（注意使用 series[].k
     { "region": "Virginia", "before": 390, "after": 214 }
   ],
   "source": "PulseWatch 灰度观测"
-}]]></chart>
+}</chart>
 \`\`\`
 
 硬约束：
@@ -97,7 +98,7 @@ const WORKFLOW_GUIDE = `# 文档增量修改与协同闭环工作流
 
 1. **从文件起稿和发布**
    - 新长文调用 \`artifact_create\`，传顶层 \`kind: "document"\`、\`title\` 和短 \`outline\`。
-   - 用宿主文件工具把正文写到 \`draftXmlPath\`，从 \`xmlPath\` 读取已发布正文与块 ID。
+   - 用宿主文件工具把完整的 \`<doc>...</doc>\` 写到 \`draftXmlPath\`，从 \`xmlPath\` 读取已发布正文与块 ID。
    - 用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布一组可读内容。用返回的 \`rev\` 继续。收到版本冲突时先读取并合并最新版本。
 2. **Block ID 守则**
    - 新建文档块时可省略 \`id\`，由引擎分配稳定 \`blockId\`。

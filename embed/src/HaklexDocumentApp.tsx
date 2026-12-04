@@ -14,6 +14,7 @@ import {
   RubyRenderer,
 } from '@haklex/rich-editor/renderers';
 import { ChartBlockRenderer, ChartEditNode } from '@haklex/rich-ext-chart';
+import { CodeSnippetEditNode } from '@haklex/rich-ext-code-snippet/edit';
 import { StepsEditNode, StepsRenderer } from '@haklex/rich-ext-steps';
 import {
   WhiteboardConfigProvider,
@@ -34,7 +35,7 @@ import { CodeBlockEditRenderer } from '@haklex/rich-renderer-codeblock';
 import { ImageEditRenderer } from '@haklex/rich-renderer-image';
 import { HaklexMermaidDiagram } from './HaklexMermaidDiagram';
 import { getDocumentCommentBlockIds } from '../../src/shared/document-comments.js';
-import { escapeXmlText, normalizeDocCalloutType, parseXmlFragment, preserveUneditedDocXml, type XmlNode } from '../../src/shared/doc-xml.js';
+import { normalizeDocCalloutType, normalizeXmlForLitexml, preserveUneditedDocXml } from '../../src/shared/doc-xml.js';
 import type { BannerRendererProps, MermaidRendererProps } from '@haklex/rich-editor/renderers';
 import { MessageSquare, MessageSquarePlus } from 'lucide-react';
 import {
@@ -64,34 +65,6 @@ interface AskSummaryItem {
   blockId: string;
   askId: string;
   chosen?: string;
-}
-
-function normalizeXmlForLitexml(xml: string): string {
-  let trimmed = xml.trim();
-  if (!trimmed) return '<doc><p></p></doc>';
-  if (trimmed.includes('<![CDATA[') && /<mermaid[\s>]/i.test(trimmed)) {
-    // Haklex's Mermaid reader scans markup within a raw body, including CDATA.
-    const diagrams: XmlNode[] = [];
-    const collect = (nodes: (XmlNode | string)[]) => {
-      for (const node of nodes) {
-        if (typeof node === 'string') continue;
-        if (node.tag === 'mermaid') {
-          if (node.rawInner.includes('<![CDATA[')) diagrams.push(node);
-        } else {
-          collect(node.children);
-        }
-      }
-    };
-    collect(parseXmlFragment(trimmed));
-    for (const node of diagrams.reverse()) {
-      const close = node.rawOuter.lastIndexOf('</');
-      const start = node.offset + close - node.rawInner.length;
-      const code = node.children.filter((part) => typeof part === 'string').join('');
-      trimmed = trimmed.slice(0, start) + escapeXmlText(code) + trimmed.slice(node.offset + close);
-    }
-  }
-  if (/^<doc[\s>]/i.test(trimmed)) return trimmed;
-  return `<doc>\n${trimmed}\n</doc>`;
 }
 
 const ROOT_INLINE_TYPES = new Set(['dsh-ref', 'dsh-ask', 'dsh-pending', 'footnote']);
@@ -555,7 +528,7 @@ export const HaklexDocumentApp: React.FC<{
   );
 
   const extraNodes = useMemo(
-    () => [ChartEditNode, StepsEditNode, WhiteboardEditNode, ...dshExtraNodes],
+    () => [ChartEditNode, CodeSnippetEditNode, StepsEditNode, WhiteboardEditNode, ...dshExtraNodes],
     [],
   );
 

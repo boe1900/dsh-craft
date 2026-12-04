@@ -12,6 +12,7 @@
     "@haklex/rich-editor": "0.68.0",
     "@haklex/rich-editor-ui": "0.68.0",
     "@haklex/rich-ext-chart": "0.68.0",
+    "@haklex/rich-ext-code-snippet": "0.68.0",
     "@haklex/rich-ext-steps": "0.68.0",
     "@haklex/rich-ext-whiteboard": "0.68.0",
     "@haklex/rich-headless": "0.68.0",

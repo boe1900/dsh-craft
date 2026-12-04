@@ -191,7 +191,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- PPT 默认根据用户描述自由设计。用户选了内置模板时，用 `artifact_ppt_master` 创建并传入相应 `templateId`。简洁白底对应 `clean-white`，商务蓝对应 `business-blue`，深色科技对应 `dark-tech`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。\n\n- 用户明确要白板时，用 `artifact_create({kind:"whiteboard", title:"白板标题"})` 打开卡片并获取 Excalidraw 示例。用 DSH 的 `write` 将主画布写入返回的 `draftPath`，按返回的 `artifact_patch_whiteboard` 调用发布。需要多页时，每页写一份草稿，传独立的 `pageId` 和最新的 `snapshotRev`。修改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 用户选择 ppt-master 时，第一步用 `artifact_ppt_master({title:"演示标题"})` 初始化项目。材料齐全时，改写返回的封面草稿，用 `coverPublishArgs` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 `nativeChartsAndTables:true`。每完成一页，把 SVG 写入 `svgDir`，登记到 `rosterPath`，立即用上次返回的 `previewArgs` 更新同一份 PPT，再写下一页。所有页面完成后，用最新的 `publishArgs` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 `exportPptx:true`，直接交付返回的 `pptxPath`。\n- 长文档先用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 打开，再写 `draftXmlPath`，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="..."><![CDATA[...]]></mermaid>`，首行写真实图类型，后续各语句分行。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- PPT 默认根据用户描述自由设计。用户选了内置模板时，用 `artifact_ppt_master` 创建并传入相应 `templateId`。简洁白底对应 `clean-white`，商务蓝对应 `business-blue`，深色科技对应 `dark-tech`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。\n\n- 用户明确要白板时，用 `artifact_create({kind:"whiteboard", title:"白板标题"})` 打开卡片并获取 Excalidraw 示例。用 DSH 的 `write` 将主画布写入返回的 `draftPath`，按返回的 `artifact_patch_whiteboard` 调用发布。需要多页时，每页写一份草稿，传独立的 `pageId` 和最新的 `snapshotRev`。修改已有白板时，用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 用户选择 ppt-master 时，第一步用 `artifact_ppt_master({title:"演示标题"})` 初始化项目。材料齐全时，改写返回的封面草稿，用 `coverPublishArgs` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 `nativeChartsAndTables:true`。每完成一页，把 SVG 写入 `svgDir`，登记到 `rosterPath`，立即用上次返回的 `previewArgs` 更新同一份 PPT，再写下一页。所有页面完成后，用最新的 `publishArgs` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 `exportPptx:true`，直接交付返回的 `pptxPath`。\n- 长文档先用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 打开，再把完整正文写入 `draftXmlPath`，用一个 `<doc>...</doc>` 根包住全文，用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="...">...</mermaid>`，首行写真实图类型，后续各语句分行。代码与图表正文中的字面量 `&`、`<`、`>` 用 XML 实体转义。不要加 Markdown 围栏。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -280,18 +280,6 @@ function parseXmlFragment(xml) {
     let i = 0;
     const len = xml.length;
     while(i < len){
-        if (xml.startsWith('<!--', i)) {
-            const end = xml.indexOf('-->', i + 4);
-            i = -1 === end ? len : end + 3;
-            continue;
-        }
-        if (xml.startsWith('<![CDATA[', i)) {
-            const end = xml.indexOf(']]>', i + 9);
-            const cdata = -1 === end ? xml.slice(i + 9) : xml.slice(i + 9, end);
-            pushNode(cdata);
-            i = -1 === end ? len : end + 3;
-            continue;
-        }
         const lt = xml.indexOf('<', i);
         if (-1 === lt) {
             const txt = decodeXmlEntities(xml.slice(i));
@@ -301,6 +289,17 @@ function parseXmlFragment(xml) {
         if (lt > i) {
             const txt = decodeXmlEntities(xml.slice(i, lt));
             if (txt) pushNode(txt);
+        }
+        if (xml.startsWith('<!--', lt)) {
+            const end = xml.indexOf('-->', lt + 4);
+            i = -1 === end ? len : end + 3;
+            continue;
+        }
+        if (xml.startsWith('<![CDATA[', lt)) {
+            const end = xml.indexOf(']]>', lt + 9);
+            pushNode(-1 === end ? xml.slice(lt + 9) : xml.slice(lt + 9, end));
+            i = -1 === end ? len : end + 3;
+            continue;
         }
         if (xml.startsWith('</', lt)) {
             const closeMatch = xml.slice(lt).match(/^<\/([A-Za-z_][A-Za-z0-9_:-]*)\s*>/);
@@ -4896,10 +4895,10 @@ function markOrphanedComments(artifact) {
         };
     });
 }
-const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`（结构稳定后，用 `document` 嵌入引用：`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>`）\n   - 单个交互组件调参 → `html`；演示演讲 → `slides`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>`。有适用于全文的公告或评审状态时，可在标题附近加 `<banner type="note"><p>评审中</p></banner>`。\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或嵌入式白板 `<ref whiteboard="..." frame="..." embed="true" />`（**禁止**用代码块画 ASCII 框图）\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **纯文本转义**：正文中出现 `<` / `&` 需转义为 `&lt;` / `&amp;`；代码与 JSON（`<codeblock>`、`<chart>`、`<mermaid>`）优先使用 `<![CDATA[...]]>`。';
-const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts"><![CDATA[...]]></codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.ts" lang="ts"><![CDATA[...]]></file></code-snippet>`\n- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。CDATA 内直接写箭头和标签，标签中的换行可写 `<br/>`。发布返回 `E_MERMAID_PARSE` 时按块 ID 修图。\n  ```xml\n  <mermaid id="retry-flow"><![CDATA[\n  flowchart LR\n    A["收到请求<br/>校验参数"] --\x3e B{"通过？"}\n    B --\x3e|通过| C["处理请求"]\n    B --\x3e|拒绝| D["返回错误"]\n  ]]></mermaid>\n  ```\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>` 用于所在章节的提示或风险。\n- `<banner type="note|tip|important|warning|caution"><p>...</p></banner>` 用于全文公告或状态，适合放在标题附近。两者默认均为 `note`。\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
-const CHARTS_GUIDE = '# <chart> ChartSpec 完整规范（注意使用 series[].key！）\n\n```xml\n<chart><![CDATA[{\n  "version": 1,\n  "type": "bar",\n  "title": "各区域 P99 延迟对比",\n  "subtitle": "采样窗口：最近 7 天",\n  "x": "region",\n  "xLabel": "边缘区域",\n  "series": [\n    { "key": "before", "label": "改造前" },\n    { "key": "after", "label": "改造后" }\n  ],\n  "highlight": "after",\n  "format": { "unit": "ms", "compact": true, "decimals": 0 },\n  "y": { "min": 0, "max": 450 },\n  "refs": [{ "y": 280, "label": "SLA 红线" }],\n  "data": [\n    { "region": "Tokyo", "before": 312, "after": 148 },\n    { "region": "Virginia", "before": 390, "after": 214 }\n  ],\n  "source": "PulseWatch 灰度观测"\n}]]></chart>\n```\n\n硬约束：\n1. `series` 每项必须写 **`"key"`**（严禁写成 `"field"`），最多 6 个系列。\n2. `type` 支持 `bar` / `line` / `area` / `pie` / `scatter`；`pie` 最多 6 行且数值非负。\n3. `data` 每行必须包含 `x` 字段与所有 `series[].key`，数值必须为纯数字或 `null`（单位放 `format.unit`）。\n4. `highlight` 必须是某个 `series[].key`（或饼图切片名），不能填 `data` 里的分类值。';
-const WORKFLOW_GUIDE = '# 文档增量修改与协同闭环工作流\n\n1. **从文件起稿和发布**\n   - 新长文调用 `artifact_create`，传顶层 `kind: "document"`、`title` 和短 `outline`。\n   - 用宿主文件工具把正文写到 `draftXmlPath`，从 `xmlPath` 读取已发布正文与块 ID。\n   - 用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布一组可读内容。用返回的 `rev` 继续。收到版本冲突时先读取并合并最新版本。\n2. **Block ID 守则**\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 收到用户反馈时，调用 `artifact_get({artifactId, view:"feedback"})` 获取 `snapshotRev`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 `artifact_patch_doc` 的 `ops`。需要额外上下文时按块 ID 从 `xmlPath` 读取。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n3. **问询（Ask）与批注闭环**\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，将 `replyToComments: [{commentId, reply}]` 放在同一次 `artifact_patch_doc` 调用中。已落实的选择用 `noteAsks: [{blockId, askId}]` 记录。只需答复时调用 `artifact_resolve_comments`。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。';
+const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`（结构稳定后，用 `document` 嵌入引用：`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>`）\n   - 单个交互组件调参 → `html`；演示演讲 → `slides`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>`。有适用于全文的公告或评审状态时，可在标题附近加 `<banner type="note"><p>评审中</p></banner>`。\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或嵌入式白板 `<ref whiteboard="..." frame="..." embed="true" />`（**禁止**用代码块画 ASCII 框图）\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **根元素**：草稿文件用一个 `<doc>...</doc>` 包住全部标题和正文。\n   - **纯文本转义**：正文、代码、Mermaid 与 JSON 中的字面量 `&`、`<`、`>` 分别写成 `&amp;`、`&lt;`、`&gt;`。';
+const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts">if (a &lt; b) warn();</codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.xml" lang="xml">&lt;p&gt;示例&lt;/p&gt;</file></code-snippet>`\n- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。箭头 `--\x3e` 写成 `--&gt;`，标签内的换行写成 `&lt;br/&gt;`。发布返回 `E_MERMAID_PARSE` 时按块 ID 修图。\n  ```xml\n  <mermaid id="retry-flow">\n  flowchart LR\n    A["收到请求&lt;br/&gt;校验参数"] --&gt; B{"通过？"}\n    B --&gt;|通过| C["处理请求"]\n    B --&gt;|拒绝| D["返回错误"]\n  </mermaid>\n  ```\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>` 用于所在章节的提示或风险。\n- `<banner type="note|tip|important|warning|caution"><p>...</p></banner>` 用于全文公告或状态，适合放在标题附近。两者默认均为 `note`。\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 跨产物引用与嵌入式白板：\n  `<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>`\n  `<ref document="other-doc" block="blk-id" />`、`<ref slides="deck-1" />`\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
+const CHARTS_GUIDE = '# <chart> ChartSpec 完整规范（注意使用 series[].key！）\n\n```xml\n<chart>{\n  "version": 1,\n  "type": "bar",\n  "title": "各区域 P99 延迟对比",\n  "subtitle": "采样窗口：最近 7 天",\n  "x": "region",\n  "xLabel": "边缘区域",\n  "series": [\n    { "key": "before", "label": "改造前" },\n    { "key": "after", "label": "改造后" }\n  ],\n  "highlight": "after",\n  "format": { "unit": "ms", "compact": true, "decimals": 0 },\n  "y": { "min": 0, "max": 450 },\n  "refs": [{ "y": 280, "label": "SLA 红线" }],\n  "data": [\n    { "region": "Tokyo", "before": 312, "after": 148 },\n    { "region": "Virginia", "before": 390, "after": 214 }\n  ],\n  "source": "PulseWatch 灰度观测"\n}</chart>\n```\n\n硬约束：\n1. `series` 每项必须写 **`"key"`**（严禁写成 `"field"`），最多 6 个系列。\n2. `type` 支持 `bar` / `line` / `area` / `pie` / `scatter`；`pie` 最多 6 行且数值非负。\n3. `data` 每行必须包含 `x` 字段与所有 `series[].key`，数值必须为纯数字或 `null`（单位放 `format.unit`）。\n4. `highlight` 必须是某个 `series[].key`（或饼图切片名），不能填 `data` 里的分类值。';
+const WORKFLOW_GUIDE = '# 文档增量修改与协同闭环工作流\n\n1. **从文件起稿和发布**\n   - 新长文调用 `artifact_create`，传顶层 `kind: "document"`、`title` 和短 `outline`。\n   - 用宿主文件工具把完整的 `<doc>...</doc>` 写到 `draftXmlPath`，从 `xmlPath` 读取已发布正文与块 ID。\n   - 用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布一组可读内容。用返回的 `rev` 继续。收到版本冲突时先读取并合并最新版本。\n2. **Block ID 守则**\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 收到用户反馈时，调用 `artifact_get({artifactId, view:"feedback"})` 获取 `snapshotRev`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 `artifact_patch_doc` 的 `ops`。需要额外上下文时按块 ID 从 `xmlPath` 读取。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n3. **问询（Ask）与批注闭环**\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，将 `replyToComments: [{commentId, reply}]` 放在同一次 `artifact_patch_doc` 调用中。已落实的选择用 `noteAsks: [{blockId, askId}]` 记录。只需答复时调用 `artifact_resolve_comments`。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。';
 function getDocumentGuide(topic = 'all') {
     switch(topic){
         case 'overview':
@@ -5010,7 +5009,7 @@ const TEMPLATE_MARKER = 'craft-template.json';
 const TEMPLATE_PAGE = '01_blank.svg';
 const PAGE_STYLE_ATTR = /^(?:fill(?:-.+)?|stroke(?:-.+)?|color|opacity|visibility)$/;
 const PAGE_TEXT_ATTR = /^(?:font-.+|text-anchor|letter-spacing|word-spacing)$/;
-const PPT_MASTER_GUIDE = 'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.\nWhen the brief is complete, use one outline from the brief, adapt the cover in coverPath, set the SVG lang and call coverPublishArgs as soon as the cover is saved. Start the remaining pages after the cover preview.\nRequest the upstream references for the remaining pages in one call. Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Read the upstream Skill only when you need additional capabilities. Use the returned pythonPath for upstream scripts, including icon_sync.py for project-local icons.\nSave each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.\nAfter saving each complete page and its roster entry, immediately call artifact_ppt_master with the latest previewArgs before starting the next page. This updates the same artifact with all pages written so far. If the revision changed, read the latest snapshotRev with artifact_get and retry.\nFor editable charts or tables, author the upstream native-data markers and set nativeChartsAndTables:true. After all pages are previewed, use the latest publishArgs to run the final check and publish the full deck. Fix any reported blocking issues in their source pages and retry the same call. For a requested PPTX file, add exportPptx:true to that call and deliver the returned pptxPath. Otherwise export on demand from the Craft menu.\nFor revisions, use artifact_get with view:"feedback", edit the affected source pages and republish with replyToComments.';
+const PPT_MASTER_GUIDE = 'Start a new Craft Quick Generate deck with artifact_ppt_master({title:"…"}). This initializes the project and returns a cover SVG draft and exact coverPublishArgs.\nWhen the brief is complete, adapt coverSvg using the template instructions in this result when present. Save it to coverPath with the SVG lang set, then call artifact_ppt_master with coverPublishArgs. Start the remaining pages after the cover preview.\nWhen a page needs an upstream reference, request it through artifact_ppt_master({references:[…]}). Choose chart for SVG charts, native-data for editable chart/table metadata and flow for diagrams. Use the returned pythonPath for optional scripts such as icon_sync.py for project-local icons.\nSave each page in svgDir with a zero-padded filename. Add each filename and stable page ID to rosterPath. Keep the ID when renaming a file. Use notes/<svg-stem>.md for speaker notes.\nAfter saving each complete page and its roster entry, immediately call artifact_ppt_master with the latest previewArgs before starting the next page. This updates the same artifact with all pages written so far. If the revision changed, read the latest snapshotRev with artifact_get and retry.\nFor editable charts or tables, author the upstream native-data markers and set nativeChartsAndTables:true. After all pages are previewed, use the latest publishArgs to run the final check and publish the full deck. Fix any reported blocking issues in their source pages and retry the same call. For a requested PPTX file, add exportPptx:true to that call and deliver the returned pptxPath. Otherwise export on demand from the Craft menu.\nFor revisions, use artifact_get with view:"feedback", edit the affected source pages and republish with replyToComments.';
 const PPT_MASTER_REFERENCE_TOPICS = [
     'chart',
     'native-data',
@@ -5248,10 +5247,12 @@ async function prepareTemplateYaml(executable) {
 }
 async function preparePptMasterProject(workspaceDir, title, aspectRatio, templateId) {
     if (templateId && '16:9' !== aspectRatio) throw new Error('Built-in PPT templates use the 16:9 canvas.');
+    const templateRoot = templateId ? node_path.resolve(node_path.dirname(fileURLToPath(import.meta.url)), '../../templates/ppt-master', templateId) : void 0;
+    const templateSpecText = templateRoot ? (await promises.readFile(node_path.join(templateRoot, 'templates', 'design_spec.md'), 'utf8')).trim() : void 0;
     const runtime = await getPptMasterRuntime();
     const skill = node_path.dirname(runtime.skillPath);
     let yamlPath;
-    if (templateId) {
+    if (templateRoot) {
         yamlSetup ??= prepareTemplateYaml(runtime.pythonPath).catch((cause)=>{
             yamlSetup = void 0;
             throw new Error('Could not prepare PyYAML for PPT templates. ' + String(cause), {
@@ -5290,13 +5291,12 @@ async function preparePptMasterProject(workspaceDir, title, aspectRatio, templat
         is43 ? 'ppt43' : 'ppt169',
         '--quick-generate'
     ]);
-    if (templateId) try {
-        const templatesRoot = node_path.resolve(node_path.dirname(fileURLToPath(import.meta.url)), '../../templates/ppt-master');
+    if (templateRoot) try {
         await python(runtime.pythonPath, [
             node_path.join(skill, "scripts", 'apply_template.py'),
             projectDir,
             '--root',
-            node_path.join(templatesRoot, templateId)
+            templateRoot
         ], 90000, yamlPath ? {
             ...process.env,
             PYTHONPATH: yamlPath
@@ -5323,7 +5323,8 @@ async function preparePptMasterProject(workspaceDir, title, aspectRatio, templat
         rosterPath,
         ...templateId ? {
             templateId,
-            templateSpecPath: node_path.join(projectDir, 'templates', 'design_spec.deck.' + templateId + '.md')
+            templateSpecPath: node_path.join(projectDir, 'templates', 'design_spec.deck.' + templateId + '.md'),
+            templateSpecText
         } : {},
         coverPath: node_path.join(svgDir, coverFile),
         coverSvg: [
@@ -6216,12 +6217,18 @@ function registerCraftTools(ctx, resolveStore) {
                     additionalProperties: true
                 },
                 render: (_args, value)=>{
-                    const { referenceText, ...summary } = value;
+                    const { referenceText, templateSpecText, ...summary } = value;
                     return [
                         {
                             type: 'text',
                             text: JSON.stringify(summary, null, 2)
                         },
+                        ...'string' == typeof templateSpecText ? [
+                            {
+                                type: 'text',
+                                text: templateSpecText
+                            }
+                        ] : [],
                         ...'string' == typeof referenceText ? [
                             {
                                 type: 'text',
@@ -6265,7 +6272,7 @@ function registerCraftTools(ctx, resolveStore) {
                         ...project,
                         guide: PPT_MASTER_GUIDE,
                         ...input.templateId ? {
-                            templateGuide: 'Use the supplied cover draft and colors in templateSpecPath. Write ordinary 1280×720 SVG pages with transparent backgrounds and slide-local content. Craft applies the shared template when publishing, including the native PowerPoint master and blank layout.'
+                            templateGuide: 'Use the template instructions included in this result. Write 1280×720 SVG pages with transparent backgrounds and slide-local content. Craft applies the shared background and accent when publishing, including the PowerPoint master and blank layout.'
                         } : {},
                         coverPublishArgs: {
                             projectDir: project.projectDir,

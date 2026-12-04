@@ -5,7 +5,7 @@ Pure TypeScript [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek
 ## Install from npm
 
 ```bash
-dsh plugin --profile desktop add @cola1900/dsh-craft@0.9.0
+dsh plugin --profile desktop add @cola1900/dsh-craft@0.9.2
 ```
 
 Use `--profile web` for DSH Web. Restart the profile after installation. If you installed the older unscoped `dsh-craft`, remove it from the same profile with `dsh plugin --profile desktop remove dsh-craft` before installing the scoped package. Craft reads the existing `.dsh-artifacts` directory in each workspace.
@@ -28,7 +28,7 @@ Then restart your DSH profile.
 
 ## Install from a local package
 
-Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.1.tgz`, using the path to your package.
+Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.2.tgz`, using the path to your package.
 
 ## Features
 

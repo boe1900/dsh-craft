@@ -4,6 +4,7 @@ import '@haklex/rich-style-token/styles';
 import '@haklex/rich-editor-ui/style.css';
 import '@haklex/rich-editor/style.css';
 import '@haklex/rich-ext-chart/style.css';
+import '@haklex/rich-ext-code-snippet/style.css';
 import '@haklex/rich-ext-steps/style.css';
 import '@haklex/rich-ext-whiteboard/style.css';
 import '@haklex/rich-plugin-block-handle/style.css';

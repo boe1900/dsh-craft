@@ -439,9 +439,10 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       output: {
         schema: { type: 'object', additionalProperties: true },
         render: (_args, value) => {
-          const { referenceText, ...summary } = value;
+          const { referenceText, templateSpecText, ...summary } = value;
           return [
             { type: 'text', text: JSON.stringify(summary, null, 2) },
+            ...(typeof templateSpecText === 'string' ? [{ type: 'text' as const, text: templateSpecText }] : []),
             ...(typeof referenceText === 'string' ? [{ type: 'text' as const, text: referenceText }] : []),
           ];
         },
@@ -469,7 +470,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           const project = await preparePptMasterProject(store.workspaceDir, input.title, input.aspectRatio, input.templateId);
           return {
             ...project, guide: PPT_MASTER_GUIDE,
-            ...(input.templateId ? { templateGuide: 'Use the supplied cover draft and colors in templateSpecPath. Write ordinary 1280×720 SVG pages with transparent backgrounds and slide-local content. Craft applies the shared template when publishing, including the native PowerPoint master and blank layout.' } : {}),
+            ...(input.templateId ? { templateGuide: 'Use the template instructions included in this result. Write 1280×720 SVG pages with transparent backgrounds and slide-local content. Craft applies the shared background and accent when publishing, including the PowerPoint master and blank layout.' } : {}),
             coverPublishArgs: {
               projectDir: project.projectDir, title: input.title, previewOnly: true,
               nativeChartsAndTables: retainedChartExport,

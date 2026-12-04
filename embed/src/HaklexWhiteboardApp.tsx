@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  convertSkeletons,
   createWhiteboardStore,
   exportToSvg,
   fitToContent,
@@ -13,7 +12,6 @@ import {
   zoomAt,
   type ToolType,
   type ExcalidrawElement,
-  type SkeletonElement,
   WhiteboardEditor,
 } from '@haklex/rich-ext-whiteboard/editor';
 import { WhiteboardConfigProvider } from '@haklex/rich-ext-whiteboard';
@@ -35,47 +33,7 @@ import {
   postToParent,
   type WhiteboardEmbedState,
 } from './bridge';
-
-function normalizeSceneInput(scene: Record<string, unknown> | undefined): Record<string, unknown> {
-  if (!scene) return { type: 'excalidraw', version: 2, elements: [] };
-  const rawList = Array.isArray((scene as { elements?: unknown[] }).elements)
-    ? ((scene as { elements: Array<Record<string, unknown>> }).elements ?? [])
-    : [];
-  if (rawList.length === 0) return scene;
-
-  const fullElements: ExcalidrawElement[] = [];
-  const skeletonCandidates: SkeletonElement[] = [];
-
-  for (const item of rawList) {
-    const hasCoreMetrics =
-      typeof item.seed === 'number' &&
-      typeof item.strokeWidth === 'number' &&
-      typeof item.roughness === 'number' &&
-      typeof item.opacity === 'number' &&
-      !(item.type !== 'text' && typeof item.text === 'string' && !Array.isArray(item.boundElements));
-
-    if (hasCoreMetrics) {
-      fullElements.push(item as unknown as ExcalidrawElement);
-    } else {
-      const skel: Record<string, unknown> = { ...item };
-      if (skel.type !== 'text' && typeof skel.text === 'string' && !skel.label) {
-        skel.label = { text: skel.text };
-        delete skel.text;
-      }
-      skeletonCandidates.push(skel as unknown as SkeletonElement);
-    }
-  }
-
-  if (skeletonCandidates.length === 0) {
-    return scene;
-  }
-
-  const converted = convertSkeletons(skeletonCandidates, fullElements);
-  return {
-    ...scene,
-    elements: [...fullElements, ...converted.created],
-  };
-}
+import { normalizeSceneInput } from './whiteboardScene';
 
 export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({ state }) => {
   const pages: EmbedWhiteboardPage[] = useMemo(() => {
@@ -170,9 +128,19 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
 
   useEffect(() => {
     if (state.location?.pageId === activePage.id) return;
-    const raf = requestAnimationFrame(fit);
+    const raf = requestAnimationFrame(() => {
+      const frame = state.focusFrameId && store.getState().elements.find((element) =>
+        element.id === state.focusFrameId && !element.isDeleted &&
+        (element.type === 'frame' || element.type === 'magicframe'),
+      );
+      if (!frame) {
+        fit();
+        return;
+      }
+      store.setState({ viewport: fitToContent(getElementBounds(frame), store.getState().canvasSize, 42) });
+    });
     return () => cancelAnimationFrame(raf);
-  }, [store]);
+  }, [store, state.focusFrameId]);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRemoteSceneRef = useRef({ store, json: JSON.stringify(activePage.scene) });

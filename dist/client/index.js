@@ -12256,7 +12256,7 @@ const DocumentView = ({ artifact, payload, standalone, commentPanelOpen, focused
         mergedWhiteboards,
         colorScheme
     ]);
-    const handleOpenRef = async (artifactId, rawKind)=>{
+    const handleOpenRef = async (artifactId, rawKind, frameId)=>{
         const matchedRef = blocks.flatMap((b)=>b.refs ?? []).find((r)=>r.artifactId === artifactId);
         const candidateKind = matchedRef?.targetKind ?? rawKind;
         const validKind = candidateKind === 'slides' || candidateKind === 'artboard' || candidateKind === 'html' || candidateKind === 'document' || candidateKind === 'whiteboard' || candidateKind === 'verify' ? candidateKind : undefined;
@@ -12264,7 +12264,7 @@ const DocumentView = ({ artifact, payload, standalone, commentPanelOpen, focused
         if (onOpenReferencedArtifact && validKind) {
             const opened = await onOpenReferencedArtifact([
                 artifactId
-            ], validKind);
+            ], validKind, frameId);
             if (opened) return;
         }
         if (wbScene) {
@@ -12329,7 +12329,7 @@ const DocumentView = ({ artifact, payload, standalone, commentPanelOpen, focused
                 break;
             case 'OPEN_REF':
                 if (typeof msg.artifactId === 'string') {
-                    void handleOpenRef(msg.artifactId, typeof msg.targetKind === 'string' ? msg.targetKind : undefined);
+                    void handleOpenRef(msg.artifactId, typeof msg.targetKind === 'string' ? msg.targetKind : undefined, typeof msg.frameId === 'string' ? msg.frameId : undefined);
                 }
                 break;
         }
@@ -23534,7 +23534,7 @@ const HtmlTweaksPanel = ({ schema, values, onChange, onReset })=>{
 
 
 
-const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, location, onToggleComments, onChangePage, onRequestComment, onOpenComment, onTogglePinMode })=>{
+const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, location, focusFrameId, onToggleComments, onChangePage, onRequestComment, onOpenComment, onTogglePinMode })=>{
     const latest = (0,external_react_namespaceObject.useRef)({
         onCommitEdit,
         rev: artifact.rev
@@ -23559,6 +23559,7 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, location, on
             pages: payload.pages,
             activePageId: location?.pageId ?? payload.activePageId,
             location,
+            focusFrameId,
             scene: payload.scene,
             comments: artifact.comments,
             pinMode,
@@ -23570,6 +23571,7 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, location, on
         payload.pages,
         payload.activePageId,
         location,
+        focusFrameId,
         payload.scene,
         artifact.comments,
         pinMode,
@@ -23654,10 +23656,18 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, location, on
 
 
 
-const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = false, standalone = false, audienceSlideIndex, onClose, onExpandModal })=>{
+const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = false, standalone = false, audienceSlideIndex, whiteboardFrameId, onClose, onExpandModal })=>{
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
     const [history, setHistory] = (0,external_react_namespaceObject.useState)([]);
     const [autoWhiteboards, setAutoWhiteboards] = (0,external_react_namespaceObject.useState)({});
+    const [linkedWhiteboard, setLinkedWhiteboard] = (0,external_react_namespaceObject.useState)();
+    const linkedWhiteboardDialog = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        const dialog = linkedWhiteboardDialog.current;
+        if (linkedWhiteboard && dialog && !dialog.open) dialog.showModal();
+    }, [
+        linkedWhiteboard
+    ]);
     (0,external_react_namespaceObject.useEffect)(()=>{
         setActiveArtifactId(initialArtifactId);
         setHistory([]);
@@ -23702,20 +23712,30 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         setActiveArtifactId(nextId);
     };
     const referenceRequest = (0,external_react_namespaceObject.useRef)(0);
-    (0,external_react_namespaceObject.useEffect)(()=>()=>{
+    (0,external_react_namespaceObject.useEffect)(()=>{
+        setLinkedWhiteboard(undefined);
+        return ()=>{
             referenceRequest.current += 1;
-        }, [
+        };
+    }, [
         activeArtifactId,
         client
     ]);
-    const openDocumentReference = async (ids, kind)=>{
+    const openDocumentReference = async (ids, kind, frameId)=>{
         const request = ++referenceRequest.current;
         for (const id of ids){
             try {
                 const target = await client.getArtifact(id);
                 if (request !== referenceRequest.current) return true;
                 if (target.payload.kind === kind) {
-                    navigateToArtifact(target.id);
+                    if (kind === 'whiteboard') {
+                        setLinkedWhiteboard({
+                            id: target.id,
+                            frameId
+                        });
+                    } else {
+                        navigateToArtifact(target.id);
+                    }
                     return true;
                 }
             } catch  {
@@ -23904,6 +23924,7 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                 return /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(WhiteboardView, {
                     artifact: art,
                     location: whiteboardLocation,
+                    focusFrameId: whiteboardFrameId,
                     onChangePage: ()=>setWhiteboardLocation(undefined),
                     onToggleComments: toggleCommentList,
                     payload: art.payload,
@@ -24299,6 +24320,21 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                 role: "status",
                 className: "adk-slides-feedback-status",
                 children: submitMessage
+            }),
+            linkedWhiteboard && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("dialog", {
+                ref: linkedWhiteboardDialog,
+                className: "adk-modal-window adk-linked-whiteboard",
+                "aria-label": "引用白板",
+                onClose: ()=>setLinkedWhiteboard(undefined),
+                onClick: (event)=>{
+                    if (event.target === event.currentTarget) event.currentTarget.close();
+                },
+                children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(WorkspaceSurface, {
+                    client: client,
+                    artifactId: linkedWhiteboard.id,
+                    whiteboardFrameId: linkedWhiteboard.frameId,
+                    onClose: ()=>linkedWhiteboardDialog.current?.close()
+                }, `${linkedWhiteboard.id}:${linkedWhiteboard.frameId ?? ''}`)
             })
         ]
     });
@@ -26241,6 +26277,16 @@ html.dark {
   flex-direction: column;
   overflow: hidden;
   position: relative;
+}
+
+.adk-linked-whiteboard {
+  padding: 0;
+  width: calc(100% - clamp(24px, 5vw, 72px));
+  height: calc(100% - clamp(24px, 7vh, 72px));
+}
+
+.adk-linked-whiteboard::backdrop {
+  background: rgba(12, 13, 16, 0.42);
 }
 
 .adk-modal-sidebar {

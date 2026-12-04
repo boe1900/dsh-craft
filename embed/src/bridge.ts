@@ -57,6 +57,7 @@ export interface WhiteboardEmbedState {
   comments: EmbedCommentPin[];
   pinMode: boolean;
   location?: { pageId: string; commentId: string };
+  focusFrameId?: string;
   theme: 'light' | 'dark';
 }
 
@@ -73,7 +74,7 @@ export type EmbedToParentMessage =
   | { source: 'dsh-craft-embed'; type: 'DISMISS_COMMENTS' }
   | { source: 'dsh-craft-embed'; type: 'OPEN_COMMENT'; commentId: string; blockId?: string }
   | { source: 'dsh-craft-embed'; type: 'DOC_COMMENT_POSITION'; commentId: string; point: { x: number; y: number } | null }
-  | { source: 'dsh-craft-embed'; type: 'OPEN_REF'; artifactId: string; targetKind?: string }
+  | { source: 'dsh-craft-embed'; type: 'OPEN_REF'; artifactId: string; targetKind?: string; frameId?: string }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SCENE_UPDATE'; pageId: string; scene: Record<string, unknown> }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_SELECT_PAGE'; pageId: string }
   | { source: 'dsh-craft-embed'; type: 'WHITEBOARD_ADD_PAGE'; pageId: string; name: string }

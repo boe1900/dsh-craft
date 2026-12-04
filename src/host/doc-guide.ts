@@ -4,13 +4,13 @@ const OVERVIEW_GUIDE = `# Document 写作核心规范（Haklex LiteXML + Artidec
 
 1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**
    - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → \`document\`
-   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → \`whiteboard\`（结构稳定后，用 \`document\` 嵌入引用：\`<p><ref whiteboard="slug" frame="f1" embed="true" /></p>\`）
+   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → \`whiteboard\`。说明已有结构时，可在 \`document\` 中嵌入同工作区的白板。
    - 单个交互组件调参 → \`html\`；演示演讲 → \`slides\`
 
 2. **高表现力文档结构节奏**
    - \`<h1>\` 标题 → 简洁导语 \`<p>\`。有适用于全文的公告或评审状态时，可在标题附近加 \`<banner type="note"><p>评审中</p></banner>\`。
    - 按模块分节 \`<h2>\` / \`<h3>\`：每节先给结论，再按“最适合读者理解”的方式选块：
-     - 关系与时序 → \`<mermaid>\` 或嵌入式白板 \`<ref whiteboard="..." frame="..." embed="true" />\`（**禁止**用代码块画 ASCII 框图）
+     - 关系与时序 → \`<mermaid>\` 或用 \`<ref whiteboard="..." embed="true" />\` 嵌入白板（**禁止**用代码块画 ASCII 框图）。
      - 数值对比/趋势 → \`<chart>\`（\`ChartSpec\` JSON）
      - 精确属性/阈值矩阵 → \`<table>\`（\`<th><p>...</p></th>\`）
      - 有序多块步骤 → \`<steps><step title="...">...</step></steps>\`（标题不带序号，渲染器自动编号）
@@ -56,9 +56,9 @@ const NODES_GUIDE = `# LiteXML 节点速查表
 ## DSH Craft 协同标签
 - 决策提问（推荐写在 \`<p>\` 内）：
   \`<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>\`
-- 跨产物引用与嵌入式白板：
-  \`<p><ref whiteboard="arch-map" frame="f-main" embed="true">核心架构白板</ref></p>\`
-  \`<ref document="other-doc" block="blk-id" />\`、\`<ref slides="deck-1" />\`
+- 白板引用使用当前工作区里实际存在的产物 ID。复用 \`artifact_create\` 返回的 \`artifactId\`。只知道标题时，读 \`.dsh-artifacts/whiteboard/*/meta.json\` 核对标题和目录 ID。找不到目标时，向用户确认或保留 \`<pending>\`。
+- 白板正文预览用独立段落 \`<p><ref whiteboard="白板ID" embed="true">架构图</ref></p>\`。加 \`frame="Frame元素ID"\` 可预览当前画布中的某个 Frame。用 \`artifact_get\` 的 \`view:"feedback"\` 找到页面源文件并检查元素 ID。嵌入整页时省略 \`frame\`，\`main\` 是主画布的页 ID。
+- 只需链接时省略 \`embed\`。用 \`<ref document="文档ID" />\`、\`<ref slides="幻灯片ID" />\` 或 \`<ref html="HTML产物ID" />\` 链接同工作区的其他产物。
 - 待补全占位：
   \`<pending intent="待补充真实压测指标与回滚验证输出" />\``;
 

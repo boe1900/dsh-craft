@@ -11,6 +11,7 @@ export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式产物
 - 创建 HTML 或幻灯片时，用 \`artifact_create\` 的顶层 \`kind\` 和 \`title\` 打开卡片并获取格式和 \`draftPath\`。用宿主文件工具写草稿，按返回的发布调用传 \`sourceFile\` 和 \`snapshotRev\`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 \`sourceFile\`。
 - 用户选择 ppt-master 时，第一步用 \`artifact_ppt_master({title:"演示标题"})\` 初始化项目。材料齐全时，改写返回的封面草稿，用 \`coverPublishArgs\` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 \`nativeChartsAndTables:true\`。每完成一页，把 SVG 写入 \`svgDir\`，登记到 \`rosterPath\`，立即用上次返回的 \`previewArgs\` 更新同一份 PPT，再写下一页。所有页面完成后，用最新的 \`publishArgs\` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 \`exportPptx:true\`，直接交付返回的 \`pptxPath\`。
 - 长文档先用 \`artifact_create\` 的顶层 \`kind:"document"\`、\`title\` 和短 \`outline\` 打开，再把完整正文写入 \`draftXmlPath\`，用一个 \`<doc>...</doc>\` 根包住全文，用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布。格式按需查 \`artifact_doc_guide\`。Mermaid 用一块 \`<mermaid id="...">...</mermaid>\`，首行写真实图类型，后续各语句分行。代码与图表正文中的字面量 \`&\`、\`<\`、\`>\` 用 XML 实体转义。不要加 Markdown 围栏。
+- 文档引用同工作区白板时，用真实 \`artifactId\` 写 \`<p><ref whiteboard="白板ID" embed="true">白板名称</ref></p>\`。只有标题时先在 \`.dsh-artifacts/whiteboard/*/meta.json\` 确认目标。需要只链接时省略 \`embed\`。
 - 收到反馈时用 \`artifact_get({artifactId, view:"feedback"})\` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。`;
 
 export function registerCraftPrompt(ctx: Context): void {

@@ -24,7 +24,7 @@ interface DocumentViewProps {
     onOpenComment: (commentId: string, blockId?: string) => void;
     onCommentPosition: (position: DocumentCommentPosition) => void;
     onDismissComments: () => void;
-    onOpenReferencedArtifact?: (ids: string[], kind: Artifact['payload']['kind']) => Promise<boolean>;
+    onOpenReferencedArtifact?: (ids: string[], kind: Artifact['payload']['kind'], frameId?: string) => Promise<boolean>;
 }
 export declare const DocumentView: React.FC<DocumentViewProps>;
 export {};

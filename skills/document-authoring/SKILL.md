@@ -27,7 +27,7 @@ Read [node recipes](./references/nodes-and-recipes.md) or call `artifact_doc_gui
 | Audience presentation with speaker notes | `slides` | Deck with layouts, step reveals, and notes |
 
 **Whiteboard -> Document synergy**:
-- Sketch on a `whiteboard` while boxes and arrows are the open question; once settled, write a `document` that explains the tradeoffs and embeds the whiteboard via `<p><ref whiteboard="<slug>" frame="<frameId>" embed="true" /></p>`.
+- Once the whiteboard is settled, write a `document` that explains the tradeoffs and embeds it via `<p><ref whiteboard="board-id" embed="true">Architecture</ref></p>`. Use the actual `artifactId` from creation. If only the title is known, match it in the current workspace's `.dsh-artifacts/whiteboard/*/meta.json` and use the corresponding directory ID.
 - Explaining an **existing** architecture -> `document` (with `<mermaid>` and/or embedded `<ref whiteboard=... embed="true"/>`). Working one out visually together -> `whiteboard`.
 - Same topic: update in place (`artifact_patch_doc`). New topic: create a new kebab-case slug `id`.
 
@@ -37,7 +37,7 @@ Read [node recipes](./references/nodes-and-recipes.md) or call `artifact_doc_gui
 
 Do not write a wall of paragraphs. Match each piece of information to the highest-signal block:
 
-- **Relationships / flows / sequence** -> `<mermaid>` (clean flowchart / sequenceDiagram / stateDiagram-v2) OR embedded `<ref whiteboard="..." frame="..." embed="true" />`. Never draw ASCII box diagrams inside `<codeblock>`, and never generate fake screenshots of text.
+- **Relationships / flows / sequence** -> `<mermaid>` (clean flowchart / sequenceDiagram / stateDiagram-v2) or embed an existing board with `<ref whiteboard="board-id" embed="true" />`. Add `frame` only when targeting an actual Frame element on the board's current page. Omit `embed` for a link chip.
 - **Comparing numbers across categories / before-after / time** -> `<chart>`; static tables only when exact lookup numbers matter.
 - **Exact attributes, API fields, status matrices** -> `<table>` (`<tr>` with `<th><p>...</p></th>` / `<td><p>...</p></td>`).
 - **Ordered multi-block procedure (commands + explanation)** -> `<steps>` with `<step title="...">` (omit manual numbering in titles; renderer numbers them). Short single-line items -> `<ol>`.

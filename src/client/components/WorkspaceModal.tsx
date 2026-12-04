@@ -30,6 +30,7 @@ export interface WorkspaceSurfaceProps {
   compact?: boolean;
   standalone?: boolean;
   audienceSlideIndex?: number;
+  whiteboardFrameId?: string;
   onClose?: () => void;
   onExpandModal?: () => void;
 }
@@ -40,12 +41,20 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   compact = false,
   standalone = false,
   audienceSlideIndex,
+  whiteboardFrameId,
   onClose,
   onExpandModal,
 }) => {
   const [activeArtifactId, setActiveArtifactId] = useState(initialArtifactId);
   const [history, setHistory] = useState<string[]>([]);
   const [autoWhiteboards, setAutoWhiteboards] = useState<Record<string, unknown>>({});
+  const [linkedWhiteboard, setLinkedWhiteboard] = useState<{ id: string; frameId?: string }>();
+  const linkedWhiteboardDialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = linkedWhiteboardDialog.current;
+    if (linkedWhiteboard && dialog && !dialog.open) dialog.showModal();
+  }, [linkedWhiteboard]);
 
   useEffect(() => {
     setActiveArtifactId(initialArtifactId);
@@ -99,16 +108,23 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   };
 
   const referenceRequest = useRef(0);
-  useEffect(() => () => { referenceRequest.current += 1; }, [activeArtifactId, client]);
+  useEffect(() => {
+    setLinkedWhiteboard(undefined);
+    return () => { referenceRequest.current += 1; };
+  }, [activeArtifactId, client]);
 
-  const openDocumentReference = async (ids: string[], kind: Artifact['payload']['kind']) => {
+  const openDocumentReference = async (ids: string[], kind: Artifact['payload']['kind'], frameId?: string) => {
     const request = ++referenceRequest.current;
     for (const id of ids) {
       try {
         const target = await client.getArtifact(id);
         if (request !== referenceRequest.current) return true;
         if (target.payload.kind === kind) {
-          navigateToArtifact(target.id);
+          if (kind === 'whiteboard') {
+            setLinkedWhiteboard({ id: target.id, frameId });
+          } else {
+            navigateToArtifact(target.id);
+          }
           return true;
         }
       } catch {
@@ -306,6 +322,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             key={art.id}
             artifact={art}
             location={whiteboardLocation}
+            focusFrameId={whiteboardFrameId}
             onChangePage={() => setWhiteboardLocation(undefined)}
             onToggleComments={toggleCommentList}
             payload={art.payload}
@@ -611,6 +628,26 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       </div>
 
       {submitMessage && <div role="status" className="adk-slides-feedback-status">{submitMessage}</div>}
+
+      {linkedWhiteboard && (
+        <dialog
+          ref={linkedWhiteboardDialog}
+          className="adk-modal-window adk-linked-whiteboard"
+          aria-label="引用白板"
+          onClose={() => setLinkedWhiteboard(undefined)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) event.currentTarget.close();
+          }}
+        >
+          <WorkspaceSurface
+            key={`${linkedWhiteboard.id}:${linkedWhiteboard.frameId ?? ''}`}
+            client={client}
+            artifactId={linkedWhiteboard.id}
+            whiteboardFrameId={linkedWhiteboard.frameId}
+            onClose={() => linkedWhiteboardDialog.current?.close()}
+          />
+        </dialog>
+      )}
 
     </div>
   );

@@ -14,7 +14,7 @@
 | Exact attribute / status matrix | `<table>` (`<th><p>...</p></th>`) | `<grid>` / Markdown pipe tables |
 | Multi-column editorial cards | `<grid cols="2" gap="20px"><cell>...</cell></grid>` | `<table>` |
 | Flow / sequence / state diagram | `<mermaid>` | ASCII art in `<codeblock>` |
-| Rich spatial diagram / multi-page board | `whiteboard` artifact + `<p><ref whiteboard="..." frame="..." embed="true"/></p>` | `<mermaid>` when layout needs freehand positioning |
+| Rich spatial diagram / multi-page board | `whiteboard` artifact + `<p><ref whiteboard="board-id" embed="true"/></p>` | `<mermaid>` when layout needs freehand positioning |
 | Numbered multi-block procedure | `<steps><step title="...">...</step></steps>` | `<ol>` |
 | Short ordered list / checklist | `<ol>` / `<ul type="check">` | `<steps>` |
 | Collapsible secondary logs / config | `<details summary="...">...</details>` | inline `<spoiler>` |
@@ -156,11 +156,12 @@ Place a banner near the title when the whole document has a status or announceme
   </ask>
 </p>
 
-<!-- Embedded live whiteboard preview in its own paragraph -->
-<p><ref whiteboard="pulsewatch-topology" frame="f-pipeline" embed="true">核心链路拓扑</ref></p>
-
-<!-- Inline links to other artifacts or sections -->
+<!-- Use an existing whiteboard ID from the current workspace -->
+<p><ref whiteboard="pulsewatch-topology" embed="true">核心链路拓扑</ref></p>
+<p>打开 <ref whiteboard="pulsewatch-topology">原白板</ref>。</p>
 
 <!-- Explicit placeholder while draft is incomplete -->
 <pending intent="待补充 50k QPS 下的内存占用压测表" />
 ```
+
+To embed one region, add the ID of a Frame element on the current page. Use the page source returned by `artifact_get` with `view: "feedback"` to find the Frame. Omit `frame` for a full-page preview. `main` is a page ID.

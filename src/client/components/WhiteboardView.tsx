@@ -12,6 +12,7 @@ interface WhiteboardViewProps {
   payload: WhiteboardPayload;
   pinMode: boolean;
   location?: { pageId: string; commentId: string };
+  focusFrameId?: string;
   onToggleComments: () => void;
   onChangePage: () => void;
   onCommitEdit: (mutation: UserEditOperation['mutation'], expectedRev?: number) => Promise<Artifact | null>;
@@ -26,6 +27,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   pinMode,
   onCommitEdit,
   location,
+  focusFrameId,
   onToggleComments,
   onChangePage,
   onRequestComment,
@@ -56,6 +58,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
       pages: payload.pages,
       activePageId: location?.pageId ?? payload.activePageId,
       location,
+      focusFrameId,
       scene: payload.scene,
       comments: artifact.comments,
       pinMode,
@@ -68,6 +71,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
       payload.pages,
       payload.activePageId,
       location,
+      focusFrameId,
       payload.scene,
       artifact.comments,
       pinMode,

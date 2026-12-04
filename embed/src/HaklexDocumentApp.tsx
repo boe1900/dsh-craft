@@ -512,8 +512,8 @@ export const HaklexDocumentApp: React.FC<{
 
   const actionCallbacks = useMemo(
     () => ({
-      onOpenRef: (artifactId: string, targetKind?: string) =>
-        postToParent({ source: 'dsh-craft-embed', type: 'OPEN_REF', artifactId, targetKind }),
+      onOpenRef: (artifactId: string, targetKind?: string, frameId?: string) =>
+        postToParent({ source: 'dsh-craft-embed', type: 'OPEN_REF', artifactId, targetKind, frameId }),
       onSelectAsk: (blockId: string, askId: string, chosenValue: string) =>
         postToParent({
           source: 'dsh-craft-embed',
@@ -523,8 +523,9 @@ export const HaklexDocumentApp: React.FC<{
           chosenValue,
         }),
       autoWhiteboards: state.autoWhiteboards,
+      theme: state.theme,
     }),
-    [state.autoWhiteboards],
+    [state.autoWhiteboards, state.theme],
   );
 
   const extraNodes = useMemo(

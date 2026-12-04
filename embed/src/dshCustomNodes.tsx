@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import {
   DecoratorNode,
   type DOMExportOutput,
@@ -10,13 +10,15 @@ import {
   type Spread,
 } from 'lexical';
 import { createDefaultRegistry, type LitexmlRegistry } from '@haklex/rich-litexml';
-import { WhiteboardDisplayRenderer } from '@haklex/rich-ext-whiteboard';
+import { Scene, type ExcalidrawScene } from '@haklex/rich-ext-whiteboard/scene';
 import { ArrowUpRight, Clock } from 'lucide-react';
+import { normalizeSceneInput } from './whiteboardScene';
 
 export interface DshDocActionCallbacks {
-  onOpenRef: (artifactId: string, targetKind?: string) => void;
+  onOpenRef: (artifactId: string, targetKind?: string, frameId?: string) => void;
   onSelectAsk: (blockId: string, askId: string, value: string) => void;
   autoWhiteboards?: Record<string, Record<string, unknown>>;
+  theme?: 'light' | 'dark';
 }
 
 const defaultCallbacks: DshDocActionCallbacks = {
@@ -42,61 +44,53 @@ export interface DshRefPayload {
 export type SerializedDshRefNode = Spread<DshRefPayload, SerializedLexicalNode>;
 
 function buildWhiteboardFrameSnapshot(
-  scene: Record<string, unknown>,
+  source: Record<string, unknown>,
   frameId?: string,
-): string {
-  if (!frameId || !Array.isArray(scene.elements)) {
-    return JSON.stringify(scene);
-  }
-  const elements = scene.elements as Array<Record<string, unknown>>;
-  const frameEl = elements.find((el) => el.id === frameId && el.type === 'frame' && !el.isDeleted);
-  if (!frameEl) return JSON.stringify(scene);
+) {
+  const scene = normalizeSceneInput(source);
+  const elements = Array.isArray(scene.elements) ? scene.elements as ExcalidrawScene['elements'] : [];
+  const frame = frameId && elements.find((element) =>
+    element.id === frameId && (element.type === 'frame' || element.type === 'magicframe') && !element.isDeleted,
+  );
+  if (!frame) return { scene: { ...scene, elements }, frameId: undefined };
 
   const scoped = elements.filter(
     (el) => !el.isDeleted && (el.id === frameId || el.frameId === frameId),
   );
-  if (scoped.length === 0) return JSON.stringify(scene);
-  return JSON.stringify({ ...scene, elements: scoped });
+  return {
+    scene: { ...scene, elements: scoped },
+    frameId: frame.id,
+  };
 }
 
 function RefChipView({ payload }: { payload: DshRefPayload }) {
-  const { onOpenRef, autoWhiteboards } = useContext(DshDocActionContext);
+  const { onOpenRef, autoWhiteboards, theme } = useContext(DshDocActionContext);
   const label = payload.label || `${payload.targetKind}/${payload.artifactId}`;
   const wbScene =
     payload.embed && payload.targetKind === 'whiteboard'
       ? autoWhiteboards?.[payload.artifactId]
       : undefined;
 
-  if (wbScene) {
-    const snapshot = buildWhiteboardFrameSnapshot(wbScene, payload.frame);
+  const preview = useMemo(
+    () => wbScene ? buildWhiteboardFrameSnapshot(wbScene, payload.frame) : undefined,
+    [wbScene, payload.frame],
+  );
+
+  if (preview) {
     return (
-      <span
+      <button
+        type="button"
         className="dsh-embedded-wb"
+        aria-label={`打开白板：${label}`}
+        title="打开白板"
         contentEditable={false}
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenRef(payload.artifactId, payload.targetKind, preview.frameId);
+        }}
       >
-        <span className="dsh-embedded-wb-bar">
-          <span className="dsh-embedded-wb-title">
-            <span>{payload.label || payload.artifactId}</span>
-            {payload.frame && <span className="dsh-badge">{payload.frame}</span>}
-          </span>
-          <button
-            type="button"
-            className="dsh-btn"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onOpenRef(payload.artifactId, payload.targetKind);
-            }}
-          >
-            <ArrowUpRight size={12} />
-            <span>打开白板</span>
-          </button>
-        </span>
-        <span className="dsh-embedded-wb-stage">
-          <WhiteboardDisplayRenderer snapshot={snapshot} />
-        </span>
-      </span>
+        <Scene scene={preview.scene} theme={theme} style={{ height: 'auto' }} />
+      </button>
     );
   }
 
@@ -108,7 +102,7 @@ function RefChipView({ payload }: { payload: DshRefPayload }) {
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        onOpenRef(payload.artifactId, payload.targetKind);
+        onOpenRef(payload.artifactId, payload.targetKind, payload.frame);
       }}
     >
       <ArrowUpRight size={12} />

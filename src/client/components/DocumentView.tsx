@@ -33,6 +33,7 @@ interface DocumentViewProps {
   onOpenReferencedArtifact?: (
     ids: string[],
     kind: Artifact['payload']['kind'],
+    frameId?: string,
   ) => Promise<boolean>;
 }
 
@@ -118,7 +119,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     ],
   );
 
-  const handleOpenRef = async (artifactId: string, rawKind?: string) => {
+  const handleOpenRef = async (artifactId: string, rawKind?: string, frameId?: string) => {
     const matchedRef = blocks
       .flatMap((b) => b.refs ?? [])
       .find((r) => r.artifactId === artifactId);
@@ -135,7 +136,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     const wbScene = mergedWhiteboards[artifactId];
 
     if (onOpenReferencedArtifact && validKind) {
-      const opened = await onOpenReferencedArtifact([artifactId], validKind);
+      const opened = await onOpenReferencedArtifact([artifactId], validKind, frameId);
       if (opened) return;
     }
 
@@ -200,6 +201,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           void handleOpenRef(
             msg.artifactId,
             typeof msg.targetKind === 'string' ? msg.targetKind : undefined,
+            typeof msg.frameId === 'string' ? msg.frameId : undefined,
           );
         }
         break;

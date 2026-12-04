@@ -9,6 +9,7 @@ interface WhiteboardViewProps {
         pageId: string;
         commentId: string;
     };
+    focusFrameId?: string;
     onToggleComments: () => void;
     onChangePage: () => void;
     onCommitEdit: (mutation: UserEditOperation['mutation'], expectedRev?: number) => Promise<Artifact | null>;

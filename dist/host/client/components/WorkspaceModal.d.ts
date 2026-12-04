@@ -6,6 +6,7 @@ export interface WorkspaceSurfaceProps {
     compact?: boolean;
     standalone?: boolean;
     audienceSlideIndex?: number;
+    whiteboardFrameId?: string;
     onClose?: () => void;
     onExpandModal?: () => void;
 }

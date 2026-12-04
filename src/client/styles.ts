@@ -446,6 +446,16 @@ html.dark {
   position: relative;
 }
 
+.adk-linked-whiteboard {
+  padding: 0;
+  width: calc(100% - clamp(24px, 5vw, 72px));
+  height: calc(100% - clamp(24px, 7vh, 72px));
+}
+
+.adk-linked-whiteboard::backdrop {
+  background: rgba(12, 13, 16, 0.42);
+}
+
 .adk-modal-sidebar {
   width: 310px;
   flex-shrink: 0;

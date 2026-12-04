@@ -20,6 +20,7 @@ import { makeDocumentOutline, readArtifactSource, readDocumentXml, validateArtif
 import { getPendingDocumentAsks } from './feedback.js';
 import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
 import type { ArtifactStore } from './store.js';
+import { layoutWhiteboardFlowchart, WhiteboardFlowchartSchema } from './whiteboard-flowchart.js';
 import { PPT_TEMPLATES, PPT_TEMPLATE_IDS } from '../shared/ppt-templates.js';
 import {
   getPptMasterRuntime,
@@ -127,7 +128,7 @@ const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON.
 }
 \`\`\`
 
-- Sketch the main path on page main. Place successive nodes in columns or rows with space for arrows and keep labels short. Use a named frame with children (element IDs) when part of the board needs its own boundary or document reference.
+- Publish the readable main path on page main first. Place successive nodes in columns or rows with space for arrows and keep labels short. Add notes and named frames with children (element IDs) in a later update if the requested diagram needs them.
 - For additional pages, write one scene per .excalidraw draft file. Publish each with artifact_patch_whiteboard, the same artifactId, a distinct pageId such as failover, and the rev from the previous publish as snapshotRev. Keep arrows and frame children on the same page.
 - Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
 - Read the diagnostics returned by publishing and use the page and element IDs to fix broken references or unintended layout problems. Publish the corrected page with the latest rev as snapshotRev.
@@ -171,6 +172,7 @@ const CreateArgsSchema = z.object({
   kind: z.enum(ACTIVE_ARTIFACT_KINDS).optional(),
   payload: z.unknown().optional(),
   sourceFile: z.string().min(1).optional(),
+  flowchart: WhiteboardFlowchartSchema.optional(),
   outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
   xmlFile: z.string().min(1).optional(),
 });
@@ -252,16 +254,41 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_create',
       description:
-        'Create an interactive Craft artifact and render its card. For a new whiteboard, call with {"kind":"whiteboard","title":"…"} to get the draft path and scene guide.',
+        'Create an interactive Craft artifact and render its card. For a whiteboard flowchart, pass kind:"whiteboard" and flowchart to lay out and publish it in one call. For a custom whiteboard layout, pass kind and title to get the draft path and scene guide.',
       parameters: {
         id: { type: 'string', description: 'Optional lowercase kebab-case slug id' },
         title: { type: 'string', required: true, description: 'Human-readable artifact title' },
-        kind: { type: 'string', enum: ACTIVE_ARTIFACT_KINDS, description: 'Artifact type. Set this when starting a draft or creating from a file.' },
+        kind: { type: 'string', enum: ACTIVE_ARTIFACT_KINDS, description: 'Artifact type. Set this when creating an artifact.' },
         payload: {
           oneOf: [{ type: 'object', additionalProperties: true }, { type: 'string' }],
           description: 'Optional legacy inline content as an object or a JSON-encoded object. Omit for drafts and file-based creation.',
         },
         sourceFile: { type: 'string', description: 'A saved index.html, scene.excalidraw, or deck.xml inside the workspace. Supply this when the native source already exists.' },
+        flowchart: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Auto-layout an editable whiteboard flowchart. Supply up to 40 nodes and 80 edges with short labels. Use either flowchart, sourceFile, or inline scene/pages.',
+          properties: {
+            nodes: {
+              type: 'array', required: true, items: {
+                type: 'object', additionalProperties: false, properties: {
+                  id: { type: 'string', required: true, description: 'Unique ID using letters, digits, underscores, or hyphens (1–40 characters).' },
+                  text: { type: 'string', required: true, description: 'Node label (1–80 characters).' },
+                  shape: { type: 'string', enum: ['rectangle', 'diamond', 'ellipse'], description: 'Defaults to rectangle. Use diamond for a decision.' },
+                },
+              },
+            },
+            edges: {
+              type: 'array', required: true, items: {
+                type: 'object', additionalProperties: false, properties: {
+                  from: { type: 'string', required: true, description: 'Source node ID.' },
+                  to: { type: 'string', required: true, description: 'Destination node ID.' },
+                  label: { type: 'string', description: 'Optional branch label (1–32 characters).' },
+                },
+              },
+            },
+          },
+        },
         outline: { type: 'array', items: { type: 'string' }, description: 'Document section headings to publish immediately as a draft with pending sections.' },
         xmlFile: { type: 'string', description: 'Local .xml source for a document, relative to the workspace or an absolute path within it. Use this for existing full text.' },
       },
@@ -305,6 +332,13 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         if (!artifactKind) throw new Error('Set kind to whiteboard, html, slides, or document.');
         const input: Record<string, unknown> = { ...inline, kind: artifactKind };
         if (input.pptMaster !== undefined) throw new Error('Use artifact_ppt_master to publish ppt-master slides.');
+        if (parsed.flowchart) {
+          if (artifactKind !== 'whiteboard') throw new Error('flowchart requires kind: "whiteboard".');
+          if (parsed.sourceFile || input.scene !== undefined || input.pages !== undefined) {
+            throw new Error('Provide either flowchart, sourceFile, or inline whiteboard content.');
+          }
+          input.scene = layoutWhiteboardFlowchart(parsed.flowchart);
+        }
         const store = await resolveStore(exec);
         if (parsed.outline || parsed.xmlFile) {
           if (input.kind !== 'document' || input.xml !== undefined || (parsed.outline && parsed.xmlFile)) {

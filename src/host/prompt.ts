@@ -6,7 +6,8 @@ export const CRAFT_PROMPT_SECTION = `## dsh-craft 交互式产物
 
 - PPT 默认根据用户描述自由设计。用户选了内置模板时，用 \`artifact_ppt_master\` 创建并传入相应 \`templateId\`。简洁白底对应 \`clean-white\`，商务蓝对应 \`business-blue\`，深色科技对应 \`dark-tech\`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。
 
-- 用户明确要白板时，用 \`artifact_create({kind:"whiteboard", title:"白板标题"})\` 打开卡片并获取 Excalidraw 示例。用 DSH 的 \`write\` 将主画布写入返回的 \`draftPath\`，按返回的 \`artifact_patch_whiteboard\` 调用发布。需要多页时，每页写一份草稿，传独立的 \`pageId\` 和最新的 \`snapshotRev\`。修改已有白板时，用 \`artifact_get({artifactId, view:"feedback"})\` 取路径和版本，再读对应页面，保留现有元素 ID 和用户编辑。
+- 普通流程图用 \`artifact_create({kind:"whiteboard", title, flowchart:{nodes, edges}})\` 直接排版并发布。节点填写 \`{id, text, shape?}\`，连线填写 \`{from, to, label?}\`。先让主流程和必要分支可读，按需再补分区、旁注或细节。
+- 自定义布局或多页白板用 \`artifact_create({kind:"whiteboard", title})\` 获取 Excalidraw 示例和 \`draftPath\`。用 DSH 的 \`write\` 写主画布，按返回的调用用 \`artifact_patch_whiteboard\` 先发布主画布。每个附加页用独立的 \`pageId\`、草稿和最新的 \`snapshotRev\`。修改已发布的白板时先用 \`artifact_get({artifactId, view:"feedback"})\` 取路径和版本，再读对应页面，保留已有元素 ID 和用户编辑。
 - 创建 HTML 或幻灯片时，用 \`artifact_create\` 的顶层 \`kind\` 和 \`title\` 打开卡片并获取格式和 \`draftPath\`。用宿主文件工具写草稿，按返回的发布调用传 \`sourceFile\` 和 \`snapshotRev\`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 \`sourceFile\`。
 - 用户选择 ppt-master 时，第一步用 \`artifact_ppt_master({title:"演示标题"})\` 初始化项目。材料齐全时，改写返回的封面草稿，用 \`coverPublishArgs\` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 \`nativeChartsAndTables:true\`。每完成一页，把 SVG 写入 \`svgDir\`，登记到 \`rosterPath\`，立即用上次返回的 \`previewArgs\` 更新同一份 PPT，再写下一页。所有页面完成后，用最新的 \`publishArgs\` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 \`exportPptx:true\`，直接交付返回的 \`pptxPath\`。
 - 长文档先用 \`artifact_create\` 的顶层 \`kind:"document"\`、\`title\` 和短 \`outline\` 打开，再把完整正文写入 \`draftXmlPath\`，用一个 \`<doc>...</doc>\` 根包住全文，用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布。格式按需查 \`artifact_doc_guide\`。Mermaid 用一块 \`<mermaid id="...">...</mermaid>\`，首行写真实图类型，后续各语句分行。代码与图表正文中的字面量 \`&\`、\`<\`、\`>\` 用 XML 实体转义。不要加 Markdown 围栏。

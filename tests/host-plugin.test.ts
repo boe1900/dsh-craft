@@ -277,6 +277,50 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
 
     const whiteboardTool = registeredTools.get('artifact_patch_whiteboard')!.execute;
     const feedbackTool = registeredTools.get('artifact_get')!.execute;
+    const flowchartArgs = {
+      id: 'flowchart-board', kind: 'whiteboard', title: 'Request flow',
+      flowchart: {
+        nodes: [
+          { id: 'receive', text: '收到请求' },
+          { id: 'verify', text: '证书有效？', shape: 'diamond' },
+          { id: 'accept', text: '继续连接', shape: 'ellipse' },
+          { id: 'reject', text: '中止连接' },
+        ],
+        edges: [
+          { from: 'receive', to: 'verify' },
+          { from: 'verify', to: 'accept', label: '是' },
+          { from: 'verify', to: 'reject', label: '否' },
+        ],
+      },
+    };
+    const diagram = await create(flowchartArgs, exec) as { sourcePath: string };
+    expect(diagram).toMatchObject({ kind: 'whiteboard', rev: 1, itemCount: 1, warnings: [] });
+    expect(diagram).not.toHaveProperty('guide');
+    const scene = JSON.parse(await fs.readFile(diagram.sourcePath, 'utf8'));
+    expect(scene).toMatchObject({ type: 'excalidraw', version: 2, elements: [
+      { id: 'node-receive', type: 'rectangle', label: { text: '收到请求' } },
+      { id: 'node-verify', type: 'diamond' },
+      { id: 'node-accept', type: 'ellipse' },
+      { id: 'node-reject', type: 'rectangle' },
+      { id: 'edge-1', type: 'arrow', start: { id: 'node-receive' }, end: { id: 'node-verify' } },
+      { id: 'edge-2', type: 'arrow', end: { id: 'node-accept' }, label: { text: '是' } },
+      { id: 'edge-3', type: 'arrow', end: { id: 'node-reject' }, label: { text: '否' } },
+    ] });
+    const [receive, verify, accept, reject] = scene.elements;
+    expect(verify.y).toBeGreaterThan(receive.y + receive.height);
+    expect(accept.y).toBeGreaterThan(verify.y + verify.height);
+    expect(Math.abs(accept.x - reject.x)).toBeGreaterThan(Math.min(accept.width, reject.width));
+    await expect(feedbackTool({ artifactId: flowchartArgs.id, view: 'feedback' }, exec))
+      .resolves.toMatchObject({ snapshotRev: 1, pages: [{ id: 'main', sourcePath: diagram.sourcePath }] });
+    await expect(create({ ...flowchartArgs, kind: 'html' }, exec)).rejects.toThrow('flowchart requires kind');
+    await expect(create({ ...flowchartArgs, sourceFile: diagram.sourcePath }, exec)).rejects.toThrow('either flowchart');
+    await expect(create({ ...flowchartArgs, payload: { scene } }, exec)).rejects.toThrow('either flowchart');
+    await expect(create({ ...flowchartArgs, flowchart: { ...flowchartArgs.flowchart, edges: [{ from: 'receive', to: 'missing' }] } }, exec))
+      .rejects.toThrow('must connect IDs listed in nodes');
+    const firstFlowNode = flowchartArgs.flowchart.nodes[0]!;
+    await expect(create({ ...flowchartArgs, flowchart: { nodes: [firstFlowNode, firstFlowNode], edges: [] } }, exec))
+      .rejects.toThrow('Duplicate flowchart node ID');
+
     const diagnosed = await create({ id: 'board-diagnostics', title: 'Diagnostics', kind: 'whiteboard', sourceFile: sceneFile }, exec) as { artifactId: string; rev: number; warnings: unknown[] };
     expect(diagnosed.warnings).toHaveLength(7);
     expect(diagnosed.warnings).toEqual(expect.arrayContaining([

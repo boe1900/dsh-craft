@@ -96,7 +96,8 @@ export const HaklexWhiteboardApp: React.FC<{ state: WhiteboardEmbedState }> = ({
   );
 
   const store = useMemo(
-    () => createWhiteboardStore(normalizedActiveScene, { sync: false }),
+    // Haklex notifies the save subscriber at the end of a drag in sync mode.
+    () => createWhiteboardStore(normalizedActiveScene, { sync: true }),
     // Re-create store cleanly when active artifact or page switches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.artifactId, activePage.id],

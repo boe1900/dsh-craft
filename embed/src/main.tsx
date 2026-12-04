@@ -1,3 +1,4 @@
+import { DialogStackProvider } from '@haklex/rich-editor-ui';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '@haklex/rich-style-token/styles';
@@ -24,6 +25,8 @@ import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <DialogStackProvider>
+      <App />
+    </DialogStackProvider>
   </React.StrictMode>,
 );

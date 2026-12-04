@@ -24524,6 +24524,12 @@ const ArtifactCard = ({ client, meta, phase, isError, onOpenInRightSidebar })=>{
 
 const CRAFT_RECIPES = [
     {
+        id: 'document',
+        title: 'Document 文档',
+        subtitle: '方案、报告与原文批注',
+        prompt: '请用 Craft Document 写一份文档。先发布简短大纲，再按需求补全正文并发布。'
+    },
+    {
         id: 'slides',
         title: 'PPT 演示文稿',
         subtitle: '逐页预览与 PPTX 导出',
@@ -24536,16 +24542,10 @@ const CRAFT_RECIPES = [
         prompt: '请用 Craft HTML Bench 制作并发布一个可交互的 HTML 页面。需要调节的参数用 @tweak 暴露。'
     },
     {
-        id: 'document',
-        title: 'Document 文档',
-        subtitle: '方案、报告与原文批注',
-        prompt: '请用 Craft Document 写一份文档。先发布简短大纲，再按需求补全正文并发布。'
-    },
-    {
         id: 'whiteboard',
         title: 'Whiteboard 白板',
         subtitle: '架构、流程与关系图',
-        prompt: '请用 Craft Whiteboard 绘制并发布一份 Excalidraw 白板，按内容组织元素和连线。'
+        prompt: '请用 Craft Whiteboard 绘制可编辑白板。普通流程图用节点和连线直接发布，先呈现主流程和必要分支，按需求补充细节。'
     }
 ];
 function buildRecipePrompt(recipe, requirements, templateId) {

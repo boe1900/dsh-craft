@@ -98,6 +98,25 @@ body,
   border-color: #18181b;
 }
 
+.dsh-haklex-editor .rcs-edit-container {
+  min-height: 40px;
+}
+
+.dsh-haklex-editor .rcs-header-actions {
+  margin-inline-start: 72px;
+}
+
+.dsh-haklex-editor .rcs-edit-overlay {
+  inset: 4px 44px auto auto;
+  height: 32px;
+  padding: 0;
+}
+
+.dsh-haklex-editor .rcs-edit-label {
+  opacity: 1;
+  padding: 4px 8px;
+}
+
 .dsh-diagram {
   position: relative;
   background-color: var(--dsh-surface-2);

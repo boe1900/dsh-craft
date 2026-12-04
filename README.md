@@ -5,7 +5,7 @@ Pure TypeScript [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek
 ## Install from npm
 
 ```bash
-dsh plugin --profile desktop add @cola1900/dsh-craft@0.9.2
+dsh plugin --profile desktop add @cola1900/dsh-craft@0.9.3
 ```
 
 Use `--profile web` for DSH Web. Restart the profile after installation. If you installed the older unscoped `dsh-craft`, remove it from the same profile with `dsh plugin --profile desktop remove dsh-craft` before installing the scoped package. Craft reads the existing `.dsh-artifacts` directory in each workspace.
@@ -28,7 +28,7 @@ Then restart your DSH profile.
 
 ## Install from a local package
 
-Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.2.tgz`, using the path to your package.
+Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.3.tgz`, using the path to your package.
 
 ## Features
 
@@ -41,7 +41,9 @@ Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Pa
 
 ## Author with native files
 
-For HTML, whiteboards, and slides, call `artifact_create` with top-level `kind` and `title` fields to open a draft card and get the format guide. Write to the returned `draftPath` with the host's file tools. Publish with the corresponding update tool using `sourceFile` and `snapshotRev`. An existing `index.html`, `scene.excalidraw`, or `deck.xml` can be passed as `sourceFile` when creating the artifact.
+For an editable whiteboard flowchart, call `artifact_create` with `kind: "whiteboard"`, `title`, and `flowchart: { nodes, edges }`. Each node has `id`, `text`, and an optional `shape` (`rectangle`, `diamond`, or `ellipse`). Each edge has `from`, `to`, and an optional `label`. Craft lays out and publishes the Excalidraw scene in one call.
+
+For HTML, custom whiteboard layouts, and slides, call `artifact_create` with top-level `kind` and `title` fields to open a draft card and get the format guide. Write to the returned `draftPath` with the host's file tools. Publish with the corresponding update tool using `sourceFile` and `snapshotRev`. An existing `index.html`, `scene.excalidraw`, or `deck.xml` can be passed as `sourceFile` when creating the artifact.
 
 ### Optional ppt-master engine
 

@@ -5,7 +5,7 @@ Pure TypeScript [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek
 ## Install from npm
 
 ```bash
-dsh plugin --profile desktop add @cola1900/dsh-craft@0.9.5
+dsh plugin --profile desktop add @cola1900/dsh-craft@0.9.6
 ```
 
 Use `--profile web` for DSH Web. Restart the profile after installation. If you installed the older unscoped `dsh-craft`, remove it from the same profile with `dsh plugin --profile desktop remove dsh-craft` before installing the scoped package. Craft reads the existing `.dsh-artifacts` directory in each workspace.
@@ -28,14 +28,14 @@ Then restart your DSH profile.
 
 ## Install from a local package
 
-Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.5.tgz`, using the path to your package.
+Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Packaging verifies the bundled upstream archives and downloads the pinned copies if needed. Copy the package to the target machine and install it with `dsh plugin --profile desktop add ./cola1900-dsh-craft-0.9.6.tgz`, using the path to your package.
 
 ## Features
 
 * **Native Cordis Plugin**: Runs directly inside DeepSeek Harness (`./host`, `./preset`, `./client`).
 * **Slides (PPT)**: 11 structured layouts, 1280×720 stage scaling with browser overflow diagnostics (`W_SLIDE_OVERFLOW`), drag-to-position `free` mode, 11 Look style tweaks, grouped Grid view, dual-screen Presenter Mode (`BroadcastChannel` slide/step/laser/ink sync), `.pptx` (`pptxgenjs`) & PDF, step-by-step PDF, and PNG export.
 * **HTML Bench**: Sandboxed iframe with form control persistence (`controlState`) and declarative parameter controls (`data-craft-tweaks`).
-* **Document**: Block-ID (`blockId`) incremental patching, Haklex rich-text editing, inline `<ask>` decisions, and cross-artifact `<ref>` chips.
+* **Document**: Block-ID (`blockId`) incremental patching, Haklex rich-text editing, inline `<ask>` decisions, cross-artifact `<ref>` chips, and PDF export.
 * **Whiteboard**: Haklex editor with multi-page Excalidraw scenes, anchored comments, and SVG or Excalidraw export.
 * **Human-Edit Protection & Unread Guard**: `pendingHumanChanges` ledger (`E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN`) and comment snapshot guard (`E_REJECT_OPEN`).
 

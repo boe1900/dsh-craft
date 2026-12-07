@@ -12056,6 +12056,94 @@ function useArtifactSync(client, artifactId, pollIntervalMs = 2000) {
     };
 }
 
+;// CONCATENATED MODULE: ./src/client/utils/exportDocumentPdf.ts
+async function exportDocumentPdf(frame, title, xml) {
+    const source = frame?.contentDocument;
+    const content = source?.querySelector('.rich-editor__content');
+    if (!source || !content) throw new Error('文档正在加载，请稍后再导出。');
+    if (document.getElementById('adk-print-root')) throw new Error('请先关闭当前打印窗口。');
+    const holder = document.createElement('div');
+    holder.id = 'adk-print-root';
+    holder.setAttribute('aria-hidden', 'true');
+    const shadow = holder.attachShadow({
+        mode: 'open'
+    });
+    for (const style of source.head.querySelectorAll('style'))shadow.append(style.cloneNode(true));
+    const article = document.importNode(content, true);
+    article.removeAttribute('contenteditable');
+    for (const details of article.querySelectorAll('details'))details.open = true;
+    const images = content.querySelectorAll('img');
+    for (const [index, copy] of [
+        ...article.querySelectorAll('img')
+    ].entries()){
+        const img = images[index];
+        const url = img.currentSrc || img.src;
+        if (!url) continue;
+        copy.removeAttribute('srcset');
+        copy.loading = 'eager';
+        copy.src = url;
+    }
+    const draft = new DOMParser().parseFromString(xml, 'application/xml');
+    for (const snippet of draft.querySelectorAll('code-snippet[id]')){
+        const id = snippet.getAttribute('id');
+        const block = article.querySelector(`[data-block-id="${CSS.escape(id)}"]`);
+        const files = snippet.querySelectorAll(':scope > file');
+        if (!block || files.length === 0) continue;
+        block.replaceChildren();
+        for (const file of files){
+            const filename = document.createElement('strong');
+            filename.textContent = file.getAttribute('name');
+            const code = document.createElement('pre');
+            code.textContent = file.textContent;
+            block.append(filename, code);
+        }
+    }
+    for (const chrome of article.querySelectorAll('.dsh-diagram-open, .rcs-copy-btn, .rcs-edit-overlay, [data-comment-action], button[aria-label="复制代码"], button[aria-label="Copy code"]'))chrome.remove();
+    const shell = document.createElement('div');
+    shell.className = 'dsh-embed-shell dsh-print-document';
+    shell.dataset.theme = content.closest('[data-theme]')?.getAttribute('data-theme') ?? 'light';
+    const layout = document.createElement('style');
+    layout.textContent = `
+    .dsh-print-document { display: block; min-height: 0; width: auto; print-color-adjust: exact; }
+    .dsh-print-document .rich-editor__content { box-sizing: border-box; padding: 0; max-width: none; }
+    .dsh-print-document h1, .dsh-print-document h2, .dsh-print-document h3 { break-after: avoid; }
+    .dsh-print-document pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .dsh-print-document table { max-width: 100%; }
+    .dsh-print-document th, .dsh-print-document td { overflow-wrap: anywhere; }
+    .dsh-print-document tr, .dsh-print-document .dsh-embedded-wb,
+    .dsh-print-document .rich-mermaid-wrapper, .dsh-print-document .rich-chart-wrapper { break-inside: avoid; }
+    .dsh-print-document img, .dsh-print-document svg { max-width: 100%; }
+  `;
+    shell.append(article);
+    shadow.append(layout, shell);
+    const pageStyle = document.createElement('style');
+    pageStyle.textContent = '@page { size: A4; margin: 15mm; }';
+    const previousTitle = document.title;
+    const cleanup = ()=>{
+        window.removeEventListener('afterprint', cleanup);
+        holder.remove();
+        pageStyle.remove();
+        document.title = previousTitle;
+    };
+    try {
+        document.head.append(pageStyle);
+        document.body.append(holder);
+        await Promise.all([
+            source.fonts.ready,
+            document.fonts.ready,
+            ...Array.from(article.querySelectorAll('img[src]'), (img)=>img.decode().catch(()=>{}))
+        ]);
+        document.title = title;
+        window.addEventListener('afterprint', cleanup, {
+            once: true
+        });
+        window.print();
+    } catch (error) {
+        cleanup();
+        throw error;
+    }
+}
+
 ;// CONCATENATED MODULE: ./src/client/components/HaklexEmbedFrame.tsx
 
 
@@ -23656,6 +23744,7 @@ const WhiteboardView = ({ artifact, payload, pinMode, onCommitEdit, location, fo
 
 
 
+
 const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = false, standalone = false, audienceSlideIndex, whiteboardFrameId, onClose, onExpandModal })=>{
     const [activeArtifactId, setActiveArtifactId] = (0,external_react_namespaceObject.useState)(initialArtifactId);
     const [history, setHistory] = (0,external_react_namespaceObject.useState)([]);
@@ -23764,6 +23853,9 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const [selectedBlockId, setSelectedBlockId] = (0,external_react_namespaceObject.useState)(null);
     const [submitting, setSubmitting] = (0,external_react_namespaceObject.useState)(false);
     const [submitMessage, setSubmitMessage] = (0,external_react_namespaceObject.useState)(null);
+    const [showDocumentExport, setShowDocumentExport] = (0,external_react_namespaceObject.useState)(false);
+    const [preparingDocumentPdf, setPreparingDocumentPdf] = (0,external_react_namespaceObject.useState)(false);
+    const [documentExportError, setDocumentExportError] = (0,external_react_namespaceObject.useState)();
     const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
     const isDesktop = typeof window !== 'undefined' && window.location.protocol === 'dsh-app:' || urlParams.has('dsh-desktop-mode') || typeof document !== 'undefined' && document.body?.hasAttribute('data-dsh-desktop-mode');
     const returnToWorkspace = standalone && urlParams.get('craft-back') === '1';
@@ -23792,6 +23884,8 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
         setRevealComment(undefined);
         setCommentPosition(undefined);
         setWhiteboardLocation(undefined);
+        setShowDocumentExport(false);
+        setDocumentExportError(undefined);
         if (artifact?.payload.kind === 'html') {
             const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
             const openComments = artifact.comments.filter((c)=>c.status === 'open').length;
@@ -23949,6 +24043,19 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
     const isHtml = artifact?.payload.kind === 'html';
     const isWhiteboard = artifact?.payload.kind === 'whiteboard';
     const supportsTweaks = artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
+    const runDocumentExport = async ()=>{
+        if (artifact?.payload.kind !== 'document') return;
+        setShowDocumentExport(false);
+        setDocumentExportError(undefined);
+        setPreparingDocumentPdf(true);
+        try {
+            await exportDocumentPdf(documentFrameRef.current, artifact.title, artifact.payload.xml);
+        } catch (error) {
+            setDocumentExportError(error instanceof Error ? error.message : String(error));
+        } finally{
+            setPreparingDocumentPdf(false);
+        }
+    };
     const submitButton = /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
         type: "button",
         className: "adk-btn adk-btn-primary adk-btn-sm",
@@ -24098,6 +24205,43 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                                 ]
                             }),
                             (slidesPayload || isDocument || isWhiteboard) && submitButton,
+                            isDocument && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("div", {
+                                className: "adk-document-export",
+                                onBlur: (event)=>{
+                                    if (!event.currentTarget.contains(event.relatedTarget)) setShowDocumentExport(false);
+                                },
+                                onKeyDown: (event)=>{
+                                    if (event.key === 'Escape' && showDocumentExport) {
+                                        event.stopPropagation();
+                                        event.currentTarget.querySelector('button')?.focus();
+                                        setShowDocumentExport(false);
+                                    }
+                                },
+                                children: [
+                                    /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsxs)("button", {
+                                        type: "button",
+                                        className: "adk-btn adk-btn-sm",
+                                        "aria-expanded": showDocumentExport,
+                                        disabled: preparingDocumentPdf,
+                                        onClick: ()=>setShowDocumentExport((open)=>!open),
+                                        children: [
+                                            /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)(IconDownload, {
+                                                size: 12
+                                            }),
+                                            preparingDocumentPdf ? '正在准备 PDF…' : '导出'
+                                        ]
+                                    }),
+                                    showDocumentExport && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                                        className: "adk-doc-card adk-doc-menu",
+                                        children: /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("button", {
+                                            type: "button",
+                                            className: "adk-btn adk-btn-ghost adk-btn-sm",
+                                            onClick: ()=>void runDocumentExport(),
+                                            children: "PDF 文档"
+                                        })
+                                    })
+                                ]
+                            }),
                             artifactLink && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("a", {
                                 href: artifactLink,
                                 target: "_blank",
@@ -24320,6 +24464,11 @@ const WorkspaceSurface = ({ client, artifactId: initialArtifactId, compact = fal
                 role: "status",
                 className: "adk-slides-feedback-status",
                 children: submitMessage
+            }),
+            isDocument && documentExportError && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("div", {
+                role: "alert",
+                className: "adk-slides-feedback-status",
+                children: documentExportError
             }),
             linkedWhiteboard && /*#__PURE__*/ (0,jsx_runtime_namespaceObject.jsx)("dialog", {
                 ref: linkedWhiteboardDialog,
@@ -27446,6 +27595,11 @@ html.dark {
   flex-shrink: 0;
   position: relative;
   margin-left: auto;
+}
+
+.adk-document-export {
+  position: relative;
+  z-index: 28;
 }
 
 .adk-doc-menu {

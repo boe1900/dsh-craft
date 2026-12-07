@@ -1615,6 +1615,11 @@ html.dark {
   margin-left: auto;
 }
 
+.adk-document-export {
+  position: relative;
+  z-index: 28;
+}
+
 .adk-doc-menu {
   position: absolute;
   top: calc(100% + 6px);

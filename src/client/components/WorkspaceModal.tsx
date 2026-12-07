@@ -4,6 +4,7 @@ import type { Artifact, CommentAnchor } from '../../shared/schema.js';
 import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { useArtifactSync } from '../hooks/useArtifactSync.js';
+import { exportDocumentPdf } from '../utils/exportDocumentPdf.js';
 import { renderBodyPortal } from '../utils/portal.js';
 import {
   IconArrowUpRight,
@@ -11,6 +12,7 @@ import {
   IconChevronLeft,
   IconClose,
   IconComment,
+  IconDownload,
   IconExpand,
   IconSliders,
   KindGlyph,
@@ -153,6 +155,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+  const [showDocumentExport, setShowDocumentExport] = useState(false);
+  const [preparingDocumentPdf, setPreparingDocumentPdf] = useState(false);
+  const [documentExportError, setDocumentExportError] = useState<string>();
   const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
   const isDesktop = (typeof window !== 'undefined' && window.location.protocol === 'dsh-app:') ||
     urlParams.has('dsh-desktop-mode') ||
@@ -182,6 +187,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     setRevealComment(undefined);
     setCommentPosition(undefined);
     setWhiteboardLocation(undefined);
+    setShowDocumentExport(false);
+    setDocumentExportError(undefined);
     if (artifact?.payload.kind === 'html') {
       const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
       const openComments = artifact.comments.filter((c) => c.status === 'open').length;
@@ -355,6 +362,19 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const isWhiteboard = artifact?.payload.kind === 'whiteboard';
   const supportsTweaks =
     artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
+  const runDocumentExport = async () => {
+    if (artifact?.payload.kind !== 'document') return;
+    setShowDocumentExport(false);
+    setDocumentExportError(undefined);
+    setPreparingDocumentPdf(true);
+    try {
+      await exportDocumentPdf(documentFrameRef.current, artifact.title, artifact.payload.xml);
+    } catch (error) {
+      setDocumentExportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPreparingDocumentPdf(false);
+    }
+  };
   const submitButton = (
     <button
       type="button"
@@ -450,6 +470,33 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           </button>
 
           {(slidesPayload || isDocument || isWhiteboard) && submitButton}
+
+          {isDocument && (
+            <div className="adk-document-export"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setShowDocumentExport(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && showDocumentExport) {
+                  event.stopPropagation();
+                  event.currentTarget.querySelector('button')?.focus();
+                  setShowDocumentExport(false);
+                }
+              }}>
+              <button type="button" className="adk-btn adk-btn-sm" aria-expanded={showDocumentExport}
+                disabled={preparingDocumentPdf} onClick={() => setShowDocumentExport((open) => !open)}>
+                <IconDownload size={12} />
+                {preparingDocumentPdf ? '正在准备 PDF…' : '导出'}
+              </button>
+              {showDocumentExport && (
+                <div className="adk-doc-card adk-doc-menu">
+                  <button type="button" className="adk-btn adk-btn-ghost adk-btn-sm" onClick={() => void runDocumentExport()}>
+                    PDF 文档
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {artifactLink && (
             <a
@@ -628,6 +675,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       </div>
 
       {submitMessage && <div role="status" className="adk-slides-feedback-status">{submitMessage}</div>}
+      {isDocument && documentExportError && (
+        <div role="alert" className="adk-slides-feedback-status">{documentExportError}</div>
+      )}
 
       {linkedWhiteboard && (
         <dialog

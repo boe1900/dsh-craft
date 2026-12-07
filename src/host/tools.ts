@@ -294,13 +294,16 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       },
       output: {
         schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => {
+        render: (args, value) => {
           const v = value as {
             artifactId: string; kind: string; title: string; rev: number; warnings?: DiagnosticItem[];
             xmlPath?: string; draftXmlPath?: string; sourcePath?: string; draftPath?: string; guide?: string;
           };
+          const documentSteps = args.outline?.length
+            ? `\nCopy the published outline to ${v.draftXmlPath}. Edit one section's <pending> at a time, keeping future placeholders. Publish each completed section with artifact_patch_doc using xmlFile and snapshotRev ${v.rev} for the first publish. Use the returned rev for the next section.`
+            : `\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.`;
           const paths = v.xmlPath
-            ? `\nPublished XML: ${v.xmlPath}\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.`
+            ? `\nPublished XML: ${v.xmlPath}${documentSteps}`
             : v.sourcePath ? `\nPublished source: ${v.sourcePath}` : '';
           const draftSteps = v.guide && v.draftPath && isSourceKind(v.kind)
             ? `\nUse DSH write with file_path=${JSON.stringify(v.draftPath)} and the draft source as content.\nThen call ${sourceKinds[v.kind].tool}(${JSON.stringify({ artifactId: v.artifactId, sourceFile: v.draftPath, snapshotRev: v.rev })}).`
@@ -637,7 +640,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_patch_doc',
       description:
-        'Patch Document blocks by blockId, or publish a saved LiteXML draft by workspace path and snapshotRev. Use xmlFile for long content.',
+        'Patch Document blocks by blockId, or publish the current saved LiteXML draft by workspace path and snapshotRev. Use xmlFile to publish each completed section or related batch while writing a long document.',
       parameters: {
         artifactId: { type: 'string', required: true },
         ops: { type: 'array', items: { type: 'json' }, description: 'Use for small edits. Replace: {op:"replace",block:{blockId,type,rawOuterXml}}. Keep the original ID in the block and its XML. Insert: {op:"insertAfter",afterBlockId,block}. Delete: {op:"delete",blockId}.' },

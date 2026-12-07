@@ -98,8 +98,8 @@ const WORKFLOW_GUIDE = `# 文档增量修改与协同闭环工作流
 
 1. **从文件起稿和发布**
    - 新长文调用 \`artifact_create\`，传顶层 \`kind: "document"\`、\`title\` 和短 \`outline\`。
-   - 用宿主文件工具把完整的 \`<doc>...</doc>\` 写到 \`draftXmlPath\`，从 \`xmlPath\` 读取已发布正文与块 ID。
-   - 用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布一组可读内容。用返回的 \`rev\` 继续。收到版本冲突时先读取并合并最新版本。
+   - 将 \`xmlPath\` 的大纲复制到 \`draftXmlPath\`。在同一份草稿里逐节用正文替换 \`<pending>\`，保留一个 \`<doc>...</doc>\` 根、已有块 ID 和后续章节的占位。
+   - 写完一节或一组紧密相关的章节后，立即用 \`artifact_patch_doc\` 的 \`xmlFile\` 和 \`snapshotRev\` 发布，文档会更新。用返回的 \`rev\` 继续下一节。收到版本冲突时先读取并合并最新版本。
 2. **Block ID 守则**
    - 新建文档块时可省略 \`id\`，由引擎分配稳定 \`blockId\`。
    - 收到用户反馈时，调用 \`artifact_get({artifactId, view:"feedback"})\` 获取 \`snapshotRev\`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 \`artifact_patch_doc\` 的 \`ops\`。需要额外上下文时按块 ID 从 \`xmlPath\` 读取。

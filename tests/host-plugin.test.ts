@@ -173,12 +173,22 @@ describe('Host plugin real Cordis integration and feedback wake loop', () => {
     const create = registeredTools.get('artifact_create')!.execute;
     const publish = registeredTools.get('artifact_patch_doc')!.execute;
     const start = await create({ id: 'fast-doc', title: 'A & B', payload: { kind: 'document' },
-      outline: ['Signals & limits'] }, exec) as { artifactId: string; rev: number; xmlPath: string; draftXmlPath: string };
-    expect(await fs.readFile(start.xmlPath, 'utf8')).toContain('<pending id="pending-1" intent="Signals &amp; limits"');
-    const draft = '<doc><h1 id="title">A &amp; B</h1><h2 id="section-1">Signals</h2><codeblock id="sample"><![CDATA[if (a < b && ready) { log("ok"); }]]></codeblock></doc>';
-    await fs.writeFile(start.draftXmlPath, draft);
+      outline: ['Signals & limits', 'Rollout'] }, exec) as { artifactId: string; rev: number; xmlPath: string; draftXmlPath: string };
+    const outlineXml = await fs.readFile(start.xmlPath, 'utf8');
+    const firstPending = '<pending id="pending-1" intent="Signals &amp; limits" />';
+    const secondPending = '<pending id="pending-2" intent="Rollout" />';
+    expect(outlineXml).toContain(firstPending);
+    const firstSection = outlineXml.replace(firstPending, '<codeblock id="sample"><![CDATA[if (a < b && ready) { log("ok"); }]]></codeblock>');
+    await fs.writeFile(start.draftXmlPath, firstSection);
     const patch = { artifactId: start.artifactId, xmlFile: start.draftXmlPath, snapshotRev: start.rev };
-    const published = await publish(patch, exec) as { rev: number };
+    const partial = await publish(patch, exec) as { rev: number };
+    expect(partial).toMatchObject({ rev: start.rev + 1, warnings: [{ code: 'W_DOC_PENDING', location: 'pending-2' }] });
+    expect(await fs.readFile(start.xmlPath, 'utf8')).toBe(firstSection);
+    expect(firstSection).toContain(secondPending);
+    const draft = firstSection.replace(secondPending, '<p id="rollout">Start with a pilot.</p>');
+    await fs.writeFile(start.draftXmlPath, draft);
+    const published = await publish({ ...patch, snapshotRev: partial.rev }, exec) as { rev: number };
+    expect(published).toMatchObject({ rev: partial.rev + 1, warnings: [] });
     expect(await fs.readFile(start.xmlPath, 'utf8')).toBe(draft);
     await expect(publish(patch, exec)).rejects.toThrow('changed');
     await expect(create({ id: 'fast-doc', title: 'Duplicate', payload: { kind: 'document' }, outline: ['Duplicate'] }, exec))

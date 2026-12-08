@@ -54,6 +54,7 @@ const REMOTE_DOC_TAG = 'craft-doc-publish';
 const BLOCK_ID_NORMALIZATION_TAG = 'block-id-normalization';
 const COMMENT_BUTTON_SIZE = 30;
 const COMMENT_BUTTON_GAP = 8;
+const HEADING_SCROLL_GAP = 12;
 
 interface HeadingItem {
   blockId: string;
@@ -144,6 +145,7 @@ function extractHeadingsAndAsks(
     walkAsks(child, blockId);
   });
 
+  if (headings[0]?.level === 1) headings.shift();
   return { headings, unansweredAsks };
 }
 
@@ -182,10 +184,13 @@ export const HaklexDocumentApp: React.FC<{
 
   const editorRef = useRef<LexicalEditor | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const headingJumpScrollY = useRef<number | null>(null);
   const markersRef = useRef<HTMLDivElement>(null);
   const lastCommittedXmlRef = useRef(state.xml);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const beforeEditXml = useRef<string | undefined>(undefined);
+  const outlineBaseLevel = headings.reduce((level, heading) => Math.min(level, heading.level), 6);
   const blockComments = useMemo(() => state.comments.filter((c) => c.anchor.kind === 'block'), [state.comments]);
   const focusedComment = blockComments.find((comment) => comment.id === state.focusedCommentId);
   const anchoredComments = useMemo(() => blockComments.filter((comment) => !comment.orphan)
@@ -224,11 +229,25 @@ export const HaklexDocumentApp: React.FC<{
     }
   }, [state.xml, registry]);
 
+  const findDocumentBlock = useCallback((blockId: string) =>
+    editorRef.current?.getRootElement()?.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`), []);
+
+  const scrollToBlock = useCallback((blockId: string) => {
+    const block = findDocumentBlock(blockId);
+    if (!block) return false;
+    const toolbarBottom = toolbarRef.current?.getBoundingClientRect().bottom ?? 0;
+    window.scrollBy({ top: block.getBoundingClientRect().top - toolbarBottom - HEADING_SCROLL_GAP, behavior: 'instant' });
+    headingJumpScrollY.current = null;
+    if (block.matches('h1, h2, h3, h4, h5, h6')) {
+      headingJumpScrollY.current = window.scrollY;
+      setActiveHeadingId(blockId);
+    }
+    return true;
+  }, [findDocumentBlock]);
+
   useEffect(() => {
-    if (!state.fragment || !editorRootReady) return;
-    const block = editorRef.current?.getRootElement()?.querySelector(`[data-block-id="${CSS.escape(state.fragment)}"]`);
-    block?.scrollIntoView({ block: 'start' });
-  }, [state.fragment, editorRootReady]);
+    if (state.fragment && editorRootReady) scrollToBlock(state.fragment);
+  }, [state.fragment, editorRootReady, scrollToBlock]);
 
   useEffect(() => {
     const root = activeEditor?.getRootElement();
@@ -325,8 +344,7 @@ export const HaklexDocumentApp: React.FC<{
     const reportPosition = () => {
       if (!focusedComment || !state.commentPanelOpen) return;
       const target = findCommentTarget(root, focusedComment.anchor, state.focusedCommentBlockId);
-      const toolbar = scrollRef.current?.querySelector('.dsh-embed-topbar');
-      const top = Math.max(0, toolbar?.getBoundingClientRect().bottom ?? 0);
+      const top = Math.max(0, toolbarRef.current?.getBoundingClientRect().bottom ?? 0);
       const bottom = document.documentElement.clientHeight;
       const rects = target?.element ? [target.element.getBoundingClientRect()]
         : target?.ranges.length ? target.ranges.flatMap((range) => [...range.getClientRects()])
@@ -384,10 +402,14 @@ export const HaklexDocumentApp: React.FC<{
 
   useEffect(() => {
     if (!activeEditor) return;
-    const unregister = activeEditor.registerUpdateListener(({ prevEditorState, dirtyElements, dirtyLeaves, tags }) => {
+    setHeadings(extractHeadingsAndAsks(activeEditor.getEditorState().toJSON()).headings);
+    const unregister = activeEditor.registerUpdateListener(({ editorState, prevEditorState, dirtyElements, dirtyLeaves, tags }) => {
+      if (tags.has(BLOCK_ID_NORMALIZATION_TAG)) {
+        setHeadings(extractHeadingsAndAsks(editorState.toJSON()).headings);
+        return;
+      }
       if (
         tags.has(REMOTE_DOC_TAG) ||
-        tags.has(BLOCK_ID_NORMALIZATION_TAG) ||
         (dirtyElements.size === 0 && dirtyLeaves.size === 0)
       ) return;
       beforeEditXml.current ??= serializeToXml(prevEditorState.toJSON(), registry);
@@ -416,16 +438,19 @@ export const HaklexDocumentApp: React.FC<{
     };
   }, [activeEditor, registry]);
 
-  const scrollToBlock = (blockId: string) => {
-    const el = scrollRef.current?.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setActiveHeadingId(blockId);
+  const navigateToBlock = (blockId: string) => {
+    if (!scrollToBlock(blockId)) return false;
+    postToParent({ source: 'dsh-craft-embed', type: 'DOC_FOCUS_BLOCK', blockId });
+    return true;
   };
 
   const handleScroll = useCallback(() => {
     const scroller = scrollRef.current;
     if (!scroller || headings.length === 0) return;
-    const topThreshold = 96;
+    // A heading near the end of the document may never reach the toolbar.
+    if (headingJumpScrollY.current === window.scrollY) return;
+    headingJumpScrollY.current = null;
+    const topThreshold = (toolbarRef.current?.getBoundingClientRect().bottom ?? 0) + HEADING_SCROLL_GAP + 1;
     let current = headings[0]!.blockId;
     for (const h of headings) {
       const el = scroller.querySelector(`[data-block-id="${CSS.escape(h.blockId)}"]`);
@@ -493,6 +518,16 @@ export const HaklexDocumentApp: React.FC<{
       return;
     }
     postToParent({ source: 'dsh-craft-embed', type: 'DISMISS_COMMENTS' });
+  };
+
+  const handleDocumentLink = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element) || window.getSelection()?.isCollapsed === false) return;
+    const blockId = event.target.closest('a[href^="#"]')?.getAttribute('href')?.slice(1);
+    if (!blockId || !findDocumentBlock(blockId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Let the editor finish scrolling the clicked caret into view first.
+    requestAnimationFrame(() => navigateToBlock(blockId));
   };
 
   const commentOnSelection = () => {
@@ -564,6 +599,7 @@ export const HaklexDocumentApp: React.FC<{
             data-standalone={state.standalone}
             onScroll={handleScroll}
             onClick={handleDocumentClick}
+            onClickCapture={handleDocumentLink}
             onMouseLeave={() => setHoverBtn(null)}
             onMouseMove={handleMainMouseMove}
           >
@@ -581,7 +617,7 @@ export const HaklexDocumentApp: React.FC<{
                 setActiveEditor(ed);
               }}
               header={
-                <div className="dsh-embed-topbar">
+                <div ref={toolbarRef} className="dsh-embed-topbar">
                   <div className="dsh-embed-toolbar-slot">
                     <ToolbarPlugin />
                   </div>
@@ -611,26 +647,23 @@ export const HaklexDocumentApp: React.FC<{
               <FloatingLinkEditorPlugin />
               <WhiteboardPlugin />
 
-              <nav className="dsh-doc-toc" aria-label="目录">
+              {headings.length > 0 && <nav className="dsh-doc-toc" aria-label="目录">
                 {headings.map((h) => (
                   <button
                     key={h.blockId}
                     type="button"
                     className="dsh-toc-line"
-                    data-level={Math.min(Math.max(h.level, 1), 4)}
+                    data-level={h.level}
                     aria-current={(activeHeadingId ?? headings[0]?.blockId) === h.blockId ? 'location' : undefined}
                     aria-label={h.text}
-                    onClick={() => {
-                      scrollToBlock(h.blockId);
-                      postToParent({ source: 'dsh-craft-embed', type: 'DOC_FOCUS_BLOCK', blockId: h.blockId });
-                    }}
+                    onClick={() => navigateToBlock(h.blockId)}
                     title={h.text}
                   >
                     <span className="dsh-toc-bar" />
-                    <span className="dsh-toc-label">{h.text}</span>
+                    <span className="dsh-toc-label" style={{ paddingInlineStart: (h.level - outlineBaseLevel) * 14 }}>{h.text}</span>
                   </button>
                 ))}
-              </nav>
+              </nav>}
             </RichEditor>
 
             <div ref={markersRef} className="dsh-doc-markers">

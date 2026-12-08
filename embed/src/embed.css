@@ -477,6 +477,8 @@ body,
 .dsh-toc-line[data-level="2"] .dsh-toc-bar { width: 16px; }
 .dsh-toc-line[data-level="3"] .dsh-toc-bar { width: 11px; }
 .dsh-toc-line[data-level="4"] .dsh-toc-bar { width: 8px; }
+.dsh-toc-line[data-level="5"] .dsh-toc-bar { width: 6px; }
+.dsh-toc-line[data-level="6"] .dsh-toc-bar { width: 4px; }
 
 .dsh-toc-line[aria-current="location"] {
   color: var(--dsh-accent);
@@ -484,7 +486,6 @@ body,
 
 .dsh-toc-line[aria-current="location"] .dsh-toc-bar {
   opacity: 1;
-  width: 24px;
 }
 
 .dsh-toc-label {

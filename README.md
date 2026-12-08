@@ -35,7 +35,7 @@ Run `npm run build` and `npm pack` on the build machine to create the `.tgz`. Pa
 * **Native Cordis Plugin**: Runs directly inside DeepSeek Harness (`./host`, `./preset`, `./client`).
 * **Slides (PPT)**: 11 structured layouts, 1280×720 stage scaling with browser overflow diagnostics (`W_SLIDE_OVERFLOW`), drag-to-position `free` mode, 11 Look style tweaks, grouped Grid view, dual-screen Presenter Mode (`BroadcastChannel` slide/step/laser/ink sync), `.pptx` (`pptxgenjs`) & PDF, step-by-step PDF, and PNG export.
 * **HTML Bench**: Sandboxed iframe with form control persistence (`controlState`) and declarative parameter controls (`data-craft-tweaks`).
-* **Document**: Block-ID (`blockId`) incremental patching, Haklex rich-text editing, inline `<ask>` decisions, cross-artifact `<ref>` chips, and PDF export.
+* **Document**: Block-ID (`blockId`) incremental patching, Haklex rich-text editing, inline `<ask>` decisions, and cross-artifact `<ref>` chips.
 * **Whiteboard**: Haklex editor with multi-page Excalidraw scenes, anchored comments, and SVG or Excalidraw export.
 * **Human-Edit Protection & Unread Guard**: `pendingHumanChanges` ledger (`E_UNCONSUMED_HUMAN_EDITS` / `W_HUMAN_EDIT_OVERWRITTEN`) and comment snapshot guard (`E_REJECT_OPEN`).
 

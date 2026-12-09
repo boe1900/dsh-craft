@@ -376,11 +376,26 @@ body,
   z-index: 35;
 }
 
+.dsh-doc-zoom {
+  position: fixed;
+  inset-inline-end: 16px;
+  bottom: 16px;
+  z-index: 32;
+  height: 30px;
+  gap: 7px;
+  border-radius: 999px;
+  color: var(--dsh-muted);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.dsh-doc-zoom:hover { color: var(--dsh-fg); }
+
 .dsh-haklex-editor > .rich-editor__content-wrapper {
   grid-column: 1;
   grid-row: 2;
   width: 100%;
-  max-width: 740px;
+  max-width: calc(740px * var(--dsh-doc-zoom));
   margin: 0 auto;
   padding: 20px 36px 48px;
   box-sizing: border-box;
@@ -389,6 +404,7 @@ body,
 .dsh-haklex-editor > .rich-editor__content-wrapper > .rich-editor__content {
   padding-inline: 0;
   font-size: var(--rc-font-size-base);
+  zoom: var(--dsh-doc-zoom);
 }
 
 .dsh-haklex-editor .rich-editor__content > .rich-heading-h1 {
@@ -421,7 +437,7 @@ body,
 
 @container dsh-doc (min-width: 1100px) {
   .dsh-haklex-editor {
-    grid-template-columns: minmax(0, 1fr) auto 668px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, calc(668px * var(--dsh-doc-zoom))) minmax(36px, 1fr);
   }
 
   .dsh-haklex-editor > .rich-editor__content-wrapper {

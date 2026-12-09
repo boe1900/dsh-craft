@@ -37,7 +37,7 @@ import { HaklexMermaidDiagram } from './HaklexMermaidDiagram';
 import { getDocumentCommentBlockIds } from '../../src/shared/document-comments.js';
 import { normalizeDocCalloutType, normalizeXmlForLitexml, preserveUneditedDocXml } from '../../src/shared/doc-xml.js';
 import type { BannerRendererProps, MermaidRendererProps } from '@haklex/rich-editor/renderers';
-import { MessageSquare, MessageSquarePlus } from 'lucide-react';
+import { MessageSquare, MessageSquarePlus, RotateCcw } from 'lucide-react';
 import {
   type DocumentEmbedState,
   type DocumentCommentLocation,
@@ -55,6 +55,9 @@ const BLOCK_ID_NORMALIZATION_TAG = 'block-id-normalization';
 const COMMENT_BUTTON_SIZE = 30;
 const COMMENT_BUTTON_GAP = 8;
 const HEADING_SCROLL_GAP = 12;
+const DOC_ZOOM_MIN = 80;
+const DOC_ZOOM_MAX = 200;
+const DOC_ZOOM_STEP = 10;
 
 interface HeadingItem {
   blockId: string;
@@ -168,6 +171,7 @@ export const HaklexDocumentApp: React.FC<{
   }, [state.artifactId, registry]);
 
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
+  const [viewZoom, setViewZoom] = useState(100);
   const [hoverBtn, setHoverBtn] = useState<{
     blockId: string; top: number; left: number; gutterLeft: number; gutterTop: number; gutterBottom: number;
   } | null>(null);
@@ -185,6 +189,7 @@ export const HaklexDocumentApp: React.FC<{
   const editorRef = useRef<LexicalEditor | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const zoomAnchor = useRef<{ block: Element; y: number; offset: number } | null>(null);
   const headingJumpScrollY = useRef<number | null>(null);
   const markersRef = useRef<HTMLDivElement>(null);
   const lastCommittedXmlRef = useRef(state.xml);
@@ -248,6 +253,43 @@ export const HaklexDocumentApp: React.FC<{
   useEffect(() => {
     if (state.fragment && editorRootReady) scrollToBlock(state.fragment);
   }, [state.fragment, editorRootReady, scrollToBlock]);
+
+  const changeViewZoom = useCallback((value: number, wheel?: WheelEvent) => {
+    const zoom = Math.min(DOC_ZOOM_MAX, Math.max(DOC_ZOOM_MIN, value));
+    if (zoom === viewZoom) return;
+    const root = editorRef.current?.getRootElement();
+    const readingLine = (toolbarRef.current?.getBoundingClientRect().bottom ?? 0) + HEADING_SCROLL_GAP;
+    const block = root && (findCommentBlock(root, wheel?.target instanceof Node ? wheel.target : null)
+      ?? (window.scrollY > 0 ? Array.from(root.children).find((el) => el.getBoundingClientRect().bottom > readingLine) : null));
+    const rect = block?.getBoundingClientRect();
+    if (block && rect?.height) {
+      const y = Math.max(rect.top, Math.min(rect.bottom, wheel?.clientY ?? readingLine));
+      zoomAnchor.current = { block, y, offset: (y - rect.top) / rect.height };
+    }
+    setHoverBtn(null);
+    setViewZoom(zoom);
+  }, [viewZoom]);
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchor.current;
+    zoomAnchor.current = null;
+    if (!anchor?.block.isConnected) return;
+    const rect = anchor.block.getBoundingClientRect();
+    window.scrollBy({ top: rect.top + rect.height * anchor.offset - anchor.y, behavior: 'instant' });
+  }, [viewZoom]);
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || event.defaultPrevented || !event.deltaY || !(event.target instanceof Element)) return;
+      if (!event.target.closest('.rich-editor__content-wrapper') || event.target.closest('dialog[open]')) return;
+      event.preventDefault();
+      changeViewZoom(viewZoom - Math.sign(event.deltaY) * DOC_ZOOM_STEP, event);
+    };
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    return () => scroller.removeEventListener('wheel', onWheel);
+  }, [changeViewZoom, viewZoom]);
 
   useEffect(() => {
     const root = activeEditor?.getRootElement();
@@ -387,7 +429,7 @@ export const HaklexDocumentApp: React.FC<{
       window.removeEventListener('resize', layout);
       cancelAnimationFrame(frame);
     };
-  }, [activeEditor, markers, editorRootReady, focusedComment, state.commentPanelOpen, state.focusedCommentBlockId]);
+  }, [activeEditor, markers, editorRootReady, focusedComment, state.commentPanelOpen, state.focusedCommentBlockId, viewZoom]);
 
   useEffect(() => {
     if (!activeEditor) {
@@ -597,6 +639,7 @@ export const HaklexDocumentApp: React.FC<{
             ref={scrollRef}
             className="dsh-doc-scroll"
             data-standalone={state.standalone}
+            style={{ '--dsh-doc-zoom': viewZoom / 100 } as React.CSSProperties}
             onScroll={handleScroll}
             onClick={handleDocumentClick}
             onClickCapture={handleDocumentLink}
@@ -731,6 +774,14 @@ export const HaklexDocumentApp: React.FC<{
               </div>
             )}
           </div>
+          {viewZoom !== 100 && (
+            <button type="button" className="dsh-btn dsh-doc-zoom"
+              aria-label={`当前 ${viewZoom}%，恢复到 100%`} title="恢复到 100%"
+              onClick={() => changeViewZoom(100)}>
+              {viewZoom}%
+              <RotateCcw size={12} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </DshDocActionContext.Provider>
     </WhiteboardConfigProvider>

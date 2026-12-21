@@ -1,5 +1,6 @@
 import schemastery from "@deepseek-ai/schemastery";
 import promises from "node:fs/promises";
+import { createRequire } from "node:module";
 import node_path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
@@ -9,29 +10,17 @@ import { z } from "zod";
 import { parse } from "pele";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SaxesParser } from "saxes";
-import dagre from "@dagrejs/dagre";
 import { execFile } from "node:child_process";
 import node_os from "node:os";
 import { promisify } from "node:util";
 const CRAFT_RPC_CHANNEL = '/dsh-craft';
-const CRAFT_EMBED_API_ROUTE = '/dsh-craft/embed';
-const CRAFT_EMBED_WEB_PATH = '/dsh-craft-embed';
-const CRAFT_DOCUMENT_WEB_PATH = '/document';
-const CRAFT_WHITEBOARD_WEB_PATH = '/whiteboard';
-const CRAFT_SLIDES_WEB_PATH = '/slides';
+const CRAFT_DOCUMD_VIEWER_PATH = '/dsh-craft-documd';
+const CRAFT_DOCUMENT_ASSET_PATH = '/dsh-craft-document';
 const CRAFT_PPT_MASTER_ASSET_PATH = '/dsh-craft-ppt-master';
-const CRAFT_HTML_WEB_PATH = '/html';
-const CRAFT_ARTIFACT_WEB_PATHS = [
-    CRAFT_DOCUMENT_WEB_PATH,
-    CRAFT_WHITEBOARD_WEB_PATH,
-    CRAFT_SLIDES_WEB_PATH,
-    CRAFT_HTML_WEB_PATH
-];
 const ACTIVE_ARTIFACT_KINDS = [
     'slides',
     'html',
-    'document',
-    'whiteboard'
+    'document'
 ];
 function isActiveArtifactKind(kind) {
     return ACTIVE_ARTIFACT_KINDS.some((active)=>active === kind);
@@ -49,27 +38,9 @@ function formatAnchor(anchor) {
         case 'element':
             if (anchor.html) return `HTML page ${anchor.html.route}, selector ${anchor.selector}${anchor.quote ? `, text ${JSON.stringify(anchor.quote)}` : ''}`;
             return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
-        case 'block':
-            {
-                const target = anchor.target;
-                if (target?.kind === 'whiteboard') return `doc block ${anchor.blockId}, whiteboard ${target.artifactId}, element ${target.elementId}`;
-                const quote = anchor.quote ? `, quote ${JSON.stringify(anchor.quote)}` : '';
-                return `doc block ${anchor.blockId}${target ? `, Mermaid element ${target.elementId}` : ''}${quote}`;
-            }
-        case 'whiteboard_node':
-            return anchor.elementId ? `whiteboard page ${anchor.pageId}, element ${anchor.elementId}` : `whiteboard page ${anchor.pageId} (${anchor.x ?? 0}, ${anchor.y ?? 0})`;
         case 'verify_item':
             return `verify item ${anchor.itemId}`;
     }
-}
-function getPendingDocumentAsks(blocks) {
-    return blocks.flatMap(({ blockId, asks })=>(asks ?? []).flatMap(({ askId, chosenValue, submitted })=>void 0 === chosenValue || submitted ? [] : [
-                {
-                    blockId,
-                    askId,
-                    chosenValue
-                }
-            ]));
 }
 function buildFeedbackNoticeText(artifact) {
     const lines = [
@@ -96,12 +67,6 @@ function buildFeedbackNoticeText(artifact) {
             lines.push(`- 用户标记移除元素 (${p.removedElements.length}项):`);
             for (const rm of p.removedElements.slice(0, 8))lines.push(`  * ${rm.variantId} ${rm.selector}`);
         }
-    } else if ('document' === artifact.payload.kind) {
-        const answered = getPendingDocumentAsks(artifact.payload.blocks);
-        if (answered.length > 0) {
-            lines.push(`- 文档内联问题选择 (${answered.length}项):`);
-            for (const { blockId, askId, chosenValue } of answered)lines.push(`  * block ${blockId} / ask ${askId}: ${chosenValue}`);
-        }
     } else if ('verify' === artifact.payload.kind) {
         const p = artifact.payload;
         lines.push(`- 验收总结论: ${p.overallVerdict}`);
@@ -124,8 +89,7 @@ function buildFeedbackNoticeText(artifact) {
             lines.push(`  ${idx + 1}. [comment_id: ${c.id} | 锚点: ${formatAnchor(c.anchor)}${c.orphan ? ' (孤儿锚点)' : ''}]: "${latestText}"`);
         }
     }
-    if ('document' === artifact.payload.kind) lines.push(`调用 artifact_get({"artifactId":${JSON.stringify(artifact.id)},"view":"feedback"}) 读取待处理批注、原文块、已选项和 snapshotRev。明确的局部修改直接用 artifact_patch_doc 的 ops，修改并用 replyToComments 一次提交。需要额外上下文时，按块 ID 从 xmlPath 读取相关原文。仅需答复时用 artifact_resolve_comments。`);
-    else if ('slides' === artifact.payload.kind && artifact.payload.pptMaster) lines.push('调用 artifact_get 的 feedback 视图，按 slideId 找到对应 sourcePath，修改源 SVG，再用 artifact_ppt_master 传最新 snapshotRev 发布并回复批注。');
+    if ('slides' === artifact.payload.kind && artifact.payload.pptMaster) lines.push('调用 artifact_get 的 feedback 视图，按 slideId 找到对应 sourcePath，修改源 SVG，再用 artifact_ppt_master 传最新 snapshotRev 发布并回复批注。');
     else lines.push('请先调用 artifact_get 确认用户最新编辑与 snapshotRev，再按需调用对应增量工具更新并在完成时回复对应 comment_id。');
     return lines.join('\n');
 }
@@ -192,7 +156,7 @@ async function deliverFeedbackWake(ctx, artifact) {
         delivered: false
     };
 }
-const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`whiteboard` 用于画结构和流程，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- PPT 默认根据用户描述自由设计。用户选了内置模板时，用 `artifact_ppt_master` 创建并传入相应 `templateId`。简洁白底对应 `clean-white`，商务蓝对应 `business-blue`，深色科技对应 `dark-tech`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。\n\n- 普通流程图用 `artifact_create({kind:"whiteboard", title, flowchart:{nodes, edges}})` 直接排版并发布。节点填写 `{id, text, shape?}`，连线填写 `{from, to, label?}`。先让主流程和必要分支可读，按需再补分区、旁注或细节。\n- 自定义布局或多页白板用 `artifact_create({kind:"whiteboard", title})` 获取 Excalidraw 示例和 `draftPath`。用 DSH 的 `write` 写主画布，按返回的调用用 `artifact_patch_whiteboard` 先发布主画布。每个附加页用独立的 `pageId`、草稿和最新的 `snapshotRev`。修改已发布的白板时先用 `artifact_get({artifactId, view:"feedback"})` 取路径和版本，再读对应页面，保留已有元素 ID 和用户编辑。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。白板、HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- 用户选择 ppt-master 时，第一步用 `artifact_ppt_master({title:"演示标题"})` 初始化项目。材料齐全时，改写返回的封面草稿，用 `coverPublishArgs` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 `nativeChartsAndTables:true`。每完成一页，把 SVG 写入 `svgDir`，登记到 `rosterPath`，立即用上次返回的 `previewArgs` 更新同一份 PPT，再写下一页。所有页面完成后，用最新的 `publishArgs` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 `exportPptx:true`，直接交付返回的 `pptxPath`。\n- 长文档用 `artifact_create` 的顶层 `kind:"document"`、`title` 和短 `outline` 发布大纲。把 `xmlPath` 的大纲复制到 `draftXmlPath`，用宿主文件工具编辑当前节的 `<pending>`。写好一节或一组紧密相关的章节，就用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布，再用返回的 `rev` 继续编辑同一份草稿。草稿保留一个 `<doc>...</doc>` 根和未完成章节的占位。格式按需查 `artifact_doc_guide`。Mermaid 用一块 `<mermaid id="...">...</mermaid>`，首行写真实图类型，后续各语句分行。代码与图表正文中的字面量 `&`、`<`、`>` 用 XML 实体转义。不要加 Markdown 围栏。\n- 文档引用同工作区白板时，用真实 `artifactId` 写 `<p><ref whiteboard="白板ID" embed="true">白板名称</ref></p>`。只有标题时先在 `.dsh-artifacts/whiteboard/*/meta.json` 确认目标。需要只链接时省略 `embed`。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取批注、来源路径和版本。明确的小改动直接改对应位置，保留已有 ID 和人类编辑。发布时可同时回复已处理的批注。查看本次返回的诊断，定点处理实际问题。';
+const CRAFT_PROMPT_SECTION = '## dsh-craft 交互式产物\n\n按用户要交付的产物选型。`document` 用于说明和评审，`html` 用于可交互页面，`slides` 用于演示。普通请求只读取必要证据，直接生成选定产物。\n\n- PPT 默认根据用户描述自由设计。用户选了内置模板时，用 `artifact_ppt_master` 创建并传入相应 `templateId`。简洁白底对应 `clean-white`，商务蓝对应 `business-blue`，深色科技对应 `dark-tech`。按工具返回的模板说明写页面，Craft 在发布时套用共用母版。\n\n- 创建 Markdown 文档时，用 `artifact_create({kind:"document", title, markdown})`。长文档可以先创建标题和初始内容，再用 `artifact_patch_doc` 传完整 Markdown 或工作区中的 `.md` 文件。文档由 docu.md Viewer 只读预览，Markdown 是唯一真源。\n- 创建 HTML 或幻灯片时，用 `artifact_create` 的顶层 `kind` 和 `title` 打开卡片并获取格式和 `draftPath`。用宿主文件工具写草稿，按返回的发布调用传 `sourceFile` 和 `snapshotRev`。HTML 或幻灯片已有完整原生文件时，创建时可直接传 `sourceFile`。\n- Markdown 文档需要图表、架构图或版式时，若当前会话的 Skill 目录包含 `documd-visuals`，先用 `skill({name:"documd-visuals"})` 加载，再按其资源目录读取相关指南和示例。若不可用，直接使用标准 Markdown。保持图形数据内联，避免引用无法随文档转发的外部资源。\n- 用户选择 ppt-master 时，第一步用 `artifact_ppt_master({title:"演示标题"})` 初始化项目。材料齐全时，改写返回的封面草稿，用 `coverPublishArgs` 发布封面，再按需读取图表、可编辑数据或流程页的上游参考。需要 PowerPoint 原生图表或表格时设置 `nativeChartsAndTables:true`。每完成一页，把 SVG 写入 `svgDir`，登记到 `rosterPath`，立即用上次返回的 `previewArgs` 更新同一份 PPT，再写下一页。所有页面完成后，用最新的 `publishArgs` 校验并发布整稿。PPTX 通过 Craft 界面按需导出。用户要求交付 PPTX 时，在整稿发布调用加 `exportPptx:true`，直接交付返回的 `pptxPath`。\n- Markdown 文档当前不提供批注、编辑、Ask、Ref 或导出能力。需要结构图时直接在 Markdown 中使用 Mermaid 或 docu.md 支持的 Markdown 语法。\n- 收到反馈时用 `artifact_get({artifactId, view:"feedback"})` 获取来源路径和版本。修改文档时替换完整 Markdown，并传最新 `snapshotRev`。';
 function registerCraftPrompt(ctx) {
     const sp = ctx.systemPrompt;
     if (!sp?.section) return;
@@ -215,19 +179,6 @@ const RAW_TEXT_TAGS = new Set([
     'codeblock',
     'math'
 ]);
-function normalizeDocCalloutType(type) {
-    return 'tip' === type || 'important' === type || 'warning' === type || 'caution' === type ? type : 'note';
-}
-function sanitizeSafeImageSrc(raw) {
-    if (!raw) return null;
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    if (trimmed.startsWith('assets/') || trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
-    const lower = trimmed.toLowerCase();
-    if (lower.startsWith('https://') || lower.startsWith('http://')) return trimmed;
-    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) return trimmed;
-    return null;
-}
 function decodeXmlEntities(input) {
     return input.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_m, n)=>String.fromCharCode(Number(n))).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex)=>String.fromCharCode(parseInt(hex, 16)));
 }
@@ -416,7 +367,7 @@ function extractPlainText(nodes) {
     for (const n of nodes)if ('string' == typeof n) parts.push(n);
     else if ('ref' === n.tag) {
         const inner = extractPlainText(n.children).trim();
-        const target = n.attrs.whiteboard ?? n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
+        const target = n.attrs.artboard ?? n.attrs.html ?? n.attrs.verify ?? n.attrs.report ?? n.attrs.storyboard ?? n.attrs.document ?? n.attrs.slides ?? '';
         parts.push(inner || target);
     } else if ('ask' === n.tag) {
         const opts = n.children.filter((c)=>'string' != typeof c && 'option' === c.tag).map((c)=>extractPlainText(c.children).trim());
@@ -425,7 +376,6 @@ function extractPlainText(nodes) {
     return parts.join('').replace(/\s+/g, ' ').trim();
 }
 const REF_KIND_KEYS = [
-    'whiteboard',
     'artboard',
     'html',
     'document',
@@ -454,409 +404,6 @@ function parseRefAttrs(node) {
         }
     }
     return null;
-}
-function collectAsksAndRefs(nodes, asks, refs) {
-    for (const n of nodes)if ('string' != typeof n) {
-        if ('ask' === n.tag && n.attrs.id) {
-            const options = n.children.filter((c)=>'string' != typeof c && 'option' === c.tag).map((opt)=>({
-                    value: opt.attrs.value ?? extractPlainText(opt.children).trim(),
-                    label: extractPlainText(opt.children).trim() || opt.attrs.value || ''
-                }));
-            asks.push({
-                askId: n.attrs.id,
-                prompt: n.attrs.prompt ?? n.attrs.id,
-                options: options.length > 0 ? options : void 0,
-                recommend: n.attrs.recommend,
-                chosenValue: n.attrs.chosen,
-                submitted: 'true' === n.attrs.submitted
-            });
-        } else if ('ref' === n.tag) {
-            const ref = parseRefAttrs(n);
-            if (ref) refs.push(ref);
-        }
-        if (n.children.length > 0) collectAsksAndRefs(n.children, asks, refs);
-    }
-}
-function makeStableBlockId(rawId, idx, prefix) {
-    const cleaned = (rawId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-    if (cleaned.length > 0) return cleaned;
-    const safePrefix = prefix.replace(/^[^a-zA-Z0-9]+/, '').replace(/[^a-zA-Z0-9_-]/g, '') || 'blk';
-    return `${safePrefix}_${idx + 1}`.slice(0, 64);
-}
-function parseDocXml(xml) {
-    const warnings = [];
-    const topNodes = parseXmlFragment(xml);
-    const docNode = topNodes.find((n)=>'string' != typeof n && 'doc' === n.tag);
-    if (docNode) {
-        const danglingText = docNode.children.filter((n)=>'string' == typeof n && n.trim().length > 0);
-        if (danglingText.length > 0) warnings.push(`Document contains unwrapped text outside block tags: "${danglingText[0].trim().slice(0, 60)}"`);
-    }
-    const elements = docNode ? docNode.children.filter((n)=>'string' != typeof n) : topNodes.filter((n)=>'string' != typeof n);
-    const blocks = [];
-    elements.forEach((node, idx)=>{
-        const tag = node.tag;
-        const blockId = makeStableBlockId(node.attrs.id, idx, tag || 'blk');
-        const asks = [];
-        const refs = [];
-        collectAsksAndRefs(node.children, asks, refs);
-        if ('h1' === tag || 'h2' === tag || 'h3' === tag || 'h4' === tag || 'h5' === tag || 'h6' === tag) {
-            const level = Math.min(Number(tag.slice(1)), 4);
-            blocks.push({
-                blockId,
-                type: 'heading',
-                level,
-                markdown: extractPlainText(node.children),
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if ('p' === tag) return void blocks.push({
-            blockId,
-            type: 'paragraph',
-            markdown: extractPlainText(node.children),
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter,
-            ...asks.length ? {
-                asks
-            } : {},
-            ...refs.length ? {
-                refs
-            } : {}
-        });
-        if ('alert' === tag || 'banner' === tag) return void blocks.push({
-            blockId,
-            type: 'callout',
-            alertType: normalizeDocCalloutType(node.attrs.type),
-            markdown: extractPlainText(node.children),
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter,
-            ...asks.length ? {
-                asks
-            } : {},
-            ...refs.length ? {
-                refs
-            } : {}
-        });
-        if ('mermaid' === tag) return void blocks.push({
-            blockId,
-            type: 'mermaid',
-            markdown: readRawXmlText(node.rawInner).trim(),
-            rawOuterXml: node.rawOuter
-        });
-        if ('math' === tag) return void blocks.push({
-            blockId,
-            type: 'math',
-            markdown: decodeXmlEntities(node.rawInner).trim(),
-            rawOuterXml: node.rawOuter
-        });
-        if ('codeblock' === tag || 'pre' === tag) {
-            const codeChild = node.children.find((c)=>'string' != typeof c && 'code' === c.tag);
-            const codeText = codeChild ? decodeXmlEntities(codeChild.rawInner) : decodeXmlEntities(node.rawInner);
-            blocks.push({
-                blockId,
-                type: 'code',
-                codeLang: node.attrs.lang ?? codeChild?.attrs.lang,
-                markdown: codeText.replace(/^\n+|\n+$/g, ''),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if ('chart' === tag) {
-            const rawJson = node.children.map((c)=>'string' == typeof c ? c : c.rawOuter).join('').trim();
-            let chartSpec;
-            try {
-                chartSpec = JSON.parse(rawJson);
-            } catch (err) {
-                warnings.push(`Chart block "${blockId}" JSON parse failed: ${String(err)}`);
-            }
-            blocks.push({
-                blockId,
-                type: 'chart',
-                markdown: 'string' == typeof chartSpec?.title ? chartSpec.title : 'Chart',
-                chartSpec,
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if ('steps' === tag) {
-            const steps = node.children.filter((c)=>'string' != typeof c && 'step' === c.tag).map((st, sIdx)=>({
-                    id: st.attrs.id ?? `${blockId}_step_${sIdx + 1}`,
-                    title: st.attrs.title ?? `Step ${sIdx + 1}`,
-                    bodyXml: st.rawInner
-                }));
-            blocks.push({
-                blockId,
-                type: 'steps',
-                steps,
-                markdown: steps.map((s)=>`${s.title}: ${extractPlainText(parseXmlFragment(s.bodyXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if ('table' === tag) {
-            const tableRows = [];
-            const rowNodes = node.children.filter((c)=>'string' != typeof c && 'tr' === c.tag);
-            for (const tr of rowNodes){
-                const row = tr.children.filter((c)=>'string' != typeof c && ('th' === c.tag || 'td' === c.tag)).map((cell)=>({
-                        isHeader: 'th' === cell.tag,
-                        contentXml: cell.rawInner.trim()
-                    }));
-                if (row.length > 0) tableRows.push(row);
-            }
-            blocks.push({
-                blockId,
-                type: 'table',
-                tableRows,
-                markdown: tableRows.map((r)=>`| ${r.map((c)=>extractPlainText(parseXmlFragment(c.contentXml))).join(' | ')} |`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if ('details' === tag) {
-            const innerCode = node.children.find((c)=>'string' != typeof c && 'codeblock' === c.tag);
-            const codeLang = innerCode?.attrs.lang;
-            const markdown = innerCode ? decodeXmlEntities(innerCode.rawInner).replace(/^\n+|\n+$/g, '') : extractPlainText(node.children);
-            blocks.push({
-                blockId,
-                type: 'details',
-                summary: node.attrs.summary ?? '详情',
-                detailsOpen: 'true' === node.attrs.open,
-                codeLang,
-                markdown,
-                rawXml: node.rawInner,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if ('ul' === tag || 'ol' === tag) {
-            const liNodes = node.children.filter((c)=>'string' != typeof c && 'li' === c.tag);
-            const hasCheckbox = liNodes.some((li)=>void 0 !== li.attrs.checked);
-            const listItems = liNodes.map((li)=>({
-                    checked: 'true' === li.attrs.checked ? true : 'false' === li.attrs.checked ? false : void 0,
-                    contentXml: li.rawInner.trim()
-                }));
-            blocks.push({
-                blockId,
-                type: hasCheckbox ? 'checklist' : 'list',
-                ordered: 'ol' === tag,
-                listStart: node.attrs.start ? Number(node.attrs.start) : void 0,
-                listItems,
-                markdown: listItems.map((li, lIdx)=>hasCheckbox ? `- [${li.checked ? 'x' : ' '}] ${extractPlainText(parseXmlFragment(li.contentXml))}` : 'ol' === tag ? `${(Number(node.attrs.start) || 1) + lIdx}. ${extractPlainText(parseXmlFragment(li.contentXml))}` : `- ${extractPlainText(parseXmlFragment(li.contentXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter,
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        if ('blockquote' === tag) return void blocks.push({
-            blockId,
-            type: 'quote',
-            markdown: extractPlainText(node.children),
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter,
-            ...refs.length ? {
-                refs
-            } : {}
-        });
-        if ('hr' === tag) return void blocks.push({
-            blockId,
-            type: 'hr',
-            markdown: '---',
-            rawOuterXml: node.rawOuter
-        });
-        if ('img' === tag) return void blocks.push({
-            blockId,
-            type: 'image',
-            imageSrc: node.attrs.src ?? '',
-            imageAlt: node.attrs.alt,
-            imageWidth: node.attrs.width,
-            imageHeight: node.attrs.height,
-            imageCaption: node.attrs.caption,
-            markdown: node.attrs.caption ?? node.attrs.alt ?? '',
-            rawOuterXml: node.rawOuter
-        });
-        if ('footnote-section' === tag) {
-            const footnotes = node.children.filter((c)=>'string' != typeof c && 'def' === c.tag).map((def, fIdx)=>({
-                    ref: def.attrs.ref ?? String(fIdx + 1),
-                    contentXml: def.rawInner.trim()
-                }));
-            blocks.push({
-                blockId,
-                type: 'footnote_section',
-                footnotes,
-                markdown: footnotes.map((f)=>`[${f.ref}] ${extractPlainText(parseXmlFragment(f.contentXml))}`).join('\n'),
-                rawOuterXml: node.rawOuter
-            });
-            return;
-        }
-        if ('grid' === tag || 'nested-doc' === tag || 'code-snippet' === tag || 'link-card' === tag || 'video' === tag || 'attachment' === tag || 'gallery' === tag) return void blocks.push({
-            blockId,
-            type: 'code-snippet' === tag ? 'code' : 'paragraph',
-            markdown: extractPlainText(node.children) || node.attrs.title || node.attrs.name || node.attrs.url || tag,
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter,
-            ...asks.length ? {
-                asks
-            } : {},
-            ...refs.length ? {
-                refs
-            } : {}
-        });
-        if ('pending' === tag) return void blocks.push({
-            blockId,
-            type: 'callout',
-            alertType: 'warning',
-            markdown: node.attrs.intent ? `[Pending] ${node.attrs.intent}` : '[Pending]',
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter
-        });
-        if ('ask' === tag) {
-            collectAsksAndRefs([
-                node
-            ], asks, refs);
-            blocks.push({
-                blockId,
-                type: 'paragraph',
-                markdown: node.attrs.prompt ?? extractPlainText([
-                    node
-                ]),
-                rawXml: node.rawOuter,
-                rawOuterXml: node.rawOuter,
-                ...asks.length ? {
-                    asks
-                } : {},
-                ...refs.length ? {
-                    refs
-                } : {}
-            });
-            return;
-        }
-        warnings.push(`Unsupported LiteXML top tag <${tag}> mapped to paragraph.`);
-        blocks.push({
-            blockId,
-            type: 'paragraph',
-            markdown: extractPlainText(node.children),
-            rawXml: node.rawInner,
-            rawOuterXml: node.rawOuter,
-            ...asks.length ? {
-                asks
-            } : {},
-            ...refs.length ? {
-                refs
-            } : {}
-        });
-    });
-    return {
-        blocks,
-        warnings
-    };
-}
-function serializeDocToXml(blocks) {
-    const lines = [
-        '<doc>'
-    ];
-    for (const b of blocks){
-        if (b.rawOuterXml) {
-            lines.push(`  ${b.rawOuterXml.trim()}`);
-            continue;
-        }
-        const idAttr = ` id="${escapeXmlAttr(b.blockId)}"`;
-        if ('heading' === b.type) {
-            const lvl = Math.min(Math.max(b.level ?? 1, 1), 4);
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
-            lines.push(`  <h${lvl}${idAttr}>${inner}</h${lvl}>`);
-        } else if ('paragraph' === b.type) {
-            const inner = b.rawXml ?? escapeXmlText(b.markdown);
-            lines.push(`  <p${idAttr}>${inner}</p>`);
-        } else if ('callout' === b.type) {
-            const typeAttr = ` type="${escapeXmlAttr(b.alertType ?? 'note')}"`;
-            const inner = b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
-            lines.push(`  <alert${idAttr}${typeAttr}>${inner}</alert>`);
-        } else if ('mermaid' === b.type) lines.push(`  <mermaid${idAttr}>\n${escapeXmlText(b.markdown)}\n  </mermaid>`);
-        else if ('chart' === b.type && b.chartSpec) lines.push(`  <chart${idAttr}><![CDATA[${JSON.stringify(b.chartSpec, null, 2)}]]></chart>`);
-        else if ('code' === b.type) {
-            const langAttr = b.codeLang ? ` lang="${escapeXmlAttr(b.codeLang)}"` : '';
-            lines.push(`  <codeblock${idAttr}${langAttr}>${escapeXmlText(b.markdown)}</codeblock>`);
-        } else if ('math' === b.type) lines.push(`  <math${idAttr} display="block">${escapeXmlText(b.markdown)}</math>`);
-        else if ('details' === b.type) {
-            const sumAttr = ` summary="${escapeXmlAttr(b.summary ?? '详情')}"`;
-            const openAttr = void 0 !== b.detailsOpen ? ` open="${b.detailsOpen}"` : '';
-            const inner = b.codeLang ? `<codeblock lang="${escapeXmlAttr(b.codeLang)}">${escapeXmlText(b.markdown)}</codeblock>` : b.rawXml ?? `<p>${escapeXmlText(b.markdown)}</p>`;
-            lines.push(`  <details${idAttr}${sumAttr}${openAttr}>${inner}</details>`);
-        } else if ('steps' === b.type && b.steps) {
-            lines.push(`  <steps${idAttr}>`);
-            for (const st of b.steps)lines.push(`    <step id="${escapeXmlAttr(st.id)}" title="${escapeXmlAttr(st.title)}">${st.bodyXml}</step>`);
-            lines.push('  </steps>');
-        } else if ('table' === b.type && b.tableRows) {
-            lines.push(`  <table${idAttr}>`);
-            for (const row of b.tableRows){
-                lines.push('    <tr>');
-                for (const cell of row){
-                    const ct = cell.isHeader ? 'th' : 'td';
-                    lines.push(`      <${ct}>${cell.contentXml}</${ct}>`);
-                }
-                lines.push('    </tr>');
-            }
-            lines.push('  </table>');
-        } else if (('list' === b.type || 'checklist' === b.type) && b.listItems) {
-            const tag = b.ordered ? 'ol' : 'ul';
-            const startAttr = b.ordered && b.listStart ? ` start="${b.listStart}"` : '';
-            lines.push(`  <${tag}${idAttr}${startAttr}>`);
-            for (const item of b.listItems){
-                const chk = void 0 !== item.checked ? ` checked="${item.checked}"` : '';
-                lines.push(`    <li${chk}>${item.contentXml}</li>`);
-            }
-            lines.push(`  </${tag}>`);
-        } else if ('quote' === b.type) lines.push(`  <blockquote${idAttr}><p>${b.rawXml ?? escapeXmlText(b.markdown)}</p></blockquote>`);
-        else if ('hr' === b.type) lines.push(`  <hr${idAttr} />`);
-        else if ('image' === b.type) {
-            const cap = b.imageCaption ? ` caption="${escapeXmlAttr(b.imageCaption)}"` : '';
-            const alt = b.imageAlt ? ` alt="${escapeXmlAttr(b.imageAlt)}"` : '';
-            const w = void 0 !== b.imageWidth ? ` width="${escapeXmlAttr(String(b.imageWidth))}"` : '';
-            const h = void 0 !== b.imageHeight ? ` height="${escapeXmlAttr(String(b.imageHeight))}"` : '';
-            lines.push(`  <img${idAttr} src="${escapeXmlAttr(b.imageSrc ?? '')}"${alt}${w}${h}${cap} />`);
-        } else if ('footnote_section' === b.type && b.footnotes) {
-            lines.push(`  <footnote-section${idAttr}>`);
-            for (const f of b.footnotes)lines.push(`    <def ref="${escapeXmlAttr(f.ref)}">${f.contentXml}</def>`);
-            lines.push('  </footnote-section>');
-        } else lines.push(`  <p${idAttr}>${escapeXmlText(b.markdown)}</p>`);
-    }
-    lines.push('</doc>');
-    return lines.join('\n');
-}
-function updateAskInXml(xml, askId, { chosenValue, submitted }) {
-    const tokens = /<\x21--[^]*?--\x3e|<!\[CDATA\[[^]*?\]\]>|<ask(?=\s|\/?>)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-    return xml.replace(tokens, (tag)=>{
-        if (!tag.toLowerCase().startsWith('<ask') || parseAttributes(tag).id !== askId) return tag;
-        const attributes = /\s+([\w:-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g;
-        const rest = tag.replace(attributes, (attr, name)=>'chosen' === name && void 0 !== chosenValue || 'submitted' === name && void 0 !== submitted ? '' : attr);
-        const chosen = void 0 === chosenValue ? '' : ` chosen="${escapeXmlAttr(chosenValue)}"`;
-        const status = submitted ? ' submitted="true"' : '';
-        return rest.replace(/\/?>$/, (close)=>`${chosen}${status}${close}`);
-    });
 }
 const PPT_TEMPLATE_IDS = [
     'clean-white',
@@ -889,25 +436,7 @@ z["enum"]([
     'artboard',
     'html',
     'document',
-    'whiteboard',
     'verify'
-]);
-const DocumentTextRangeSchema = z.object({
-    blockId: z.string(),
-    quote: z.string(),
-    start: z.number().int().nonnegative()
-});
-const DocumentDiagramAnchorSchema = z.discriminatedUnion('kind', [
-    z.object({
-        kind: z.literal('node'),
-        id: z.string()
-    }),
-    z.object({
-        kind: z.literal('edge'),
-        from: z.string(),
-        to: z.string(),
-        index: z.number().int().nonnegative()
-    })
 ]);
 const HtmlViewportSchema = z.object({
     w: z.number().positive(),
@@ -952,36 +481,6 @@ const CommentAnchorSchema = z.discriminatedUnion('kind', [
         viewport: HtmlViewportSchema
     }),
     z.object({
-        kind: z.literal('block'),
-        blockId: z.string(),
-        quote: z.string().max(240).optional(),
-        textOffset: z.number().int().nonnegative().optional(),
-        textRanges: z.array(DocumentTextRangeSchema).optional(),
-        diagram: DocumentDiagramAnchorSchema.optional(),
-        target: z.discriminatedUnion('kind', [
-            z.object({
-                kind: z.literal('mermaid'),
-                elementId: z.string()
-            }),
-            z.object({
-                kind: z.literal('whiteboard'),
-                artifactId: z.string(),
-                frameId: z.string().optional(),
-                elementId: z.string()
-            })
-        ]).optional()
-    }),
-    z.object({
-        kind: z.literal('whiteboard_node'),
-        pageId: z.string(),
-        elementId: z.string().optional(),
-        elements: z.array(z.string()).optional(),
-        revs: z.record(z.string(), z.number()).optional(),
-        x: z.number().optional(),
-        y: z.number().optional(),
-        quote: z.string().max(240).optional()
-    }),
-    z.object({
         kind: z.literal('verify_item'),
         itemId: z.string()
     })
@@ -1023,8 +522,6 @@ const HumanChangeEntrySchema = z.object({
         'slide',
         'slide_block',
         'slide_order',
-        'doc_block',
-        'whiteboard_scene',
         'artboard_tweak',
         'html_tweak'
     ]),
@@ -1377,17 +874,6 @@ const HtmlBenchPayloadSchema = z.object({
         z.boolean()
     ])).default({})
 });
-const DocAskSchema = z.object({
-    askId: StableIdSchema,
-    prompt: z.string(),
-    options: z.array(z.object({
-        value: z.string(),
-        label: z.string()
-    })).optional(),
-    recommend: z.string().optional(),
-    chosenValue: z.string().optional(),
-    submitted: z.boolean().default(false)
-});
 const DocRefSchema = z.object({
     targetKind: z.string(),
     artifactId: z.string(),
@@ -1400,93 +886,9 @@ const DocRefSchema = z.object({
     shot: z.string().optional(),
     embed: z.boolean().optional()
 });
-const DocStepItemSchema = z.object({
-    id: z.string(),
-    title: z.string(),
-    bodyXml: z.string()
-});
-const DocTableCellSchema = z.object({
-    isHeader: z.boolean().default(false),
-    contentXml: z.string()
-});
-const DocFootnoteDefSchema = z.object({
-    ref: z.string(),
-    contentXml: z.string()
-});
-const DocBlockSchema = z.object({
-    blockId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Invalid document block identifier'),
-    type: z["enum"]([
-        'heading',
-        'paragraph',
-        'list',
-        'checklist',
-        'code',
-        'mermaid',
-        'math',
-        'chart',
-        'callout',
-        'details',
-        'steps',
-        'table',
-        'hr',
-        'image',
-        'footnote_section',
-        'quote'
-    ]),
-    level: z.number().int().min(1).max(4).optional(),
-    markdown: z.string().default(''),
-    rawXml: z.string().optional(),
-    rawOuterXml: z.string().optional(),
-    summary: z.string().optional(),
-    detailsOpen: z.boolean().optional(),
-    alertType: z["enum"]([
-        'note',
-        'tip',
-        'important',
-        'warning',
-        'caution'
-    ]).optional(),
-    codeLang: z.string().optional(),
-    ordered: z.boolean().optional(),
-    listStart: z.number().int().optional(),
-    listItems: z.array(z.object({
-        checked: z.boolean().optional(),
-        contentXml: z.string()
-    })).optional(),
-    chartSpec: z.record(z.string(), z.unknown()).optional(),
-    steps: z.array(DocStepItemSchema).optional(),
-    tableRows: z.array(z.array(DocTableCellSchema)).optional(),
-    footnotes: z.array(DocFootnoteDefSchema).optional(),
-    imageSrc: z.string().optional(),
-    imageAlt: z.string().optional(),
-    imageWidth: z.union([
-        z.number(),
-        z.string()
-    ]).optional(),
-    imageHeight: z.union([
-        z.number(),
-        z.string()
-    ]).optional(),
-    imageCaption: z.string().optional(),
-    asks: z.array(DocAskSchema).optional(),
-    refs: z.array(DocRefSchema).optional()
-});
 const DocumentPayloadSchema = z.object({
     kind: z.literal('document'),
-    xml: z.string().min(1),
-    blocks: z.array(DocBlockSchema).default([]),
-    embeddedWhiteboards: z.record(z.string(), z.unknown()).optional()
-});
-const WhiteboardPageSchema = z.object({
-    id: StableIdSchema,
-    name: z.string(),
-    scene: z.record(z.string(), z.unknown())
-});
-const WhiteboardPayloadSchema = z.object({
-    kind: z.literal('whiteboard'),
-    activePageId: z.string().optional(),
-    pages: z.array(WhiteboardPageSchema).default([]),
-    scene: z.record(z.string(), z.unknown()).optional()
+    markdown: z.string()
 });
 const VerifyClaimSchema = z.object({
     id: StableIdSchema,
@@ -1545,7 +947,6 @@ const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
     ArtboardPayloadSchema,
     HtmlBenchPayloadSchema,
     DocumentPayloadSchema,
-    WhiteboardPayloadSchema,
     VerifyPayloadSchema
 ]);
 const ArtifactSchema = z.object({
@@ -1607,21 +1008,6 @@ const SlidePatchOpSchema = z.discriminatedUnion('op', [
             '16:9',
             '4:3'
         ]).optional()
-    })
-]);
-const DocPatchOpSchema = z.discriminatedUnion('op', [
-    z.object({
-        op: z.literal('replace'),
-        block: DocBlockSchema
-    }),
-    z.object({
-        op: z.literal('insertAfter'),
-        afterBlockId: z.string().nullable(),
-        block: DocBlockSchema
-    }),
-    z.object({
-        op: z.literal('delete'),
-        blockId: z.string()
     })
 ]);
 const CommentReplyInputSchema = z.object({
@@ -2000,7 +1386,7 @@ function serializeSlideBlocksToXml(slide) {
                 }
             case 'artifact_embed':
                 if (b.embedTarget) {
-                    const kind = b.embedTarget.kind || 'whiteboard';
+                    const kind = b.embedTarget.kind || 'document';
                     const frameAttr = b.embedTarget.frame ? ` frame="${escapeXmlAttr(b.embedTarget.frame)}"` : '';
                     lines.push(`${pad}<embed ${kind}="${escapeXmlAttr(b.embedTarget.artifactId)}"${frameAttr} />`);
                 }
@@ -2141,6 +1527,31 @@ function serializeSlidesToXml(payload, title) {
     } else lines.push(serializeSlideBlocksToXml(slide));
     lines.push('</deck>');
     return lines.join('\n');
+}
+const MAX_MARKDOWN_BYTES = 8388608;
+function extractMarkdownTitle(markdown) {
+    const match = markdown.match(/^\s*#\s+(.+?)\s*#*\s*$/m);
+    return match?.[1]?.trim() || void 0;
+}
+async function readMarkdownSource(filename, workspaceDir, artifactsDir) {
+    const source = node_path.resolve(workspaceDir, filename);
+    const roots = [
+        workspaceDir,
+        artifactsDir
+    ].filter((dir)=>{
+        const relative = node_path.relative(dir, source);
+        return relative && '..' !== relative && !relative.startsWith(`..${node_path.sep}`) && !node_path.isAbsolute(relative);
+    });
+    if (!roots.length || '.md' !== node_path.extname(source).toLowerCase()) throw new Error('sourceFile must be a .md file inside the current workspace or its Craft artifact directory.');
+    const resolved = await promises.realpath(source);
+    const realRoots = await Promise.all(roots.map((dir)=>promises.realpath(dir)));
+    if (!realRoots.some((dir)=>{
+        const relative = node_path.relative(dir, resolved);
+        return relative && '..' !== relative && !relative.startsWith(`..${node_path.sep}`) && !node_path.isAbsolute(relative);
+    })) throw new Error('sourceFile resolves outside the current workspace and its Craft artifact directory.');
+    const stat = await promises.stat(resolved);
+    if (!stat.isFile() || stat.size > MAX_MARKDOWN_BYTES) throw new Error('sourceFile must be a regular Markdown file of at most 8 MiB.');
+    return promises.readFile(resolved, 'utf8');
 }
 const TweakManifestSchema = z.object({
     version: z.literal(1).default(1),
@@ -2378,44 +1789,9 @@ const NativeThreadSchema = z.object({
     ]).optional(),
     messages: z.array(NativeMessageSchema)
 }).passthrough();
-const NativeDocumentAnchor = z.object({
-    blockId: z.string(),
-    quote: z.string().default(''),
-    textRanges: z.array(DocumentTextRangeSchema).optional(),
-    diagram: DocumentDiagramAnchorSchema.optional()
-});
 function readAnchor(kind, anchor, saved) {
     let candidate;
-    if ('document' === kind) {
-        const parsed = NativeDocumentAnchor.safeParse(anchor);
-        if (!parsed.success) return;
-        const { blockId, quote, textRanges, diagram } = parsed.data;
-        if ('*' === blockId && ('submit' in anchor || 'of' in anchor)) return;
-        const firstRange = textRanges?.[0];
-        candidate = {
-            kind: 'block',
-            blockId,
-            quote: quote ? quote.slice(0, 240) : void 0,
-            textRanges,
-            diagram,
-            textOffset: firstRange?.blockId === blockId ? firstRange.start : void 0,
-            target: saved?.target
-        };
-    } else if ('whiteboard' === kind) candidate = {
-        ...saved?.anchor,
-        kind: 'whiteboard_node',
-        pageId: anchor.page ?? 'main',
-        elementId: Array.isArray(anchor.elements) ? anchor.elements[0] : void 0,
-        ...Array.isArray(anchor.elements) && anchor.elements.length > 1 ? {
-            elements: anchor.elements
-        } : {},
-        ...anchor.revs ? {
-            revs: anchor.revs
-        } : {},
-        x: anchor.x,
-        y: anchor.y
-    };
-    else if ('slides' === kind) candidate = {
+    if ('slides' === kind) candidate = {
         ...saved?.anchor,
         kind: 'slide_block',
         slideId: anchor.slide
@@ -2444,36 +1820,6 @@ function readAnchor(kind, anchor, saved) {
     return result.success ? result.data : void 0;
 }
 function writeAnchor(kind, anchor, prior) {
-    if ('document' === kind && 'block' === anchor.kind) {
-        const textRanges = anchor.textRanges ?? (anchor.quote && void 0 !== anchor.textOffset ? [
-            {
-                blockId: anchor.blockId,
-                quote: anchor.quote,
-                start: anchor.textOffset
-            }
-        ] : void 0);
-        const diagram = anchor.diagram ?? (anchor.target?.kind === 'mermaid' && /^(node|participant):/.test(anchor.target.elementId) ? {
-            kind: 'node',
-            id: anchor.target.elementId.replace(/^[^:]+:/, '')
-        } : void 0);
-        return {
-            ...prior,
-            blockId: anchor.blockId,
-            quote: 'string' == typeof prior?.quote && prior.quote.slice(0, 240) === anchor.quote ? prior.quote : anchor.quote ?? '',
-            textRanges,
-            diagram
-        };
-    }
-    if ('whiteboard' === kind && 'whiteboard_node' === anchor.kind) return {
-        ...prior,
-        page: 'main' === anchor.pageId ? void 0 : anchor.pageId,
-        x: anchor.x,
-        y: anchor.y,
-        elements: anchor.elements ?? (anchor.elementId ? [
-            anchor.elementId
-        ] : void 0),
-        revs: anchor.revs && Object.keys(anchor.revs).length ? anchor.revs : void 0
-    };
     if ('slides' === kind && 'slide_block' === anchor.kind) return {
         ...prior,
         slide: anchor.slideId
@@ -2549,8 +1895,7 @@ function writeArtifactComments(kind, pins, previous, deletedCommentId) {
             waitingOn: pin.waitingOn,
             unreadByAgent: pin.unreadByAgent,
             orphan: pin.orphan,
-            target: 'block' === pin.anchor.kind ? pin.anchor.target : void 0,
-            anchor: 'slide_block' === pin.anchor.kind || 'element' === pin.anchor.kind || 'whiteboard_node' === pin.anchor.kind ? pin.anchor : void 0
+            anchor: 'slide_block' === pin.anchor.kind || 'element' === pin.anchor.kind ? pin.anchor : void 0
         };
         const first = prior?.messages.find((message)=>!message.deleted);
         const messages = [
@@ -2619,17 +1964,15 @@ function writeArtifactComments(kind, pins, previous, deletedCommentId) {
 }
 const ARTIFACT_KINDS = [
     'document',
-    'whiteboard',
     'html',
     'slides',
     'artboard',
     'verify'
 ];
 const NATIVE_FILES = {
-    document: 'doc.xml',
+    document: 'document.md',
     slides: 'deck.xml',
-    html: 'index.html',
-    whiteboard: 'scene.excalidraw'
+    html: 'index.html'
 };
 function isNativeKind(kind) {
     return Object.hasOwn(NATIVE_FILES, kind);
@@ -2672,26 +2015,6 @@ function parseCommentsRaw(raw) {
     return [];
 }
 function assembleArtifact(meta, comments, payload) {
-    if ('document' === payload.kind) {
-        const ids = new Set(payload.blocks.map((block)=>block.blockId));
-        const aliases = new Map();
-        for (const id of ids){
-            const legacy = id.replace(/^[-_]+/, '');
-            if (legacy !== id) aliases.set(legacy, aliases.has(legacy) ? null : id);
-        }
-        comments = comments.map((comment)=>{
-            const { anchor } = comment;
-            if ('block' !== anchor.kind || ids.has(anchor.blockId)) return comment;
-            const blockId = aliases.get(anchor.blockId);
-            return blockId ? {
-                ...comment,
-                anchor: {
-                    ...anchor,
-                    blockId
-                }
-            } : comment;
-        });
-    }
     return ArtifactSchema.parse({
         id: meta.id,
         sessionId: meta.sessionId,
@@ -2723,15 +2046,10 @@ function readPayloadFromFiles(dir, meta, readText) {
     switch(meta.kind){
         case 'document':
             {
-                const xml = requireText(node_path.join(dir, 'doc.xml'));
-                const { blocks } = parseDocXml(xml);
+                const markdown = requireText(node_path.join(dir, 'document.md'));
                 return {
                     kind: 'document',
-                    xml,
-                    blocks,
-                    ...pm.embeddedWhiteboards ? {
-                        embeddedWhiteboards: pm.embeddedWhiteboards
-                    } : {}
+                    markdown
                 };
             }
         case 'html':
@@ -2746,40 +2064,6 @@ function readPayloadFromFiles(dir, meta, readText) {
                     html,
                     tweakSchema,
                     tweakValues: resolveTweakValues(tweakSchema, previous.tweakValues)
-                };
-            }
-        case 'whiteboard':
-            {
-                const pagesMeta = JSON.parse(readText(node_path.join(dir, 'pages.json')) ?? '{}');
-                const main = readText(node_path.join(dir, 'scene.excalidraw'));
-                const pages = [
-                    ...pagesMeta.pages ?? []
-                ];
-                if (!pages.some((page)=>'main' === page.id)) pages.unshift({
-                    id: 'main',
-                    name: '主画布'
-                });
-                const loaded = pages.map(({ id, name })=>{
-                    const file = node_path.join(dir, 'pages', `${assertSafeSegment(id, 'pageId')}.excalidraw`);
-                    const legacyMain = 'main' === id && void 0 !== pagesMeta.activePageId ? readText(file) : void 0;
-                    const raw = 'main' === id ? legacyMain ?? main ?? readText(file) : readText(file);
-                    const scene = void 0 === raw ? {
-                        type: 'excalidraw',
-                        version: 2,
-                        elements: []
-                    } : JSON.parse(raw);
-                    return {
-                        id,
-                        name,
-                        scene
-                    };
-                });
-                const activePageId = pm.activePageId ?? pagesMeta.activePageId;
-                return {
-                    kind: 'whiteboard',
-                    activePageId,
-                    pages: loaded,
-                    scene: loaded.find((page)=>'main' === page.id)?.scene
                 };
             }
         case 'slides':
@@ -2883,7 +2167,7 @@ function readOptionalSync(filePath) {
     }
 }
 function nativeArtifactMeta(kind, artifactId, raw, updatedAt) {
-    const title = 'document' === kind ? parseDocXml(raw).blocks.find((block)=>'heading' === block.type)?.markdown : 'slides' === kind ? parseDeckXml(raw).title : 'html' === kind ? raw.match(/<title\b[^>]*>([^<]*)<\/title\s*>/i)?.[1]?.trim() : JSON.parse(raw).appState?.name;
+    const title = 'document' === kind ? extractMarkdownTitle(raw) : 'slides' === kind ? parseDeckXml(raw).title : 'html' === kind ? raw.match(/<title\b[^>]*>([^<]*)<\/title\s*>/i)?.[1]?.trim() : JSON.parse(raw).appState?.name;
     return {
         version: 1,
         id: artifactId,
@@ -2904,7 +2188,8 @@ function nativeArtifactMeta(kind, artifactId, raw, updatedAt) {
     };
 }
 function readStoredComments(meta, raw) {
-    return isNativeKind(meta.kind) ? readArtifactComments(meta.kind, raw, meta.commentState ?? meta.documentCommentState) : parseCommentsRaw(raw);
+    if ('document' === meta.kind) return [];
+    return 'html' === meta.kind || 'slides' === meta.kind ? readArtifactComments(meta.kind, raw, meta.commentState) : parseCommentsRaw(raw);
 }
 function readArtifactSync(rootDir, artifactId) {
     assertSafeSegment(artifactId, 'artifactId');
@@ -2975,14 +2260,6 @@ async function readArtifactAsync(rootDir, artifactId) {
             } catch (err) {
                 if (err?.code !== 'ENOENT') throw err;
             }
-        } else if ('whiteboard' === meta.kind) {
-            await loadOpt(node_path.join(dir, 'pages.json'));
-            if (void 0 !== metaRaw) await loadOpt(node_path.join(dir, 'scene.excalidraw'));
-            const pagesMetaRaw = fileMap.get(node_path.join(dir, 'pages.json'));
-            if (pagesMetaRaw) {
-                const pm = JSON.parse(pagesMetaRaw);
-                await Promise.all((pm.pages ?? []).map((pg)=>loadOpt(node_path.join(dir, 'pages', `${assertSafeSegment(pg.id, 'pageId')}.excalidraw`))));
-            }
         } else if ('artboard' === meta.kind) {
             await loadOpt(node_path.join(dir, 'canvas.json'));
             await loadOpt(node_path.join(dir, 'pages', 'tokens.css'));
@@ -3025,54 +2302,17 @@ async function writeArtifactSplitAtomic(rootDir, artifact, deletedCommentId) {
         recursive: true
     });
     const commentsPath = node_path.join(dir, 'comments.json');
-    const nativeComments = isNativeKind(normalized.payload.kind) ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath), deletedCommentId) : void 0;
+    const nativeComments = 'html' === normalized.payload.kind || 'slides' === normalized.payload.kind ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath), deletedCommentId) : void 0;
     let payloadMeta;
     switch(normalized.payload.kind){
         case 'document':
-            await writeFileAtomic(node_path.join(dir, 'doc.xml'), normalized.payload.xml);
-            if (normalized.payload.embeddedWhiteboards) payloadMeta = {
-                embeddedWhiteboards: normalized.payload.embeddedWhiteboards
-            };
+            await writeFileAtomic(node_path.join(dir, 'document.md'), normalized.payload.markdown);
             break;
         case 'html':
             {
                 const { kind: _k, html, ...rest } = normalized.payload;
                 await writeFileAtomic(node_path.join(dir, 'index.html'), html);
                 payloadMeta = rest;
-                break;
-            }
-        case 'whiteboard':
-            {
-                const wb = normalized.payload;
-                const pagesDir = node_path.join(dir, 'pages');
-                const keepPages = new Set();
-                const pages = [
-                    ...wb.pages
-                ];
-                if (!pages.some((page)=>'main' === page.id)) pages.unshift({
-                    id: 'main',
-                    name: '主画布',
-                    scene: wb.scene ?? {
-                        type: 'excalidraw',
-                        version: 2,
-                        elements: []
-                    }
-                });
-                for (const pg of pages){
-                    const id = assertSafeSegment(pg.id, 'pageId');
-                    if ('main' !== id) keepPages.add(`${id}.excalidraw`);
-                    await writeFileAtomic('main' === id ? node_path.join(dir, 'scene.excalidraw') : node_path.join(pagesDir, `${id}.excalidraw`), `${JSON.stringify(pg.scene, null, 2)}\n`);
-                }
-                await writeFileAtomic(node_path.join(dir, 'pages.json'), `${JSON.stringify({
-                    pages: pages.map(({ id, name })=>({
-                            id,
-                            name
-                        }))
-                }, null, 2)}\n`);
-                await pruneStaleFiles(pagesDir, keepPages, '.excalidraw');
-                payloadMeta = {
-                    activePageId: wb.activePageId
-                };
                 break;
             }
         case 'slides':
@@ -3148,9 +2388,10 @@ async function writeArtifactSplitAtomic(rootDir, artifact, deletedCommentId) {
                 break;
             }
     }
+    const persistedComments = 'document' === normalized.payload.kind ? [] : nativeComments?.comments ?? normalized.comments;
     await writeFileAtomic(commentsPath, `${JSON.stringify({
         version: 1,
-        threads: nativeComments?.comments ?? normalized.comments
+        threads: persistedComments
     }, null, 2)}\n`);
     const meta = {
         version: 1,
@@ -3227,110 +2468,6 @@ function checkMermaid(source, location, issues) {
             location,
             message: message.slice(0, 350)
         });
-    }
-}
-function finiteNumber(value) {
-    return 'number' == typeof value && Number.isFinite(value);
-}
-function whiteboardBox(element) {
-    const { x, y, width, height, angle } = element;
-    if (void 0 !== angle && 0 !== angle) return;
-    if (!finiteNumber(x) || !finiteNumber(y) || !finiteNumber(width) || !finiteNumber(height)) return;
-    if (width > 0 && height > 0) return {
-        x,
-        y,
-        width,
-        height,
-        right: x + width,
-        bottom: y + height
-    };
-}
-function checkWhiteboardPage(page, issues) {
-    const raw = page.scene.elements;
-    if (!Array.isArray(raw)) return;
-    const elements = [];
-    const byId = new Map();
-    const report = (code, location, message, severity = 'warning')=>{
-        issues.push({
-            code,
-            source: 'static',
-            severity,
-            location,
-            message
-        });
-    };
-    for (const [index, element] of raw.entries()){
-        if (!element || 'string' != typeof element.type || element.isDeleted) continue;
-        const id = 'string' == typeof element.id && element.id ? element.id : void 0;
-        const location = `${page.id}:${id ?? `elements[${index}]`}`;
-        if (id) {
-            if (byId.has(id)) report('E_DUPLICATE_ID', location, `Element ${index + 1} repeats ID "${id}". Give the elements distinct IDs and update their references.`, 'error');
-            byId.set(id, element);
-        }
-        elements.push({
-            element,
-            location
-        });
-    }
-    const shorthandFrames = new Map();
-    for (const { element, location } of elements){
-        if ('arrow' === element.type || 'line' === element.type) for (const end of [
-            'start',
-            'end'
-        ]){
-            const shorthand = element[end];
-            const binding = element[`${end}Binding`];
-            const targetId = shorthand?.id ?? binding?.elementId;
-            if ('string' == typeof targetId && targetId && (!byId.has(targetId) || targetId === element.id)) report('W_WHITEBOARD_BROKEN_BINDING', location, `The ${end} endpoint references "${targetId}". Bind it to another active element on this page or clear the binding.`);
-        }
-        if ('frame' === element.type && Array.isArray(element.children)) for (const [index, childId] of element.children.entries()){
-            const child = 'string' == typeof childId ? byId.get(childId) : void 0;
-            if (child && childId !== element.id) shorthandFrames.set(child, element);
-            else {
-                const target = 'string' == typeof childId ? `"${childId}"` : `entry ${index + 1}`;
-                report('W_WHITEBOARD_FRAME_MEMBER', location, `Invalid frame child ${target}. Use the ID of another active element on this page or remove the entry.`);
-            }
-        }
-        if ('string' == typeof element.frameId && element.frameId) {
-            const frame = byId.get(element.frameId);
-            if (frame?.type !== 'frame' && frame?.type !== 'magicframe' || element.frameId === element.id) report('W_WHITEBOARD_FRAME_MEMBER', location, `frameId references "${element.frameId}". Point it at another active frame on this page or clear it.`);
-        }
-    }
-    const shapes = elements.flatMap(({ element, location })=>{
-        if (0 === element.opacity || ![
-            'rectangle',
-            'ellipse',
-            'diamond',
-            'image',
-            'svg'
-        ].includes(String(element.type))) return [];
-        const box = whiteboardBox(element);
-        if (!box) return [];
-        const frame = shorthandFrames.get(element) ?? ('string' == typeof element.frameId ? byId.get(element.frameId) : void 0);
-        if (frame?.type === 'frame' || frame?.type === 'magicframe') {
-            const boundary = whiteboardBox(frame);
-            if (boundary && (box.x < boundary.x || box.y < boundary.y || box.right > boundary.right || box.bottom > boundary.bottom)) report('W_WHITEBOARD_FRAME_CLIP', location, `Shape extends outside frame "${frame.id}". Move it inside or expand the frame.`);
-        }
-        return [
-            {
-                ...box,
-                location
-            }
-        ];
-    }).sort((a, b)=>a.x - b.x);
-    let comparisons = 0;
-    for (const [index, shape] of shapes.entries())for(let other = index + 1; other < shapes.length; other++){
-        const next = shapes[other];
-        if (next.x >= shape.right) break;
-        if (++comparisons > 50000) return;
-        const width = Math.min(shape.right, next.right) - next.x;
-        const height = Math.min(shape.bottom, next.bottom) - Math.max(shape.y, next.y);
-        if (width < Math.min(shape.width, next.width) / 2 || height < Math.min(shape.height, next.height) / 2) continue;
-        const nested = width === shape.width && height === shape.height || width === next.width && height === next.height;
-        if (nested && (shape.width !== next.width || shape.height !== next.height)) continue;
-        const target = shape.location === next.location ? 'another shape with the same ID' : next.location;
-        report('W_WHITEBOARD_OVERLAP', shape.location, `Shape substantially overlaps ${target}. Space them apart if the overlap is unintended.`);
-        break;
     }
 }
 function runStaticDiagnostics(artifact, lookup) {
@@ -3425,103 +2562,18 @@ function runStaticDiagnostics(artifact, lookup) {
             message: err
         });
     } else if ('document' === p.kind) {
-        if (p.xml) {
-            const { warnings: xmlWarnings } = parseDocXml(p.xml);
-            for (const w of xmlWarnings)issues.push({
-                code: 'W_DOC_XML_PARSE',
-                severity: 'warning',
-                source: 'static',
-                location: 'doc.xml',
-                message: w
-            });
-            collectDocumentLiteXmlIssues(p.xml, issues);
-        }
-        const blockIds = new Set();
-        for (const block of p.blocks){
-            if ('mermaid' === block.type) checkMermaid(block.markdown, block.blockId, issues);
-            if ('chart' === block.type && block.chartSpec) validateDocChartSpec(block.blockId, block.chartSpec, issues);
-            if ('image' === block.type && block.imageSrc && !sanitizeSafeImageSrc(block.imageSrc)) issues.push({
-                code: 'W_UNSAFE_IMAGE_SRC',
-                severity: 'warning',
-                source: 'static',
-                location: block.blockId,
-                message: `Blocked unsafe image URL protocol on block "${block.blockId}".`
-            });
-            if (blockIds.has(block.blockId)) issues.push({
-                code: 'E_DUPLICATE_ID',
-                severity: 'error',
-                source: 'static',
-                location: block.blockId,
-                message: `Duplicate doc blockId "${block.blockId}".`
-            });
-            blockIds.add(block.blockId);
-            if (lookup && block.refs) for (const ref of block.refs){
-                if (![
-                    'slides',
-                    'artboard',
-                    'html',
-                    'document',
-                    'whiteboard',
-                    'verify'
-                ].includes(ref.targetKind)) continue;
-                if ('whiteboard' === ref.targetKind && p.embeddedWhiteboards && p.embeddedWhiteboards[ref.artifactId]) continue;
-                const target = lookup(ref.artifactId);
-                if (target) {
-                    if (ref.subId && !hasSubTarget(target, ref.subId)) issues.push({
-                        code: 'W_BROKEN_REF',
-                        severity: 'warning',
-                        source: 'static',
-                        location: block.blockId,
-                        message: `Reference sub-target "${ref.subId}" not found in "${ref.artifactId}".`
-                    });
-                } else issues.push({
-                    code: 'W_BROKEN_REF',
-                    severity: 'warning',
-                    source: 'static',
-                    location: block.blockId,
-                    message: `Reference to missing ${ref.targetKind} "${ref.artifactId}".`
-                });
-            }
-        }
-    } else if ('whiteboard' === p.kind) {
-        const pageIds = new Set();
-        for (const page of p.pages){
-            if (pageIds.has(page.id)) issues.push({
-                code: 'E_DUPLICATE_ID',
-                severity: 'error',
-                source: 'static',
-                location: page.id,
-                message: `Duplicate whiteboard page id "${page.id}".`
-            });
-            pageIds.add(page.id);
-            checkWhiteboardPage(page, issues);
-        }
+        if (!p.markdown.trim()) issues.push({
+            code: 'W_EMPTY_DOCUMENT',
+            severity: 'warning',
+            source: 'static',
+            location: 'document.md',
+            message: 'Markdown document is empty.'
+        });
     } else if ('verify' === p.kind) {
         const { issues: claimIssues } = validateVerifyClaims(p.claims);
         issues.push(...claimIssues);
     }
     return issues;
-}
-function hasSubTarget(target, subId) {
-    const p = target.payload;
-    switch(p.kind){
-        case 'slides':
-            return p.slides.some((s)=>s.slideId === subId);
-        case 'artboard':
-            return p.variants.some((v)=>v.id === subId) || p.groups.some((g)=>g.id === subId);
-        case 'document':
-            return p.blocks.some((b)=>b.blockId === subId);
-        case 'whiteboard':
-            return p.pages.some((pg)=>{
-                if (pg.id === subId) return true;
-                const els = pg.scene.elements;
-                return Array.isArray(els) && els.some((e)=>e.id === subId && !e.isDeleted);
-            });
-        case 'verify':
-            return p.claims.some((c)=>c.id === subId);
-        case 'html':
-            return true;
-    }
 }
 function detectSlideHumanOverwrites(pendingHumanChanges, slideId, nextSlide) {
     const warnings = [];
@@ -3581,102 +2633,13 @@ function readFieldPath(obj, fieldPath) {
 function deepEqual(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
 }
-const VALID_CHART_TYPES = new Set([
+new Set([
     'bar',
     'line',
     'area',
     'pie',
     'scatter'
 ]);
-function validateDocChartSpec(blockId, spec, issues) {
-    if (1 !== spec.version) issues.push({
-        code: 'W_DOC_CHART_SPEC',
-        severity: 'warning',
-        source: 'static',
-        location: blockId,
-        message: `Chart "${blockId}" should declare "version": 1.`
-    });
-    if ('string' != typeof spec.type || !VALID_CHART_TYPES.has(spec.type)) issues.push({
-        code: 'W_DOC_CHART_SPEC',
-        severity: 'warning',
-        source: 'static',
-        location: blockId,
-        message: `Chart "${blockId}" has invalid type "${String(spec.type ?? '')}"; expected bar|line|area|pie|scatter.`
-    });
-    if ('string' != typeof spec.x || !spec.x.trim()) issues.push({
-        code: 'W_DOC_CHART_SPEC',
-        severity: 'warning',
-        source: 'static',
-        location: blockId,
-        message: `Chart "${blockId}" is missing category field "x".`
-    });
-    const series = Array.isArray(spec.series) ? spec.series : [];
-    if (0 === series.length) issues.push({
-        code: 'W_DOC_CHART_SPEC',
-        severity: 'warning',
-        source: 'static',
-        location: blockId,
-        message: `Chart "${blockId}" must include at least one series entry ({ key, label? }).`
-    });
-    const seriesKeys = new Set();
-    for (const item of series){
-        if (!item || 'object' != typeof item) continue;
-        const rec = item;
-        if ('string' == typeof rec.key && rec.key.trim()) seriesKeys.add(rec.key);
-        else if ('string' == typeof rec.field) issues.push({
-            code: 'W_DOC_CHART_SPEC',
-            severity: 'warning',
-            source: 'static',
-            location: blockId,
-            message: `Chart "${blockId}" series entry uses "field" ("${rec.field}"); Haklex chart requires "key".`
-        });
-    }
-    if ('string' == typeof spec.highlight && 'pie' !== spec.type && seriesKeys.size > 0 && !seriesKeys.has(spec.highlight)) issues.push({
-        code: 'W_DOC_CHART_SPEC',
-        severity: 'warning',
-        source: 'static',
-        location: blockId,
-        message: `Chart "${blockId}" highlight "${spec.highlight}" must match a series[].key, not a data category.`
-    });
-}
-const RAW_SKIP_TAGS = new Set([
-    'codeblock',
-    'pre',
-    'code',
-    'code-snippet',
-    'file',
-    'mermaid',
-    'math',
-    'chart',
-    'excalidraw'
-]);
-const MARKDOWN_IN_XML_RE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|(?:^|\n)\s*#{1,6}\s+\S)/;
-function collectDocumentLiteXmlIssues(xml, issues) {
-    const nodes = parseXmlFragment(xml);
-    const walk = (list, insideRaw)=>{
-        for (const item of list){
-            if ('string' == typeof item) {
-                if (!insideRaw && MARKDOWN_IN_XML_RE.test(item)) issues.push({
-                    code: 'W_LITEXML_MARKDOWN_SYNTAX',
-                    severity: 'warning',
-                    source: 'static',
-                    location: 'doc.xml',
-                    message: 'Detected raw Markdown tokens (**bold**, `code`, or # heading) inside LiteXML prose; use XML tags (<b>, <code>, <h2>) instead.'
-                });
-                continue;
-            }
-            if ('pending' === item.tag) issues.push({
-                code: 'W_DOC_PENDING',
-                severity: 'warning',
-                source: 'static',
-                location: item.attrs.id || 'pending',
-                message: `Unresolved <pending> placeholder remains${item.attrs.intent ? `: ${item.attrs.intent}` : '.'}`
-            });
-            walk(item.children, insideRaw || RAW_SKIP_TAGS.has(item.tag));
-        }
-    };
-    walk(nodes, false);
-}
 class ConflictError extends Error {
     code = 'CONFLICT';
     latestArtifact;
@@ -3718,8 +2681,7 @@ class ArtifactStore {
     documentPaths(artifactId) {
         const dir = artifactDirPath(this.rootDir, 'document', artifactId);
         return {
-            xmlPath: node_path.join(dir, 'doc.xml'),
-            draftXmlPath: node_path.join(dir, 'draft.xml')
+            markdownPath: node_path.join(dir, 'document.md')
         };
     }
     onUpdate(listener) {
@@ -3851,39 +2813,13 @@ class ArtifactStore {
                 }
             };
         }
-        if ('document' === next.payload.kind) {
-            const xml = next.payload.xml;
-            const blocks = parseDocXml(xml).blocks;
-            next = {
-                ...next,
-                payload: {
-                    ...next.payload,
-                    blocks,
-                    xml
-                }
-            };
-        }
-        if ('whiteboard' === next.payload.kind) {
-            const pages = next.payload.pages.length > 0 ? next.payload.pages : [
-                {
-                    id: 'main',
-                    name: '主画布',
-                    scene: next.payload.scene ?? {
-                        type: 'excalidraw',
-                        version: 2,
-                        elements: []
-                    }
-                }
-            ];
-            next = {
-                ...next,
-                payload: {
-                    ...next.payload,
-                    pages,
-                    activePageId: next.payload.activePageId ?? pages[0].id
-                }
-            };
-        }
+        if ('document' === next.payload.kind) next = {
+            ...next,
+            payload: {
+                kind: 'document',
+                markdown: next.payload.markdown
+            }
+        };
         const staticIssues = runStaticDiagnostics(next, this.lookupSync);
         const updatedComments = markOrphanedComments(next);
         return {
@@ -4132,135 +3068,18 @@ class ArtifactStore {
     async patchDoc(input) {
         const current = await this.require(input.artifactId);
         if ('document' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not document.`);
-        if (void 0 !== input.xml && input.snapshotRev !== current.rev) throw new ConflictError(`Document "${input.artifactId}" changed. Review revision ${current.rev} and merge it into the draft before publishing.`, current);
-        const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
-        if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
-        const blocks = void 0 === input.xml ? [
-            ...current.payload.blocks
-        ] : parseDocXml(input.xml).blocks;
-        if (void 0 !== input.xml && new Set(blocks.map((block)=>block.blockId)).size !== blocks.length) throw new Error('Document XML contains duplicate block IDs.');
-        const overwriteWarnings = [];
-        for (const op of input.ops ?? [])if ('replace' === op.op) {
-            const idx = blocks.findIndex((b)=>b.blockId === op.block.blockId);
-            if (-1 === idx) throw new Error(`Document block "${op.block.blockId}" not found.`);
-            const humanChange = current.pendingHumanChanges.find((c)=>'doc_block' === c.targetType && c.targetId === op.block.blockId);
-            if (humanChange && humanChange.currentValue !== op.block.markdown) overwriteWarnings.push({
-                code: 'W_HUMAN_EDIT_OVERWRITTEN',
-                severity: 'warning',
-                source: 'static',
-                location: op.block.blockId,
-                message: `Document block "${op.block.blockId}" had user edit "${String(humanChange.currentValue).slice(0, 80)}" modified by agent patch.`
-            });
-            blocks[idx] = op.block;
-        } else if ('insertAfter' === op.op) {
-            if (blocks.some((b)=>b.blockId === op.block.blockId)) throw new Error(`Document block "${op.block.blockId}" already exists.`);
-            if (null === op.afterBlockId) blocks.unshift(op.block);
-            else {
-                const idx = blocks.findIndex((b)=>b.blockId === op.afterBlockId);
-                if (-1 === idx) throw new Error(`afterBlockId "${op.afterBlockId}" not found.`);
-                blocks.splice(idx + 1, 0, op.block);
-            }
-        } else if ('delete' === op.op) {
-            const idx = blocks.findIndex((b)=>b.blockId === op.blockId);
-            if (-1 === idx) throw new Error(`Document block "${op.blockId}" not found.`);
-            const humanChange = current.pendingHumanChanges.find((c)=>'doc_block' === c.targetType && c.targetId === op.blockId);
-            if (humanChange) overwriteWarnings.push({
-                code: 'W_HUMAN_EDIT_OVERWRITTEN',
-                severity: 'warning',
-                source: 'static',
-                location: op.blockId,
-                message: `Document block "${op.blockId}" was edited by the user and deleted by agent patch.`
-            });
-            blocks.splice(idx, 1);
-        }
-        let xml = input.xml ?? serializeDocToXml(blocks);
-        if (input.noteAsks?.length) {
-            const notedBlocks = void 0 === input.xml ? parseDocXml(xml).blocks : blocks;
-            for (const block of notedBlocks){
-                const source = block.rawOuterXml;
-                if (!source) continue;
-                const notes = input.noteAsks.filter((note)=>note.blockId === block.blockId);
-                const updated = notes.reduce((partial, { askId })=>updateAskInXml(partial, askId, {
-                        submitted: true
-                    }), source);
-                if (updated !== source) xml = xml.replace(source, ()=>updated);
-            }
-        }
-        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
+        if (void 0 !== input.snapshotRev && input.snapshotRev !== current.rev) throw new ConflictError(`Document "${input.artifactId}" changed. Review revision ${current.rev} before publishing.`, current);
         const next = this.finalizeAgentArtifact({
             ...current,
             rev: current.rev + 1,
             lastEditedBy: 'agent',
             updatedAt: new Date().toISOString(),
             payload: {
-                ...current.payload,
                 kind: 'document',
-                blocks,
-                xml
+                markdown: input.markdown
             },
-            comments: updatedComments
+            comments: []
         });
-        if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
-        const saved = await this.writeAtomic(next, current.rev);
-        return {
-            artifact: saved,
-            warnings: saved.diagnostics.staticIssues
-        };
-    }
-    async patchWhiteboard(input) {
-        const current = await this.require(input.artifactId);
-        if ('whiteboard' !== current.payload.kind) throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not whiteboard.`);
-        if (input.sceneFromFile) this.assertSourceRevision(current, input.snapshotRev);
-        const unconsumed = current.pendingHumanChanges.filter((c)=>c.seq > current.agentAckedSeq);
-        if (unconsumed.length > 0 && !input.overwriteReason) throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
-        const pagesMap = new Map(current.payload.pages.map((p)=>[
-                p.id,
-                p
-            ]));
-        const overwriteWarnings = [];
-        for (const delId of input.deletePageIds ?? [])pagesMap.delete(delId);
-        const upserts = [
-            ...input.upsertPages ?? []
-        ];
-        if (input.sceneFromFile) {
-            const { id, scene } = input.sceneFromFile;
-            const name = pagesMap.get(id)?.name ?? id;
-            upserts.push({
-                id,
-                scene,
-                name
-            });
-        }
-        for (const pg of upserts){
-            const humanEdited = current.pendingHumanChanges.find((c)=>'whiteboard_scene' === c.targetType && c.targetId === pg.id);
-            if (humanEdited) overwriteWarnings.push({
-                code: 'W_HUMAN_EDIT_OVERWRITTEN',
-                severity: 'warning',
-                source: 'static',
-                location: pg.id,
-                message: `Whiteboard page "${pg.id}" had human canvas edits updated by agent patch.`
-            });
-            pagesMap.set(pg.id, pg);
-        }
-        const pages = [
-            ...pagesMap.values()
-        ];
-        const activePageId = input.activePageId ?? current.payload.activePageId ?? pages[0]?.id;
-        const updatedComments = input.replyToComments ? applyAgentReplies(current, input.replyToComments, input.snapshotRev) : current.comments;
-        const next = this.finalizeAgentArtifact({
-            ...current,
-            rev: current.rev + 1,
-            lastEditedBy: 'agent',
-            updatedAt: new Date().toISOString(),
-            payload: {
-                ...current.payload,
-                kind: 'whiteboard',
-                pages,
-                activePageId
-            },
-            comments: updatedComments
-        });
-        if (overwriteWarnings.length > 0) next.diagnostics.staticIssues.push(...overwriteWarnings);
         const saved = await this.writeAtomic(next, current.rev);
         return {
             artifact: saved,
@@ -4459,114 +3278,6 @@ class ArtifactStore {
                 groups: parsed.groups,
                 slides: parsed.slides
             };
-        } else if ('doc_block_edit' === m.kind && 'document' === current.payload.kind) {
-            const nextBlocks = current.payload.blocks.map((b)=>{
-                if (b.blockId !== m.blockId) return b;
-                recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
-                return {
-                    ...b,
-                    markdown: m.markdown,
-                    rawXml: void 0,
-                    rawOuterXml: void 0
-                };
-            });
-            nextPayload = {
-                ...current.payload,
-                blocks: nextBlocks,
-                xml: serializeDocToXml(nextBlocks)
-            };
-        } else if ('doc_ask_select' === m.kind && 'document' === current.payload.kind) {
-            const choice = {
-                chosenValue: m.chosenValue,
-                submitted: false
-            };
-            const nextBlocks = current.payload.blocks.map((b)=>b.blockId === m.blockId && b.asks ? {
-                    ...b,
-                    ...b.rawXml ? {
-                        rawXml: updateAskInXml(b.rawXml, m.askId, choice)
-                    } : {},
-                    ...b.rawOuterXml ? {
-                        rawOuterXml: updateAskInXml(b.rawOuterXml, m.askId, choice)
-                    } : {},
-                    asks: b.asks.map((a)=>a.askId === m.askId ? {
-                            ...a,
-                            ...choice
-                        } : a)
-                } : b);
-            nextPayload = {
-                ...current.payload,
-                blocks: nextBlocks,
-                xml: updateAskInXml(current.payload.xml, m.askId, choice)
-            };
-        } else if ('doc_xml_replace' === m.kind && 'document' === current.payload.kind) {
-            const { blocks: parsedBlocks } = parseDocXml(m.xml);
-            const prevMap = new Map(current.payload.blocks.map((b)=>[
-                    b.blockId,
-                    b.rawOuterXml ?? b.markdown
-                ]));
-            const nextMap = new Map(parsedBlocks.map((b)=>[
-                    b.blockId,
-                    b.rawOuterXml ?? b.markdown
-                ]));
-            const changedIds = [];
-            for (const [id, content] of nextMap)if (prevMap.get(id) !== content) changedIds.push(id);
-            for (const id of prevMap.keys())if (!nextMap.has(id)) changedIds.push(`-${id}`);
-            const previousOrder = [
-                ...prevMap.keys()
-            ];
-            const nextOrder = [
-                ...nextMap.keys()
-            ];
-            if (previousOrder.length === nextOrder.length && previousOrder.every((id)=>nextMap.has(id)) && previousOrder.some((id, index)=>id !== nextOrder[index])) recordChange('doc_block', current.id, 'order', previousOrder, nextOrder);
-            recordChange('doc_block', current.id, 'xml_summary', {
-                blocks: current.payload.blocks.length
-            }, {
-                blocks: parsedBlocks.length,
-                changedIds: changedIds.slice(0, 20)
-            });
-            nextPayload = {
-                ...current.payload,
-                xml: m.xml,
-                blocks: parsedBlocks
-            };
-        } else if ('doc_attach_whiteboard' === m.kind && 'document' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            embeddedWhiteboards: {
-                ...current.payload.embeddedWhiteboards ?? {},
-                [m.whiteboardId]: m.scene
-            }
-        };
-        else if ('whiteboard_select_page' === m.kind && 'whiteboard' === current.payload.kind) nextPayload = {
-            ...current.payload,
-            activePageId: m.pageId
-        };
-        else if ('whiteboard_add_page' === m.kind && 'whiteboard' === current.payload.kind) {
-            if (current.payload.pages.some((p)=>p.id === m.pageId)) throw new Error(`Whiteboard page "${m.pageId}" already exists.`);
-            nextPayload = {
-                ...current.payload,
-                activePageId: m.pageId,
-                pages: [
-                    ...current.payload.pages,
-                    {
-                        id: m.pageId,
-                        name: m.name,
-                        scene: {
-                            type: 'excalidraw',
-                            version: 2,
-                            elements: []
-                        }
-                    }
-                ]
-            };
-        } else if ('whiteboard_scene_update' === m.kind && 'whiteboard' === current.payload.kind) {
-            recordChange('whiteboard_scene', m.pageId, 'scene', void 0, true);
-            nextPayload = {
-                ...current.payload,
-                pages: current.payload.pages.map((p)=>p.id === m.pageId ? {
-                        ...p,
-                        scene: m.scene
-                    } : p)
-            };
         } else if ('html_control_state' === m.kind && 'html' === current.payload.kind) nextPayload = {
             ...current.payload,
             controlState: {
@@ -4687,6 +3398,7 @@ class ArtifactStore {
     }
     async addComment(input) {
         const current = await this.require(input.artifactId);
+        if ('document' === current.payload.kind) throw new Error('Markdown Documents do not support comments.');
         if (current.rev !== input.expectedRev) throw new ConflictError(`Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`, current);
         const now = new Date().toISOString();
         const pin = {
@@ -4715,6 +3427,7 @@ class ArtifactStore {
     }
     async replyCommentAsUser(input) {
         const current = await this.require(input.artifactId);
+        if ('document' === current.payload.kind) throw new Error('Markdown Documents do not support comments.');
         if (current.rev !== input.expectedRev) throw new ConflictError(`Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`, current);
         const now = new Date().toISOString();
         const comments = current.comments.map((c)=>{
@@ -4746,6 +3459,7 @@ class ArtifactStore {
     }
     async deleteComment(input) {
         const current = await this.require(input.artifactId);
+        if ('document' === current.payload.kind) throw new Error('Markdown Documents do not support comments.');
         const comments = current.comments.filter((comment)=>comment.id !== input.commentId);
         if (comments.length === current.comments.length) return current;
         if (current.rev !== input.expectedRev) throw new ConflictError(`Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`, current);
@@ -4879,61 +3593,15 @@ function markOrphanedComments(artifact) {
             if (slide) {
                 if (a.blockIds.length > 0) alive = a.blockIds.some((id)=>slide.blocks.some((b)=>b.blockId === id));
             } else alive = false;
-        } else if ('block' === a.kind && 'document' === artifact.payload.kind) alive = artifact.payload.blocks.some((b)=>b.blockId === a.blockId);
-        else if ('element' === a.kind && 'artboard' === artifact.payload.kind) alive = artifact.payload.variants.some((v)=>v.id === a.variantId);
-        else if ('whiteboard_node' === a.kind && 'whiteboard' === artifact.payload.kind) {
-            const pg = artifact.payload.pages.find((p)=>p.id === a.pageId);
-            if (pg) {
-                if (a.elementId) {
-                    const els = Array.isArray(pg.scene.elements) ? pg.scene.elements : [];
-                    alive = els.some((e)=>e.id === a.elementId && !e.isDeleted);
-                }
-            } else alive = false;
-        } else if ('verify_item' === a.kind && 'verify' === artifact.payload.kind) alive = artifact.payload.claims.some((c)=>c.id === a.itemId) || artifact.payload.gaps.some((g)=>g.id === a.itemId);
+        } else if ('element' === a.kind && 'artboard' === artifact.payload.kind) alive = artifact.payload.variants.some((v)=>v.id === a.variantId);
+        else if ('verify_item' === a.kind && 'verify' === artifact.payload.kind) alive = artifact.payload.claims.some((c)=>c.id === a.itemId) || artifact.payload.gaps.some((g)=>g.id === a.itemId);
         return alive ? pin : {
             ...pin,
             orphan: true
         };
     });
 }
-const OVERVIEW_GUIDE = '# Document 写作核心规范（Haklex LiteXML + Artideck 范式）\n\n1. **什么时候选 Document（vs Whiteboard / Slides / HTML）**\n   - 架构设计、RFC、代码/方案评审、深度拆解、故障复盘 → `document`\n   - 拓扑/流程结构还在草拟、需要共同拖拽画框连线 → `whiteboard`。说明已有结构时，可在 `document` 中嵌入同工作区的白板。\n   - 单个交互组件调参 → `html`；演示演讲 → `slides`\n\n2. **高表现力文档结构节奏**\n   - `<h1>` 标题 → 简洁导语 `<p>`。有适用于全文的公告或评审状态时，可在标题附近加 `<banner type="note"><p>评审中</p></banner>`。\n   - 按模块分节 `<h2>` / `<h3>`：每节先给结论，再按“最适合读者理解”的方式选块：\n     - 关系与时序 → `<mermaid>` 或用 `<ref whiteboard="..." embed="true" />` 嵌入白板（**禁止**用代码块画 ASCII 框图）。\n     - 数值对比/趋势 → `<chart>`（`ChartSpec` JSON）\n     - 精确属性/阈值矩阵 → `<table>`（`<th><p>...</p></th>`）\n     - 有序多块步骤 → `<steps><step title="...">...</step></steps>`（标题不带序号，渲染器自动编号）\n     - 折叠次要细节/长配置 → `<details summary="...">...</details>`\n     - 需要人拍板的选择 → 行内 `<ask id="..." recommend="..."><option value="...">...</option></ask>`\n     - 草稿待补充调研 → `<pending intent="..." />`（最终交付前全部填完清除）\n   - 文末附 `<hr />` 与 `<footnote-section><def ref="1">...</def></footnote-section>`\n\n3. **绝对红线（Hard Rules）**\n   - **LiteXML 内禁止写任何 Markdown 语法**：`**粗体**`、`\\`code\\``、`## 标题`、`- 列表`、`[文](url)` 会被当作纯字面量原样显示！必须使用 `<b>`、`<code>`、`<h2>`、`<ul><li><p>...</p></li></ul>`、`<a href="...">`。\n   - **嵌套容器必须包裹块级子元素**：`<alert>`、`<banner>`、`<details>`、`<step>`、`<grid><cell>`、`<blockquote>`、`<li>`、`<th>`、`<td>` 内部必须放 `<p>` / `<ul>` / `<codeblock>` 等块级标签，不能裸放纯文本。\n   - **根元素**：草稿文件用一个 `<doc>...</doc>` 包住全部标题和正文。\n   - **纯文本转义**：正文、代码、Mermaid 与 JSON 中的字面量 `&`、`<`、`>` 分别写成 `&amp;`、`&lt;`、`&gt;`。';
-const NODES_GUIDE = '# LiteXML 节点速查表\n\n## 基础结构与行内标签\n- 块级：`<h1>`–`<h6>`、`<p>`、`<blockquote attribution="— 来源"><p>...</p></blockquote>`、`<ul>`、`<ol start="1">`、`<ul type="check"><li checked="true"><p>已完成</p></li></ul>`、`<table><tr><th><p>列</p></th></tr><tr><td><p>值</p></td></tr></table>`、`<hr />`\n- 行内：`<b>`、`<i>`、`<u>`、`<s>`、`<code>`、`<sub>`、`<sup>`、`<mark>`、`<a href="...">`、`<br />`、`<math>...</math>`、`<footnote ref="1" />`、`<spoiler>`、`<ruby rt="...">`、`<tag>`、`<mention platform="github" handle="...">`\n\n## 扩展块级标签\n- `<codeblock lang="ts">if (a &lt; b) warn();</codeblock>`（注意标签名是 `codeblock`，不是 `code-block`）\n- `<code-snippet><file name="a.xml" lang="xml">&lt;p&gt;示例&lt;/p&gt;</file></code-snippet>`\n- Mermaid 由 Haklex 的 Pele 渲染器处理。首行写图类型，每条边或消息独占一行。箭头 `--\x3e` 写成 `--&gt;`，标签内的换行写成 `&lt;br/&gt;`。发布返回 `E_MERMAID_PARSE` 时按块 ID 修图。\n  ```xml\n  <mermaid id="retry-flow">\n  flowchart LR\n    A["收到请求&lt;br/&gt;校验参数"] --&gt; B{"通过？"}\n    B --&gt;|通过| C["处理请求"]\n    B --&gt;|拒绝| D["返回错误"]\n  </mermaid>\n  ```\n- `<math display="block">\\int_0^1 x^2 dx</math>`\n- `<alert type="note|tip|important|warning|caution"><p>...</p></alert>` 用于所在章节的提示或风险。\n- `<banner type="note|tip|important|warning|caution"><p>...</p></banner>` 用于全文公告或状态，适合放在标题附近。两者默认均为 `note`。\n- `<details summary="查看详情"><p>...</p></details>`（默认折叠；需要默认展开才加 `open="true"`）\n- `<steps><step title="步骤名"><p>...</p></step></steps>`\n- `<grid cols="2" gap="20px"><cell><h3>A</h3><p>...</p></cell><cell><h3>B</h3><p>...</p></cell></grid>`\n- `<img src="assets/arch.png" alt="..." caption="..." width="640" />`\n- `<link-card url="https://..." title="..." description="..." />`\n- `<footnote-section><def ref="1">脚注内容</def></footnote-section>`\n\n## DSH Craft 协同标签\n- 决策提问（推荐写在 `<p>` 内）：\n  `<p>重试策略：<ask id="retry-policy" recommend="exp"><option value="fixed">固定间隔</option><option value="exp">指数退避</option></ask></p>`\n- 白板引用使用当前工作区里实际存在的产物 ID。复用 `artifact_create` 返回的 `artifactId`。只知道标题时，读 `.dsh-artifacts/whiteboard/*/meta.json` 核对标题和目录 ID。找不到目标时，向用户确认或保留 `<pending>`。\n- 白板正文预览用独立段落 `<p><ref whiteboard="白板ID" embed="true">架构图</ref></p>`。加 `frame="Frame元素ID"` 可预览当前画布中的某个 Frame。用 `artifact_get` 的 `view:"feedback"` 找到页面源文件并检查元素 ID。嵌入整页时省略 `frame`，`main` 是主画布的页 ID。\n- 只需链接时省略 `embed`。用 `<ref document="文档ID" />`、`<ref slides="幻灯片ID" />` 或 `<ref html="HTML产物ID" />` 链接同工作区的其他产物。\n- 待补全占位：\n  `<pending intent="待补充真实压测指标与回滚验证输出" />`';
-const CHARTS_GUIDE = '# <chart> ChartSpec 完整规范（注意使用 series[].key！）\n\n```xml\n<chart>{\n  "version": 1,\n  "type": "bar",\n  "title": "各区域 P99 延迟对比",\n  "subtitle": "采样窗口：最近 7 天",\n  "x": "region",\n  "xLabel": "边缘区域",\n  "series": [\n    { "key": "before", "label": "改造前" },\n    { "key": "after", "label": "改造后" }\n  ],\n  "highlight": "after",\n  "format": { "unit": "ms", "compact": true, "decimals": 0 },\n  "y": { "min": 0, "max": 450 },\n  "refs": [{ "y": 280, "label": "SLA 红线" }],\n  "data": [\n    { "region": "Tokyo", "before": 312, "after": 148 },\n    { "region": "Virginia", "before": 390, "after": 214 }\n  ],\n  "source": "PulseWatch 灰度观测"\n}</chart>\n```\n\n硬约束：\n1. `series` 每项必须写 **`"key"`**（严禁写成 `"field"`），最多 6 个系列。\n2. `type` 支持 `bar` / `line` / `area` / `pie` / `scatter`；`pie` 最多 6 行且数值非负。\n3. `data` 每行必须包含 `x` 字段与所有 `series[].key`，数值必须为纯数字或 `null`（单位放 `format.unit`）。\n4. `highlight` 必须是某个 `series[].key`（或饼图切片名），不能填 `data` 里的分类值。';
-const WORKFLOW_GUIDE = '# 文档增量修改与协同闭环工作流\n\n1. **从文件起稿和发布**\n   - 新长文调用 `artifact_create`，传顶层 `kind: "document"`、`title` 和短 `outline`。\n   - 将 `xmlPath` 的大纲复制到 `draftXmlPath`。在同一份草稿里逐节用正文替换 `<pending>`，保留一个 `<doc>...</doc>` 根、已有块 ID 和后续章节的占位。\n   - 写完一节或一组紧密相关的章节后，立即用 `artifact_patch_doc` 的 `xmlFile` 和 `snapshotRev` 发布，文档会更新。用返回的 `rev` 继续下一节。收到版本冲突时先读取并合并最新版本。\n2. **Block ID 守则**\n   - 新建文档块时可省略 `id`，由引擎分配稳定 `blockId`。\n   - 收到用户反馈时，调用 `artifact_get({artifactId, view:"feedback"})` 获取 `snapshotRev`、未消费编辑、待回复批注、待落实选项和相关块的 LiteXML。明确的局部修改用 `artifact_patch_doc` 的 `ops`。需要额外上下文时按块 ID 从 `xmlPath` 读取。\n   - 保留原有 `id` 与人类手工修改，严禁全篇粗暴覆盖未确认的人类编辑。\n3. **问询（Ask）与批注闭环**\n   - 收到 `[Craft 反馈]` 后，确认用户已选择的 `<ask>` 选项与批注诉求。\n   - 修改对应段落后，将 `replyToComments: [{commentId, reply}]` 放在同一次 `artifact_patch_doc` 调用中。已落实的选择用 `noteAsks: [{blockId, askId}]` 记录。只需答复时调用 `artifact_resolve_comments`。\n   - 严禁替用户编造未提交的 `<ask>` 选择或验收结论。';
-function getDocumentGuide(topic = 'all') {
-    switch(topic){
-        case 'overview':
-            return OVERVIEW_GUIDE;
-        case 'nodes':
-            return NODES_GUIDE;
-        case 'charts':
-            return CHARTS_GUIDE;
-        case 'workflow':
-            return WORKFLOW_GUIDE;
-        case 'all':
-        default:
-            return [
-                OVERVIEW_GUIDE,
-                NODES_GUIDE,
-                CHARTS_GUIDE,
-                WORKFLOW_GUIDE
-            ].join('\n\n---\n\n');
-    }
-}
 const MAX_SOURCE_BYTES = 8388608;
-function makeDocumentOutline(title, outline) {
-    const blocks = outline.flatMap((heading, index)=>[
-            `  <h2 id="section-${index + 1}">${escapeXmlText(heading)}</h2>`,
-            `  <pending id="pending-${index + 1}" intent="${escapeXmlAttr(heading)}" />`
-        ]);
-    return [
-        '<doc>',
-        `  <h1 id="title">${escapeXmlText(title)}</h1>`,
-        ...blocks,
-        '</doc>',
-        ''
-    ].join('\n');
-}
 function contains(root, file) {
     const relative = node_path.relative(root, file);
     return Boolean(relative) && '..' !== relative && !relative.startsWith(`..${node_path.sep}`) && !node_path.isAbsolute(relative);
@@ -4984,120 +3652,6 @@ function validateArtifactXml(xml, filename, rootTag) {
         throw new Error(`Invalid XML in ${filename}: ${error instanceof Error ? error.message : String(error)}`);
     }
     return xml;
-}
-async function readDocumentXml(xmlFile, workspaceDir, artifactsDir) {
-    const xml = await readArtifactSource(xmlFile, workspaceDir, artifactsDir, [
-        '.xml'
-    ], 'xmlFile');
-    return validateArtifactXml(xml, xmlFile, 'doc');
-}
-const nodeId = z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/, 'Use a short ID with letters, digits, underscores, or hyphens.');
-const WhiteboardFlowchartSchema = z.object({
-    nodes: z.array(z.object({
-        id: nodeId,
-        text: z.string().trim().min(1).max(80),
-        shape: z["enum"]([
-            'rectangle',
-            'diamond',
-            'ellipse'
-        ]).optional()
-    }).strict()).min(1).max(40),
-    edges: z.array(z.object({
-        from: nodeId,
-        to: nodeId,
-        label: z.string().trim().min(1).max(32).optional()
-    }).strict()).max(80)
-}).strict();
-function labelWidth(text) {
-    return Math.max(...text.split('\n').map((line)=>10 * line.length + 8 * line.replace(/[\x00-\x7F]/g, '').length));
-}
-function layoutWhiteboardFlowchart({ nodes, edges }) {
-    const graph = new dagre.graphlib.Graph({
-        multigraph: true
-    });
-    graph.setGraph({
-        rankdir: 'TB',
-        ranksep: 88,
-        nodesep: 64,
-        edgesep: 36
-    });
-    for (const { id, text, shape } of nodes){
-        const key = `node-${id}`;
-        if (graph.hasNode(key)) throw new Error(`Duplicate flowchart node ID: "${id}".`);
-        const padding = 'diamond' === shape ? 2 : 'ellipse' === shape ? Math.SQRT2 : 1;
-        graph.setNode(key, {
-            width: Math.max(148, (labelWidth(text) + 24) * padding),
-            height: Math.max(58, (22 * text.split('\n').length + 16) * padding)
-        });
-    }
-    for (const [index, { from, to, label }] of edges.entries()){
-        const start = `node-${from}`;
-        const end = `node-${to}`;
-        if (!graph.hasNode(start) || !graph.hasNode(end)) throw new Error(`Flowchart edge "${from}" → "${to}" must connect IDs listed in nodes.`);
-        graph.setEdge(start, end, label ? {
-            width: labelWidth(label) + 20,
-            height: 32,
-            labelpos: 'c'
-        } : {}, String(index));
-    }
-    dagre.layout(graph);
-    const shapes = nodes.map(({ id, text, shape = 'rectangle' })=>{
-        const key = `node-${id}`;
-        const { x, y, width, height } = graph.node(key);
-        return {
-            id: key,
-            type: shape,
-            x: x - width / 2,
-            y: y - height / 2,
-            width,
-            height,
-            label: {
-                id: `label-${key}`,
-                text,
-                fontSize: 16,
-                fontFamily: 2
-            }
-        };
-    });
-    const arrows = edges.map(({ from, to, label }, index)=>{
-        const id = `edge-${index + 1}`;
-        const start = {
-            id: `node-${from}`
-        };
-        const end = {
-            id: `node-${to}`
-        };
-        const { points } = graph.edge(start.id, end.id, String(index));
-        const { x, y } = points[0];
-        return {
-            id,
-            type: 'arrow',
-            x,
-            y,
-            start,
-            end,
-            points: points.map((point)=>[
-                    point.x - x,
-                    point.y - y
-                ]),
-            ...label ? {
-                label: {
-                    id: `label-${id}`,
-                    text: label,
-                    fontSize: 14,
-                    fontFamily: 2
-                }
-            } : {}
-        };
-    });
-    return {
-        type: 'excalidraw',
-        version: 2,
-        elements: [
-            ...shapes,
-            ...arrows
-        ]
-    };
 }
 var manifest_namespaceObject = /*#__PURE__*/ JSON.parse('{"H":{"version":"6.10.1","filename":"ppt-master-skill-v6.10.1.zip","url":"https://github.com/hugohe3/ppt-master/releases/download/v6.10.1/ppt-master-skill-v6.10.1.zip","sha256":"52675f5e4ce0e01996660a6adfb586ce47017683dd609b59b616ae286bff9e0d"},"o":{"version":"6.0.3","filename":"pyyaml-6.0.3.tar.gz","url":"https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz","sha256":"d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f"}}');
 const bundledAssetsDir = node_path.resolve(node_path.dirname(fileURLToPath(import.meta.url)), '../../vendor/ppt-master');
@@ -5850,53 +4404,10 @@ const COMMENT_REPLIES = {
         }
     }
 };
-function getDocumentFeedback(artifact, changes) {
-    if ('document' !== artifact.payload.kind) throw new Error('The feedback view is for Documents.');
-    const comments = artifact.comments.filter((c)=>'open' === c.status && 'agent' === c.waitingOn);
-    const asks = getPendingDocumentAsks(artifact.payload.blocks);
-    const blockIds = new Set(asks.map(({ blockId })=>blockId));
-    for (const { anchor } of comments)if ('block' === anchor.kind) blockIds.add(anchor.blockId);
-    for (const change of changes){
-        if ('doc_block' !== change.targetType) continue;
-        blockIds.add(change.targetId);
-        const delta = change.currentValue;
-        if ('xml_summary' === change.field && Array.isArray(delta?.changedIds)) {
-            for (const id of delta.changedIds)if ('string' == typeof id) blockIds.add(id);
-        }
-    }
-    let contextBytes = 16000;
-    const blocks = artifact.payload.blocks.filter((block)=>blockIds.has(block.blockId)).map((block)=>{
-        const xml = block.rawOuterXml ?? serializeDocToXml([
-            block
-        ]);
-        const bytes = Buffer.byteLength(xml);
-        if (bytes > contextBytes) return {
-            blockId: block.blockId,
-            type: block.type,
-            readFrom: 'xmlPath'
-        };
-        contextBytes -= bytes;
-        return {
-            blockId: block.blockId,
-            type: block.type,
-            xml
-        };
-    });
-    const diagnostics = [
-        ...artifact.diagnostics.staticIssues,
-        ...artifact.diagnostics.runtimeIssues
-    ];
-    return {
-        comments,
-        asks,
-        blocks,
-        diagnostics: diagnostics.filter((issue)=>issue.location && blockIds.has(issue.location))
-    };
-}
 function summarizeArtifactMeta(artifact, warnings = []) {
     const openComments = artifact.comments.filter((c)=>'open' === c.status).length;
     let itemCount = 0;
-    itemCount = 'slides' === artifact.payload.kind ? artifact.payload.slides.length : 'document' === artifact.payload.kind ? artifact.payload.blocks.length : 'whiteboard' === artifact.payload.kind ? artifact.payload.pages.length : 1;
+    itemCount = 'slides' === artifact.payload.kind ? artifact.payload.slides.length : 'document' === artifact.payload.kind ? Math.max(1, artifact.payload.markdown.split(/\r?\n/).length) : 1;
     return {
         artifactId: artifact.id,
         kind: artifact.payload.kind,
@@ -5911,26 +4422,6 @@ function formatWarningsText(warnings) {
     if (0 === warnings.length) return '';
     return '\n[Diagnostics]\n' + warnings.map((w)=>`- [${w.severity.toUpperCase()} ${w.code}] ${w.location ?? ''}: ${w.message}`).join('\n');
 }
-const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON. For a new board, adapt this complete skeleton example to the user's topic:
-
-\`\`\`json
-{
-  "type": "excalidraw",
-  "version": 2,
-  "elements": [
-    { "id": "f-overview", "type": "frame", "name": "Overview", "children": ["n-request", "n-worker", "a-request-worker"] },
-    { "id": "n-request", "type": "rectangle", "x": 0, "y": 0, "width": 180, "height": 80, "label": { "id": "t-request", "text": "Request" } },
-    { "id": "n-worker", "type": "rectangle", "x": 300, "y": 0, "width": 180, "height": 80, "label": { "id": "t-worker", "text": "Worker" } },
-    { "id": "a-request-worker", "type": "arrow", "x": 180, "y": 40, "width": 120, "height": 0, "start": { "id": "n-request" }, "end": { "id": "n-worker" } }
-  ]
-}
-\`\`\`
-
-- Publish the readable main path on page main first. Place successive nodes in columns or rows with space for arrows and keep labels short. Add notes and named frames with children (element IDs) in a later update if the requested diagram needs them.
-- For additional pages, write one scene per .excalidraw draft file. Publish each with artifact_patch_whiteboard, the same artifactId, a distinct pageId such as failover, and the rev from the previous publish as snapshotRev. Keep arrows and frame children on the same page.
-- Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
-- Read the diagnostics returned by publishing and use the page and element IDs to fix broken references or unintended layout problems. Publish the corrected page with the latest rev as snapshotRev.
-- For an existing board, use the page source path and snapshotRev from artifact_get with view:"feedback". Start the draft from that page's entire scene, change the intended elements only, then publish the draft with the target pageId. If the revision changed, reread the latest page and merge the change before publishing.`;
 const sourceKinds = {
     html: {
         name: 'index.html',
@@ -5941,16 +4432,6 @@ const sourceKinds = {
         ],
         tool: 'artifact_update_html',
         guide: 'Write a self-contained HTML page with inline CSS/JS. Use stable IDs on controls and data-art-id on significant elements. Optional controls use data-craft-tweaks.'
-    },
-    whiteboard: {
-        name: 'scene.excalidraw',
-        draft: 'draft.excalidraw',
-        extensions: [
-            '.excalidraw',
-            '.json'
-        ],
-        tool: 'artifact_patch_whiteboard',
-        guide: WHITEBOARD_GUIDE
     },
     slides: {
         name: 'deck.xml',
@@ -5977,23 +4458,13 @@ async function readSource(store, kind, filename) {
     if (!source.trim()) throw new Error('sourceFile is empty.');
     return 'slides' === kind ? validateArtifactXml(source, filename, 'deck') : source;
 }
-function sceneFromSource(source) {
-    const scene = JSON.parse(source);
-    return z.object({
-        elements: z.array(z.object({
-            type: z.string().min(1)
-        }).passthrough())
-    }).passthrough().parse(scene);
-}
 const CreateArgsSchema = z.object({
     id: z.string().optional(),
     title: z.string().min(1),
     kind: z["enum"](ACTIVE_ARTIFACT_KINDS).optional(),
     payload: z.unknown().optional(),
     sourceFile: z.string().min(1).optional(),
-    flowchart: WhiteboardFlowchartSchema.optional(),
-    outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
-    xmlFile: z.string().min(1).optional()
+    markdown: z.string().optional()
 });
 const InlineCreatePayloadSchema = z.object({
     kind: z.string().optional()
@@ -6016,31 +4487,10 @@ const UpdateHtmlArgsSchema = z.object({
 }).refine((input)=>Boolean(input.html) !== Boolean(input.sourceFile), 'Provide either html or sourceFile.').refine((input)=>!input.sourceFile || void 0 !== input.snapshotRev, 'sourceFile requires snapshotRev.');
 const PatchDocArgsSchema = z.object({
     artifactId: z.string().min(1),
-    ops: z.array(DocPatchOpSchema).min(1).optional(),
-    xmlFile: z.string().min(1).optional(),
-    noteAsks: z.array(z.object({
-        blockId: z.string(),
-        askId: z.string()
-    })).optional(),
-    replyToComments: z.array(CommentReplyInputSchema).optional(),
-    snapshotRev: z.number().int().optional(),
-    overwriteReason: z.string().optional()
-}).refine((input)=>Boolean(input.ops) !== Boolean(input.xmlFile), 'Provide either ops or xmlFile.').refine((input)=>!input.xmlFile || void 0 !== input.snapshotRev, 'xmlFile requires snapshotRev.');
-const PatchWhiteboardArgsSchema = z.object({
-    artifactId: z.string().min(1),
+    markdown: z.string().optional(),
     sourceFile: z.string().min(1).optional(),
-    pageId: z.string().min(1).optional(),
-    upsertPages: z.array(z.object({
-        id: z.string().min(1),
-        name: z.string().min(1),
-        scene: z.record(z.string(), z.unknown())
-    })).optional(),
-    deletePageIds: z.array(z.string()).optional(),
-    activePageId: z.string().optional(),
-    replyToComments: z.array(CommentReplyInputSchema).optional(),
-    snapshotRev: z.number().int().optional(),
-    overwriteReason: z.string().optional()
-}).refine((input)=>!input.sourceFile || void 0 !== input.snapshotRev, 'sourceFile requires snapshotRev.').refine((input)=>!input.sourceFile || !input.upsertPages, 'Provide either sourceFile or upsertPages.').refine((input)=>!input.pageId || input.sourceFile, 'pageId requires sourceFile.');
+    snapshotRev: z.number().int().optional()
+}).refine((input)=>void 0 !== input.markdown !== Boolean(input.sourceFile), 'Provide either markdown or sourceFile.').refine((input)=>!input.sourceFile || void 0 !== input.snapshotRev, 'sourceFile requires snapshotRev.');
 const ResolveCommentsArgsSchema = z.object({
     artifactId: z.string().min(1),
     snapshotRev: z.number().int().optional(),
@@ -6055,7 +4505,7 @@ function registerCraftTools(ctx, resolveStore) {
     const toolDefs = [
         defineTool({
             name: 'artifact_create',
-            description: 'Create an interactive Craft artifact and render its card. For a whiteboard flowchart, pass kind:"whiteboard" and flowchart to lay out and publish it in one call. For a custom whiteboard layout, pass kind and title to get the draft path and scene guide.',
+            description: 'Create a Craft artifact and render its card. Documents are native Markdown previews. Pass markdown directly for a document, or omit it to create a starter document.',
             parameters: {
                 id: {
                     type: 'string',
@@ -6085,78 +4535,11 @@ function registerCraftTools(ctx, resolveStore) {
                 },
                 sourceFile: {
                     type: 'string',
-                    description: 'A saved index.html, scene.excalidraw, or deck.xml inside the workspace. Supply this when the native source already exists.'
+                    description: 'A saved Markdown, index.html, or deck.xml file inside the workspace. Supply this when the native source already exists.'
                 },
-                flowchart: {
-                    type: 'object',
-                    additionalProperties: false,
-                    description: 'Auto-layout an editable whiteboard flowchart. Supply up to 40 nodes and 80 edges with short labels. Use either flowchart, sourceFile, or inline scene/pages.',
-                    properties: {
-                        nodes: {
-                            type: 'array',
-                            required: true,
-                            items: {
-                                type: 'object',
-                                additionalProperties: false,
-                                properties: {
-                                    id: {
-                                        type: 'string',
-                                        required: true,
-                                        description: 'Unique ID using letters, digits, underscores, or hyphens (1–40 characters).'
-                                    },
-                                    text: {
-                                        type: 'string',
-                                        required: true,
-                                        description: 'Node label (1–80 characters).'
-                                    },
-                                    shape: {
-                                        type: 'string',
-                                        enum: [
-                                            'rectangle',
-                                            'diamond',
-                                            'ellipse'
-                                        ],
-                                        description: 'Defaults to rectangle. Use diamond for a decision.'
-                                    }
-                                }
-                            }
-                        },
-                        edges: {
-                            type: 'array',
-                            required: true,
-                            items: {
-                                type: 'object',
-                                additionalProperties: false,
-                                properties: {
-                                    from: {
-                                        type: 'string',
-                                        required: true,
-                                        description: 'Source node ID.'
-                                    },
-                                    to: {
-                                        type: 'string',
-                                        required: true,
-                                        description: 'Destination node ID.'
-                                    },
-                                    label: {
-                                        type: 'string',
-                                        description: 'Optional branch label (1–32 characters).'
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                outline: {
-                    type: 'array',
-                    items: {
-                        type: 'string'
-                    },
-                    description: 'Document section headings to publish immediately as a draft with pending sections.'
-                },
-                xmlFile: {
+                markdown: {
                     type: 'string',
-                    description: 'Local .xml source for a document, relative to the workspace or an absolute path within it. Use this for existing full text.'
+                    description: 'Native Markdown content for a document. The document is preview-only.'
                 }
             },
             output: {
@@ -6166,8 +4549,7 @@ function registerCraftTools(ctx, resolveStore) {
                 },
                 render: (args, value)=>{
                     const v = value;
-                    const documentSteps = args.outline?.length ? `\nCopy the published outline to ${v.draftXmlPath}. Edit one section's <pending> at a time, keeping future placeholders. Publish each completed section with artifact_patch_doc using xmlFile and snapshotRev ${v.rev} for the first publish. Use the returned rev for the next section.` : `\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.`;
-                    const paths = v.xmlPath ? `\nPublished XML: ${v.xmlPath}${documentSteps}` : v.sourcePath ? `\nPublished source: ${v.sourcePath}` : '';
+                    const paths = v.markdownPath ? `\nPublished Markdown: ${v.markdownPath}` : v.sourcePath ? `\nPublished source: ${v.sourcePath}` : '';
                     const draftSteps = v.guide && v.draftPath && isSourceKind(v.kind) ? `\nUse DSH write with file_path=${JSON.stringify(v.draftPath)} and the draft source as content.\nThen call ${sourceKinds[v.kind].tool}(${JSON.stringify({
                         artifactId: v.artifactId,
                         sourceFile: v.draftPath,
@@ -6193,40 +4575,28 @@ function registerCraftTools(ctx, resolveStore) {
                 const inline = void 0 === payload ? {} : InlineCreatePayloadSchema.parse(payload);
                 if (parsed.kind && void 0 !== inline.kind && parsed.kind !== inline.kind) throw new Error('kind and payload.kind must match when both are provided.');
                 const artifactKind = parsed.kind ?? inline.kind;
-                if (!artifactKind) throw new Error('Set kind to whiteboard, html, slides, or document.');
+                if (!artifactKind) throw new Error('Set kind to html, slides, or document.');
                 const input = {
                     ...inline,
                     kind: artifactKind
                 };
                 if (void 0 !== input.pptMaster) throw new Error('Use artifact_ppt_master to publish ppt-master slides.');
-                if (parsed.flowchart) {
-                    if ('whiteboard' !== artifactKind) throw new Error('flowchart requires kind: "whiteboard".');
-                    if (parsed.sourceFile || void 0 !== input.scene || void 0 !== input.pages) throw new Error('Provide either flowchart, sourceFile, or inline whiteboard content.');
-                    input.scene = layoutWhiteboardFlowchart(parsed.flowchart);
-                }
                 const store = await resolveStore(exec);
-                if (parsed.outline || parsed.xmlFile) {
-                    if ('document' !== input.kind || void 0 !== input.xml || parsed.outline && parsed.xmlFile) throw new Error('Provide a Document payload with exactly one of outline, xmlFile, or payload.xml.');
-                    input.xml = parsed.xmlFile ? await readDocumentXml(parsed.xmlFile, store.workspaceDir, store.baseDir) : makeDocumentOutline(parsed.title, parsed.outline ?? []);
-                }
+                if ('document' === artifactKind) input.markdown = parsed.sourceFile ? await readMarkdownSource(parsed.sourceFile, store.workspaceDir, store.baseDir) : parsed.markdown ?? ('string' == typeof input.markdown ? input.markdown : `# ${parsed.title}\n`);
                 const kind = 'string' == typeof input.kind && isSourceKind(input.kind) ? input.kind : void 0;
-                if (parsed.sourceFile && !kind) throw new Error('Use xmlFile for documents. sourceFile is for HTML, whiteboard, and slides.');
+                if (parsed.sourceFile && 'document' !== artifactKind && !kind) throw new Error('sourceFile is for Markdown, HTML, or slides.');
                 let starter = false;
                 if (kind) {
-                    const content = 'slides' === kind ? input.xml ?? input.slides : 'html' === kind ? input.html : input.scene ?? input.pages;
+                    const content = 'slides' === kind ? input.xml ?? input.slides : input.html;
                     if (parsed.sourceFile && void 0 !== content) throw new Error('Provide either sourceFile or inline content.');
                     if (parsed.sourceFile) {
                         const source = await readSource(store, kind, parsed.sourceFile);
                         if ('slides' === kind) input.xml = source;
                         else if ('html' === kind) input.html = source;
-                        else input.scene = sceneFromSource(source);
                     } else if (void 0 === content) {
                         starter = true;
-                        if ('slides' === kind) input.xml = `<deck title="${escapeXmlAttr(parsed.title)}"><slide id="cover" layout="cover"><h1>${escapeXmlText(parsed.title)}</h1></slide></deck>`;
-                        else if ('html' === kind) {
-                            const title = escapeXmlText(parsed.title);
-                            input.html = `<!doctype html><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1></main>`;
-                        }
+                        if ('slides' === kind) input.xml = `<deck title="${parsed.title.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"><slide id="cover" layout="cover"><h1>${parsed.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</h1></slide></deck>`;
+                        else if ('html' === kind) input.html = `<!doctype html><meta charset="utf-8"><title>${parsed.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</title><main><h1>${parsed.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</h1></main>`;
                     }
                 }
                 const sessionId = exec.agent?.id ?? 'default';
@@ -6238,7 +4608,9 @@ function registerCraftTools(ctx, resolveStore) {
                 });
                 return {
                     ...summarizeArtifactMeta(artifact, warnings),
-                    ...'document' === artifact.payload.kind ? store.documentPaths(artifact.id) : {},
+                    ...'document' === artifact.payload.kind ? {
+                        markdownPath: store.documentPaths(artifact.id).markdownPath
+                    } : {},
                     ...kind ? sourcePaths(store, kind, artifact.id) : {},
                     ...kind && starter ? {
                         guide: sourceKinds[kind].guide
@@ -6311,20 +4683,11 @@ function registerCraftTools(ctx, resolveStore) {
                     snapshotRev: res.snapshotRev,
                     unconsumedHumanChanges: res.unconsumedHumanChanges,
                     ...paths,
-                    ...'document' === kind ? getDocumentFeedback(res.artifact, res.unconsumedHumanChanges) : {
-                        comments: res.artifact.comments.filter((c)=>'open' === c.status && 'agent' === c.waitingOn),
-                        diagnostics: [
-                            ...res.artifact.diagnostics.staticIssues,
-                            ...res.artifact.diagnostics.runtimeIssues
-                        ],
-                        ...'whiteboard' === res.artifact.payload.kind ? {
-                            pages: res.artifact.payload.pages.map(({ id, name })=>({
-                                    id,
-                                    name,
-                                    sourcePath: 'main' === id ? sourcePaths(store, 'whiteboard', artifactId).sourcePath : node_path.join(artifactDirPath(store.baseDir, 'whiteboard', artifactId), 'pages', `${assertSafeSegment(id, 'pageId')}.excalidraw`)
-                                }))
-                        } : {}
-                    }
+                    comments: res.artifact.comments.filter((c)=>'open' === c.status && 'agent' === c.waitingOn),
+                    diagnostics: [
+                        ...res.artifact.diagnostics.staticIssues,
+                        ...res.artifact.diagnostics.runtimeIssues
+                    ]
                 }));
                 return JSON.parse(JSON.stringify({
                     ...res,
@@ -6641,47 +5004,22 @@ function registerCraftTools(ctx, resolveStore) {
         }),
         defineTool({
             name: 'artifact_patch_doc',
-            description: 'Patch Document blocks by blockId, or publish the current saved LiteXML draft by workspace path and snapshotRev. Use xmlFile to publish each completed section or related batch while writing a long document.',
+            description: "Replace a Document's complete Markdown source. Use markdown for inline content or sourceFile for a saved .md file. Documents are preview-only.",
             parameters: {
                 artifactId: {
                     type: 'string',
                     required: true
                 },
-                ops: {
-                    type: 'array',
-                    items: {
-                        type: 'json'
-                    },
-                    description: 'Use for small edits. Replace: {op:"replace",block:{blockId,type,rawOuterXml}}. Keep the original ID in the block and its XML. Insert: {op:"insertAfter",afterBlockId,block}. Delete: {op:"delete",blockId}.'
-                },
-                xmlFile: {
+                markdown: {
                     type: 'string',
-                    description: 'Saved draft .xml file inside the workspace or its Craft artifact directory. Requires snapshotRev.'
+                    description: 'Complete Markdown document content.'
                 },
-                noteAsks: {
-                    type: 'array',
-                    description: 'Mark choices applied in this change using blockId and askId from the feedback view.',
-                    items: {
-                        type: 'object',
-                        additionalProperties: false,
-                        properties: {
-                            blockId: {
-                                type: 'string',
-                                required: true
-                            },
-                            askId: {
-                                type: 'string',
-                                required: true
-                            }
-                        }
-                    }
+                sourceFile: {
+                    type: 'string',
+                    description: 'Saved .md file inside the workspace or Craft artifact directory. Requires snapshotRev.'
                 },
-                replyToComments: COMMENT_REPLIES,
                 snapshotRev: {
                     type: 'integer'
-                },
-                overwriteReason: {
-                    type: 'string'
                 }
             },
             output: {
@@ -6694,7 +5032,7 @@ function registerCraftTools(ctx, resolveStore) {
                     return [
                         {
                             type: 'text',
-                            text: `Patched document "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
+                            text: `Updated Markdown document "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
                         }
                     ];
                 },
@@ -6702,88 +5040,19 @@ function registerCraftTools(ctx, resolveStore) {
             },
             async execute (args, exec) {
                 const parsed = PatchDocArgsSchema.parse(args);
+                const hasInline = void 0 !== parsed.markdown;
+                if (hasInline === Boolean(parsed.sourceFile)) throw new Error('Provide either markdown or sourceFile.');
+                if (parsed.sourceFile && void 0 === parsed.snapshotRev) throw new Error('sourceFile requires snapshotRev.');
                 const store = await resolveStore(exec);
-                const { xmlFile, ...patch } = parsed;
-                const xml = xmlFile ? await readDocumentXml(xmlFile, store.workspaceDir, store.baseDir) : void 0;
+                const markdown = parsed.sourceFile ? await readMarkdownSource(parsed.sourceFile, store.workspaceDir, store.baseDir) : parsed.markdown;
                 const { artifact, warnings } = await store.patchDoc({
-                    ...patch,
-                    xml
+                    artifactId: parsed.artifactId,
+                    markdown,
+                    snapshotRev: parsed.snapshotRev
                 });
                 return {
                     ...summarizeArtifactMeta(artifact, warnings),
-                    warnings
-                };
-            }
-        }),
-        defineTool({
-            name: 'artifact_patch_whiteboard',
-            description: 'Publish a saved Excalidraw scene to the whiteboard card. For a new whiteboard use the draftPath and rev returned by artifact_create as sourceFile and snapshotRev. For existing pages read the latest page source and snapshotRev using artifact_get with view:"feedback". Use upsertPages for inline page updates.',
-            parameters: {
-                artifactId: {
-                    type: 'string',
-                    required: true
-                },
-                sourceFile: {
-                    type: 'string',
-                    description: 'Saved .excalidraw or .json scene. Requires snapshotRev.'
-                },
-                pageId: {
-                    type: 'string',
-                    description: 'Target page for sourceFile. Defaults to main.'
-                },
-                upsertPages: {
-                    type: 'array',
-                    items: {
-                        type: 'json'
-                    }
-                },
-                deletePageIds: {
-                    type: 'array',
-                    items: {
-                        type: 'string'
-                    }
-                },
-                activePageId: {
-                    type: 'string'
-                },
-                replyToComments: COMMENT_REPLIES,
-                snapshotRev: {
-                    type: 'integer'
-                },
-                overwriteReason: {
-                    type: 'string'
-                }
-            },
-            output: {
-                schema: {
-                    type: 'object',
-                    additionalProperties: true
-                },
-                render: (_args, value)=>{
-                    const v = value;
-                    return [
-                        {
-                            type: 'text',
-                            text: `Patched whiteboard "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`
-                        }
-                    ];
-                },
-                presentationMeta: (_args, value)=>value
-            },
-            async execute (args, exec) {
-                const parsed = PatchWhiteboardArgsSchema.parse(args);
-                const store = await resolveStore(exec);
-                const { sourceFile, pageId, ...patch } = parsed;
-                const sceneFromFile = sourceFile ? {
-                    id: assertSafeSegment(pageId ?? 'main', 'pageId'),
-                    scene: sceneFromSource(await readSource(store, 'whiteboard', sourceFile))
-                } : void 0;
-                const { artifact, warnings } = await store.patchWhiteboard({
-                    ...patch,
-                    sceneFromFile
-                });
-                return {
-                    ...summarizeArtifactMeta(artifact, warnings),
+                    markdownPath: store.documentPaths(artifact.id).markdownPath,
                     warnings
                 };
             }
@@ -6827,41 +5096,6 @@ function registerCraftTools(ctx, resolveStore) {
                 if (!isActiveArtifactKind((await store.require(parsed.artifactId)).payload.kind)) throw new Error('Artifact kind is paused.');
                 const artifact = await store.resolveComments(parsed);
                 return summarizeArtifactMeta(artifact);
-            }
-        }),
-        defineTool({
-            name: 'artifact_doc_guide',
-            description: 'Return the complete DSH Craft Document LiteXML authoring skill, node catalog, ChartSpec rules, and incremental editing workflow.',
-            parameters: {
-                topic: {
-                    type: 'string',
-                    description: 'Optional section: "overview" | "nodes" | "charts" | "workflow" | "all" (default "all")'
-                }
-            },
-            output: {
-                schema: {
-                    type: 'object',
-                    additionalProperties: true
-                },
-                render: (_args, value)=>[
-                        {
-                            type: 'text',
-                            text: String(value.guide ?? '')
-                        }
-                    ]
-            },
-            async execute (args) {
-                const topic = z["enum"]([
-                    'overview',
-                    'nodes',
-                    'charts',
-                    'workflow',
-                    'all'
-                ]).catch('all').parse(args.topic);
-                return {
-                    topic: topic,
-                    guide: getDocumentGuide(topic)
-                };
             }
         })
     ];
@@ -6922,6 +5156,14 @@ function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
             const ws = await resolveWorkspaceForSession(sessionId, agent);
             return getStoreForWorkspace(ws);
         },
+        async resolveStoreForArtifact (artifact) {
+            const candidates = new Set(stores.values());
+            candidates.add(getStoreForWorkspace(process.cwd()));
+            for (const store of candidates){
+                const current = await store.read(artifact.id);
+                if (current?.sessionId === artifact.sessionId && current.updatedAt === artifact.updatedAt) return store;
+            }
+        },
         async listAllArtifacts () {
             const seenStores = new Set(stores.values());
             seenStores.add(getStoreForWorkspace(process.cwd()));
@@ -6947,38 +5189,56 @@ function createCraftService(ctx, artifactsDir = '.dsh-artifacts') {
         }
     };
 }
-let cachedEmbedHtml = null;
-async function loadEmbedBundleHtml() {
-    if (cachedEmbedHtml) return cachedEmbedHtml;
+async function readDocumdViewerAsset(relativePath) {
     const here = node_path.dirname(fileURLToPath(import.meta.url));
+    const packageRoot = (()=>{
+        try {
+            return node_path.dirname(createRequire(import.meta.url).resolve('@markdown-viewer/documd/package.json'));
+        } catch  {
+            return;
+        }
+    })();
     const candidates = [
-        node_path.resolve(here, '../embed/index.html'),
-        node_path.resolve(here, '../../dist/embed/index.html'),
-        node_path.resolve(process.cwd(), 'dist/embed/index.html')
+        node_path.resolve(here, '../../documd-viewer', relativePath),
+        node_path.resolve(here, '../documd-viewer', relativePath),
+        node_path.resolve(process.cwd(), 'documd-viewer', relativePath),
+        ...packageRoot ? [
+            node_path.resolve(packageRoot, relativePath)
+        ] : [],
+        node_path.resolve(here, '../../node_modules/@markdown-viewer/documd', relativePath),
+        node_path.resolve(here, '../../../node_modules/@markdown-viewer/documd', relativePath),
+        node_path.resolve(process.cwd(), 'node_modules/@markdown-viewer/documd', relativePath)
     ];
     for (const filePath of candidates)try {
-        const html = await promises.readFile(filePath, 'utf8');
-        if (html) {
-            cachedEmbedHtml = html;
-            return html;
-        }
+        return await promises.readFile(filePath);
     } catch  {}
-    return '<!doctype html><html><body><p style="font-family:sans-serif;padding:20px;color:#71717a">dsh-craft embed bundle (dist/embed/index.html) not found. Please run npm run build.</p></body></html>';
+    throw new Error(`docu.md asset not found: ${relativePath}`);
+}
+function documdContentType(relativePath) {
+    const ext = node_path.extname(relativePath).toLowerCase();
+    return ({
+        '.html': 'text/html; charset=utf-8',
+        '.js': "text/javascript; charset=utf-8",
+        '.css': 'text/css; charset=utf-8',
+        '.json': 'application/json; charset=utf-8',
+        '.woff': 'font/woff',
+        '.woff2': 'font/woff2',
+        '.ttf': 'font/ttf',
+        '.svg': 'image/svg+xml',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg'
+    })[ext] ?? 'application/octet-stream';
+}
+function isWithinDirectory(root, target) {
+    const relative = node_path.relative(node_path.resolve(root), node_path.resolve(target));
+    return '' === relative || !relative.startsWith(`..${node_path.sep}`) && !node_path.isAbsolute(relative);
 }
 function makeRpcHandler(ctx, service) {
     return async (endpoint, rawPayload)=>{
         const payload = rawPayload ?? {};
         const sessionId = 'string' == typeof payload.sessionId && payload.sessionId.trim() ? payload.sessionId : void 0;
         try {
-            if ('embedHtml' === endpoint) {
-                const html = await loadEmbedBundleHtml();
-                return {
-                    status: 'ok',
-                    data: {
-                        html
-                    }
-                };
-            }
             if ('list' === endpoint && (true === payload.all || !sessionId)) {
                 const artifacts = (await service.listAllArtifacts()).filter((item)=>isActiveArtifactKind(item.payload.kind));
                 return {
@@ -7218,65 +5478,83 @@ function registerHttpFallback(webCtx, rpcHandler, service) {
                 }));
             }
         }));
-    const serveEmbedRoute = async (req, res)=>{
-        if ('GET' !== req.method && 'HEAD' !== req.method) {
-            res.setHeader('Allow', 'GET, HEAD');
-            res.writeHead(405);
-            res.end();
-            return;
-        }
+    const serveDocumdAssetRoute = async (req, res)=>{
+        if ('GET' !== req.method && 'HEAD' !== req.method) return void res.writeHead(405, {
+            Allow: 'GET, HEAD'
+        }).end();
         const connection = host_getOptionalService(webCtx, 'connection');
         const rejection = connection?.requestRejection?.(req);
-        if (void 0 !== rejection) {
-            res.writeHead(rejection);
-            res.end(401 === rejection ? 'unauthorized' : 'forbidden');
-            return;
+        if (void 0 !== rejection) return void res.writeHead(rejection).end();
+        try {
+            const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+            const relativePath = decodeURIComponent(pathname.slice(CRAFT_DOCUMD_VIEWER_PATH.length + 1));
+            if (!relativePath || relativePath.includes('..') || relativePath.startsWith('/')) throw new Error('Invalid viewer asset.');
+            const bytes = await readDocumdViewerAsset(relativePath);
+            res.writeHead(200, {
+                'Content-Type': documdContentType(relativePath),
+                'Content-Length': bytes.length,
+                'Cache-Control': 'viewer.html' === relativePath || 'viewer.js' === relativePath ? 'no-cache' : 'public, max-age=3600',
+                'X-Content-Type-Options': 'nosniff'
+            });
+            res.end('HEAD' === req.method ? void 0 : bytes);
+        } catch  {
+            res.writeHead(404).end();
         }
-        const html = await loadEmbedBundleHtml();
-        res.writeHead(200, {
-            'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'no-cache'
-        });
-        if ('HEAD' === req.method) return void res.end();
-        res.end(html);
     };
-    for (const routePrefix of [
-        CRAFT_EMBED_WEB_PATH,
-        ...CRAFT_ARTIFACT_WEB_PATHS
-    ])webCtx.effect(()=>webServer.register({
+    const serveDocumentAssetRoute = async (req, res)=>{
+        if ('GET' !== req.method && 'HEAD' !== req.method) return void res.writeHead(405, {
+            Allow: 'GET, HEAD'
+        }).end();
+        const connection = host_getOptionalService(webCtx, 'connection');
+        const rejection = connection?.requestRejection?.(req);
+        if (void 0 !== rejection) return void res.writeHead(rejection).end();
+        try {
+            const url = new URL(req.url ?? '/', 'http://localhost');
+            const pathname = decodeURIComponent(url.pathname);
+            const parts = pathname.slice(CRAFT_DOCUMENT_ASSET_PATH.length + 1).split('/').filter(Boolean);
+            const artifactId = assertSafeSegment(parts.shift() ?? '', 'artifactId');
+            const artifact = (await service.listAllArtifacts()).find((item)=>item.id === artifactId && 'document' === item.payload.kind);
+            if (!artifact) throw new Error('Document not found.');
+            const store = await service.resolveStoreForArtifact(artifact);
+            if (!store) throw new Error('Document store not found.');
+            const documentDir = artifactDirPath(store.baseDir, 'document', artifactId);
+            const requested = parts.length > 0 ? parts.join('/') : 'document.md';
+            const queryPath = url.searchParams.get('path');
+            const candidate = queryPath && queryPath.trim() ? queryPath : requested;
+            const localPath = node_path.isAbsolute(candidate) ? node_path.resolve(candidate) : node_path.resolve(documentDir, candidate);
+            if (!isWithinDirectory(documentDir, localPath)) throw new Error('Asset outside document directory.');
+            const resolvedPath = await promises.realpath(localPath);
+            if (!isWithinDirectory(await promises.realpath(documentDir), resolvedPath)) throw new Error('Asset resolves outside document directory.');
+            const relativeResolvedPath = node_path.relative(await promises.realpath(documentDir), resolvedPath);
+            if ('meta.json' === relativeResolvedPath || 'comments.json' === relativeResolvedPath) throw new Error('Internal artifact state is not a document asset.');
+            const bytes = await promises.readFile(resolvedPath);
+            const contentType = candidate.endsWith('.md') ? 'text/markdown; charset=utf-8' : documdContentType(candidate);
+            res.writeHead(200, {
+                'Content-Type': contentType,
+                'Content-Length': bytes.length,
+                'Cache-Control': 'private, no-cache',
+                'X-Content-Type-Options': 'nosniff'
+            });
+            res.end('HEAD' === req.method ? void 0 : bytes);
+        } catch  {
+            res.writeHead(404).end();
+        }
+    };
+    webCtx.effect(()=>webServer.register({
             kind: 'prefix',
-            path: routePrefix,
-            handler: serveEmbedRoute
+            path: CRAFT_DOCUMD_VIEWER_PATH,
+            handler: serveDocumdAssetRoute
+        }));
+    webCtx.effect(()=>webServer.register({
+            kind: 'prefix',
+            path: CRAFT_DOCUMENT_ASSET_PATH,
+            handler: serveDocumentAssetRoute
         }));
 }
 function apply(ctx, config = {}) {
     const service = createCraftService(ctx, config.artifactsDir ?? '.dsh-artifacts');
     ctx.provide(CRAFT_SERVICE, service);
     const rpcHandler = makeRpcHandler(ctx, service);
-    try {
-        const conn = host_getOptionalService(ctx, 'connection');
-        const disposeFetch = conn?.fetch?.register?.({
-            path: CRAFT_EMBED_API_ROUTE,
-            methods: [
-                'GET',
-                'HEAD'
-            ],
-            requestBody: 'buffered',
-            fetch: async (request)=>{
-                const html = await loadEmbedBundleHtml();
-                return new Response('HEAD' === request.method ? null : html, {
-                    status: 200,
-                    headers: {
-                        'Content-Type': 'text/html; charset=utf-8',
-                        'Cache-Control': 'no-cache'
-                    }
-                });
-            }
-        });
-        if ('function' == typeof disposeFetch) ctx.effect(()=>()=>{
-                disposeFetch();
-            });
-    } catch  {}
     ctx.inject([
         'webServer'
     ], (webCtx)=>{

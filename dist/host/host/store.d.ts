@@ -1,4 +1,4 @@
-import { type Artifact, type ArtifactPayloadInput, type CommentAnchor, type CommentReplyInput, type DiagnosticItem, type DocPatchOp, type HumanChangeEntry, type SlidePatchOp, type SlidesPayload, type VerifyClaim, type VerifyGap } from '../shared/schema.js';
+import { type Artifact, type ArtifactPayloadInput, type CommentAnchor, type CommentReplyInput, type DiagnosticItem, type HumanChangeEntry, type SlidePatchOp, type SlidesPayload, type VerifyClaim, type VerifyGap } from '../shared/schema.js';
 import type { ReportRuntimeDiagnosticsRequest, SubmitFeedbackRequest, UserEditOperation } from '../shared/protocol.js';
 export declare class ConflictError extends Error {
     readonly code = "CONFLICT";
@@ -26,8 +26,7 @@ export declare class ArtifactStore {
     constructor(workspaceRoot: string, artifactsSubdir?: string);
     get baseDir(): string;
     documentPaths(artifactId: string): {
-        xmlPath: string;
-        draftXmlPath: string;
+        markdownPath: string;
     };
     onUpdate(listener: StoreListener): () => void;
     private emitUpdate;
@@ -77,35 +76,8 @@ export declare class ArtifactStore {
     }>;
     patchDoc(input: {
         artifactId: string;
-        ops?: DocPatchOp[];
-        xml?: string;
-        noteAsks?: Array<{
-            blockId: string;
-            askId: string;
-        }>;
-        replyToComments?: CommentReplyInput[];
+        markdown: string;
         snapshotRev?: number;
-        overwriteReason?: string;
-    }): Promise<{
-        artifact: Artifact;
-        warnings: DiagnosticItem[];
-    }>;
-    patchWhiteboard(input: {
-        artifactId: string;
-        sceneFromFile?: {
-            id: string;
-            scene: Record<string, unknown>;
-        };
-        upsertPages?: Array<{
-            id: string;
-            name: string;
-            scene: Record<string, unknown>;
-        }>;
-        deletePageIds?: string[];
-        activePageId?: string;
-        replyToComments?: CommentReplyInput[];
-        snapshotRev?: number;
-        overwriteReason?: string;
     }): Promise<{
         artifact: Artifact;
         warnings: DiagnosticItem[];

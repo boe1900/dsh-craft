@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import {
   CommentAnchorSchema,
-  DocumentDiagramAnchorSchema,
-  DocumentTextRangeSchema,
   type CommentAnchor,
   type CommentPin,
 } from '../shared/schema.js';
@@ -26,42 +24,14 @@ const NativeThreadSchema = z.object({
 
 type NativeMessage = z.infer<typeof NativeMessageSchema>;
 type NativeAnchor = Record<string, unknown>;
-type NativeKind = 'document' | 'whiteboard' | 'html' | 'slides';
+type NativeKind = 'html' | 'slides';
 export type ArtifactCommentState = Record<string, Pick<CommentPin, 'waitingOn' | 'unreadByAgent' | 'orphan'> & {
-  target?: Extract<CommentAnchor, { kind: 'block' }>['target'];
   anchor?: CommentAnchor;
 }>;
 
-const NativeDocumentAnchor = z.object({
-  blockId: z.string(),
-  quote: z.string().default(''),
-  textRanges: z.array(DocumentTextRangeSchema).optional(),
-  diagram: DocumentDiagramAnchorSchema.optional(),
-});
-
 function readAnchor(kind: NativeKind, anchor: NativeAnchor, saved?: ArtifactCommentState[string]): CommentAnchor | undefined {
   let candidate: unknown;
-  if (kind === 'document') {
-    const parsed = NativeDocumentAnchor.safeParse(anchor);
-    if (!parsed.success) return undefined;
-    const { blockId, quote, textRanges, diagram } = parsed.data;
-    if (blockId === '*' && ('submit' in anchor || 'of' in anchor)) return undefined;
-    const firstRange = textRanges?.[0];
-    candidate = {
-      kind: 'block', blockId, quote: quote ? quote.slice(0, 240) : undefined, textRanges, diagram,
-      textOffset: firstRange?.blockId === blockId ? firstRange.start : undefined,
-      target: saved?.target,
-    };
-  } else if (kind === 'whiteboard') {
-    candidate = {
-      ...saved?.anchor,
-      kind: 'whiteboard_node', pageId: anchor.page ?? 'main',
-      elementId: Array.isArray(anchor.elements) ? anchor.elements[0] : undefined,
-      ...(Array.isArray(anchor.elements) && anchor.elements.length > 1 ? { elements: anchor.elements } : {}),
-      ...(anchor.revs ? { revs: anchor.revs } : {}),
-      x: anchor.x, y: anchor.y,
-    };
-  } else if (kind === 'slides') {
+  if (kind === 'slides') {
     candidate = { ...saved?.anchor, kind: 'slide_block', slideId: anchor.slide };
   } else if (anchor.kind === 'page') {
     candidate = { kind: 'html_page', route: anchor.route, viewport: anchor.viewport };
@@ -78,27 +48,6 @@ function readAnchor(kind: NativeKind, anchor: NativeAnchor, saved?: ArtifactComm
 }
 
 function writeAnchor(kind: NativeKind, anchor: CommentAnchor, prior?: NativeAnchor): NativeAnchor | undefined {
-  if (kind === 'document' && anchor.kind === 'block') {
-    const textRanges = anchor.textRanges ?? (anchor.quote && anchor.textOffset !== undefined
-      ? [{ blockId: anchor.blockId, quote: anchor.quote, start: anchor.textOffset }]
-      : undefined);
-    const diagram = anchor.diagram ?? (anchor.target?.kind === 'mermaid' && /^(node|participant):/.test(anchor.target.elementId)
-      ? { kind: 'node', id: anchor.target.elementId.replace(/^[^:]+:/, '') }
-      : undefined);
-    return {
-      ...prior, blockId: anchor.blockId,
-      quote: typeof prior?.quote === 'string' && prior.quote.slice(0, 240) === anchor.quote ? prior.quote : anchor.quote ?? '',
-      textRanges, diagram,
-    };
-  }
-  if (kind === 'whiteboard' && anchor.kind === 'whiteboard_node') {
-    return {
-      ...prior, page: anchor.pageId === 'main' ? undefined : anchor.pageId,
-      x: anchor.x, y: anchor.y,
-      elements: anchor.elements ?? (anchor.elementId ? [anchor.elementId] : undefined),
-      revs: anchor.revs && Object.keys(anchor.revs).length ? anchor.revs : undefined,
-    };
-  }
   if (kind === 'slides' && anchor.kind === 'slide_block') return { ...prior, slide: anchor.slideId };
   if (kind === 'html' && anchor.kind === 'html_page') {
     return { ...prior, kind: 'page', route: anchor.route, viewport: anchor.viewport };
@@ -167,8 +116,7 @@ export function writeArtifactComments(
     }
     state[pin.id] = {
       waitingOn: pin.waitingOn, unreadByAgent: pin.unreadByAgent, orphan: pin.orphan,
-      target: pin.anchor.kind === 'block' ? pin.anchor.target : undefined,
-      anchor: pin.anchor.kind === 'slide_block' || pin.anchor.kind === 'element' || pin.anchor.kind === 'whiteboard_node'
+      anchor: pin.anchor.kind === 'slide_block' || pin.anchor.kind === 'element'
         ? pin.anchor : undefined,
     };
     const first = prior?.messages.find((message) => !message.deleted);

@@ -1,5 +1,4 @@
 import { parse as parseMermaid } from 'pele';
-import { parseDocXml, parseXmlFragment, sanitizeSafeImageSrc, type XmlNode } from '../shared/doc-xml.js';
 import { parseTweaksFromHtml } from '../shared/tweaks.js';
 import type {
   Artifact,
@@ -7,7 +6,6 @@ import type {
   HumanChangeEntry,
   Slide,
   VerifyClaim,
-  WhiteboardPage,
 } from '../shared/schema.js';
 
 export type ArtifactLookup = (artifactId: string) => Artifact | undefined;
@@ -69,113 +67,12 @@ export function validateVerifyClaims(claims: VerifyClaim[]): {
 
   return { normalizedClaims, issues };
 }
-
 function checkMermaid(source: string, location: string, issues: DiagnosticItem[]): void {
   try {
     parseMermaid(source.trim());
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     issues.push({ code: 'E_MERMAID_PARSE', severity: 'error', source: 'static', location, message: message.slice(0, 350) });
-  }
-}
-
-function finiteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-function whiteboardBox(element: Record<string, unknown>) {
-  const { x, y, width, height, angle } = element;
-  if (angle !== undefined && angle !== 0) return;
-  if (!finiteNumber(x) || !finiteNumber(y) || !finiteNumber(width) || !finiteNumber(height)) return;
-  if (width > 0 && height > 0) return { x, y, width, height, right: x + width, bottom: y + height };
-}
-
-function checkWhiteboardPage(page: WhiteboardPage, issues: DiagnosticItem[]): void {
-  const raw = page.scene.elements;
-  if (!Array.isArray(raw)) return;
-
-  const elements: Array<{ element: Record<string, unknown>; location: string }> = [];
-  const byId = new Map<string, Record<string, unknown>>();
-  const report = (code: string, location: string, message: string, severity: DiagnosticItem['severity'] = 'warning') => {
-    issues.push({ code, source: 'static', severity, location, message });
-  };
-  for (const [index, element] of raw.entries()) {
-    if (!element || typeof element.type !== 'string' || element.isDeleted) continue;
-    const id = typeof element.id === 'string' && element.id ? element.id : undefined;
-    const location = `${page.id}:${id ?? `elements[${index}]`}`;
-    if (id) {
-      if (byId.has(id)) {
-        report('E_DUPLICATE_ID', location, `Element ${index + 1} repeats ID "${id}". Give the elements distinct IDs and update their references.`, 'error');
-      }
-      byId.set(id, element);
-    }
-    elements.push({ element, location });
-  }
-
-  const shorthandFrames = new Map<Record<string, unknown>, Record<string, unknown>>();
-  for (const { element, location } of elements) {
-    if (element.type === 'arrow' || element.type === 'line') {
-      for (const end of ['start', 'end'] as const) {
-        const shorthand = element[end] as { id?: unknown } | null | undefined;
-        const binding = element[`${end}Binding`] as { elementId?: unknown } | null | undefined;
-        const targetId = shorthand?.id ?? binding?.elementId;
-        if (typeof targetId === 'string' && targetId && (!byId.has(targetId) || targetId === element.id)) {
-          report('W_WHITEBOARD_BROKEN_BINDING', location, `The ${end} endpoint references "${targetId}". Bind it to another active element on this page or clear the binding.`);
-        }
-      }
-    }
-
-    if (element.type === 'frame' && Array.isArray(element.children)) {
-      for (const [index, childId] of element.children.entries()) {
-        const child = typeof childId === 'string' ? byId.get(childId) : undefined;
-        if (!child || childId === element.id) {
-          const target = typeof childId === 'string' ? `"${childId}"` : `entry ${index + 1}`;
-          report('W_WHITEBOARD_FRAME_MEMBER', location, `Invalid frame child ${target}. Use the ID of another active element on this page or remove the entry.`);
-        } else {
-          shorthandFrames.set(child, element);
-        }
-      }
-    }
-
-    if (typeof element.frameId === 'string' && element.frameId) {
-      const frame = byId.get(element.frameId);
-      if ((frame?.type !== 'frame' && frame?.type !== 'magicframe') || element.frameId === element.id) {
-        report('W_WHITEBOARD_FRAME_MEMBER', location, `frameId references "${element.frameId}". Point it at another active frame on this page or clear it.`);
-      }
-    }
-  }
-
-  // shortcut: use fixed-size, unrotated shapes for layout checks until browser geometry is available.
-  const shapes = elements.flatMap(({ element, location }) => {
-    if (element.opacity === 0 || !['rectangle', 'ellipse', 'diamond', 'image', 'svg'].includes(String(element.type))) return [];
-    const box = whiteboardBox(element);
-    if (!box) return [];
-    const frame = shorthandFrames.get(element) ?? (typeof element.frameId === 'string' ? byId.get(element.frameId) : undefined);
-    if (frame?.type === 'frame' || frame?.type === 'magicframe') {
-      const boundary = whiteboardBox(frame);
-      if (boundary && (box.x < boundary.x || box.y < boundary.y || box.right > boundary.right || box.bottom > boundary.bottom)) {
-        report('W_WHITEBOARD_FRAME_CLIP', location, `Shape extends outside frame "${frame.id}". Move it inside or expand the frame.`);
-      }
-    }
-    return [{ ...box, location }];
-  }).sort((a, b) => a.x - b.x);
-
-  // shortcut: bound the pair checks on large boards until a spatial index is needed.
-  let comparisons = 0;
-  for (const [index, shape] of shapes.entries()) {
-    for (let other = index + 1; other < shapes.length; other++) {
-      const next = shapes[other]!;
-      if (next.x >= shape.right) break;
-      if (++comparisons > 50_000) return;
-      const width = Math.min(shape.right, next.right) - next.x;
-      const height = Math.min(shape.bottom, next.bottom) - Math.max(shape.y, next.y);
-      if (width < Math.min(shape.width, next.width) / 2 || height < Math.min(shape.height, next.height) / 2) continue;
-      const nested = (width === shape.width && height === shape.height) || (width === next.width && height === next.height);
-      if (nested && (shape.width !== next.width || shape.height !== next.height)) continue;
-      const target = shape.location === next.location ? 'another shape with the same ID' : next.location;
-      report('W_WHITEBOARD_OVERLAP', shape.location, `Shape substantially overlaps ${target}. Space them apart if the overlap is unintended.`);
-      break;
-    }
   }
 }
 
@@ -306,96 +203,14 @@ export function runStaticDiagnostics(
       });
     }
   } else if (p.kind === 'document') {
-    if (p.xml) {
-      const { warnings: xmlWarnings } = parseDocXml(p.xml);
-      for (const w of xmlWarnings) {
-        issues.push({
-          code: 'W_DOC_XML_PARSE',
-          severity: 'warning',
-          source: 'static',
-          location: 'doc.xml',
-          message: w,
-        });
-      }
-      collectDocumentLiteXmlIssues(p.xml, issues);
-    }
-    const blockIds = new Set<string>();
-    for (const block of p.blocks) {
-      if (block.type === 'mermaid') checkMermaid(block.markdown, block.blockId, issues);
-      if (block.type === 'chart' && block.chartSpec) {
-        validateDocChartSpec(block.blockId, block.chartSpec, issues);
-      }
-      if (block.type === 'image' && block.imageSrc && !sanitizeSafeImageSrc(block.imageSrc)) {
-        issues.push({
-          code: 'W_UNSAFE_IMAGE_SRC',
-          severity: 'warning',
-          source: 'static',
-          location: block.blockId,
-          message: `Blocked unsafe image URL protocol on block "${block.blockId}".`,
-        });
-      }
-      if (blockIds.has(block.blockId)) {
-        issues.push({
-          code: 'E_DUPLICATE_ID',
-          severity: 'error',
-          source: 'static',
-          location: block.blockId,
-          message: `Duplicate doc blockId "${block.blockId}".`,
-        });
-      }
-      blockIds.add(block.blockId);
-
-      if (lookup && block.refs) {
-        for (const ref of block.refs) {
-          if (
-            !['slides', 'artboard', 'html', 'document', 'whiteboard', 'verify'].includes(
-              ref.targetKind,
-            )
-          ) {
-            continue;
-          }
-          if (
-            ref.targetKind === 'whiteboard' &&
-            p.embeddedWhiteboards &&
-            p.embeddedWhiteboards[ref.artifactId]
-          ) {
-            continue;
-          }
-          const target = lookup(ref.artifactId);
-          if (!target) {
-            issues.push({
-              code: 'W_BROKEN_REF',
-              severity: 'warning',
-              source: 'static',
-              location: block.blockId,
-              message: `Reference to missing ${ref.targetKind} "${ref.artifactId}".`,
-            });
-          } else if (ref.subId && !hasSubTarget(target, ref.subId)) {
-            issues.push({
-              code: 'W_BROKEN_REF',
-              severity: 'warning',
-              source: 'static',
-              location: block.blockId,
-              message: `Reference sub-target "${ref.subId}" not found in "${ref.artifactId}".`,
-            });
-          }
-        }
-      }
-    }
-  } else if (p.kind === 'whiteboard') {
-    const pageIds = new Set<string>();
-    for (const page of p.pages) {
-      if (pageIds.has(page.id)) {
-        issues.push({
-          code: 'E_DUPLICATE_ID',
-          severity: 'error',
-          source: 'static',
-          location: page.id,
-          message: `Duplicate whiteboard page id "${page.id}".`,
-        });
-      }
-      pageIds.add(page.id);
-      checkWhiteboardPage(page, issues);
+    if (!p.markdown.trim()) {
+      issues.push({
+        code: 'W_EMPTY_DOCUMENT',
+        severity: 'warning',
+        source: 'static',
+        location: 'document.md',
+        message: 'Markdown document is empty.',
+      });
     }
   } else if (p.kind === 'verify') {
     const { issues: claimIssues } = validateVerifyClaims(p.claims);
@@ -413,13 +228,7 @@ function hasSubTarget(target: Artifact, subId: string): boolean {
     case 'artboard':
       return p.variants.some((v) => v.id === subId) || p.groups.some((g) => g.id === subId);
     case 'document':
-      return p.blocks.some((b) => b.blockId === subId);
-    case 'whiteboard':
-      return p.pages.some((pg) => {
-        if (pg.id === subId) return true;
-        const els = (pg.scene as { elements?: Array<{ id?: string; isDeleted?: boolean }> }).elements;
-        return Array.isArray(els) && els.some((e) => e.id === subId && !e.isDeleted);
-      });
+      return false;
     case 'verify':
       return p.claims.some((c) => c.id === subId);
     case 'html':
@@ -565,7 +374,7 @@ function validateDocChartSpec(
         severity: 'warning',
         source: 'static',
         location: blockId,
-        message: `Chart "${blockId}" series entry uses "field" ("${rec.field}"); Haklex chart requires "key".`,
+        message: `Chart "${blockId}" series entry uses "field" ("${rec.field}"); the chart renderer requires "key".`,
       });
     }
   }
@@ -578,39 +387,4 @@ function validateDocChartSpec(
       message: `Chart "${blockId}" highlight "${spec.highlight}" must match a series[].key, not a data category.`,
     });
   }
-}
-
-const RAW_SKIP_TAGS = new Set(['codeblock', 'pre', 'code', 'code-snippet', 'file', 'mermaid', 'math', 'chart', 'excalidraw']);
-const MARKDOWN_IN_XML_RE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|(?:^|\n)\s*#{1,6}\s+\S)/;
-
-function collectDocumentLiteXmlIssues(xml: string, issues: DiagnosticItem[]): void {
-  const nodes = parseXmlFragment(xml);
-  const walk = (list: Array<XmlNode | string>, insideRaw: boolean) => {
-    for (const item of list) {
-      if (typeof item === 'string') {
-        if (!insideRaw && MARKDOWN_IN_XML_RE.test(item)) {
-          issues.push({
-            code: 'W_LITEXML_MARKDOWN_SYNTAX',
-            severity: 'warning',
-            source: 'static',
-            location: 'doc.xml',
-            message:
-              'Detected raw Markdown tokens (**bold**, `code`, or # heading) inside LiteXML prose; use XML tags (<b>, <code>, <h2>) instead.',
-          });
-        }
-        continue;
-      }
-      if (item.tag === 'pending') {
-        issues.push({
-          code: 'W_DOC_PENDING',
-          severity: 'warning',
-          source: 'static',
-          location: item.attrs.id || 'pending',
-          message: `Unresolved <pending> placeholder remains${item.attrs.intent ? `: ${item.attrs.intent}` : '.'}`,
-        });
-      }
-      walk(item.children, insideRaw || RAW_SKIP_TAGS.has(item.tag));
-    }
-  };
-  walk(nodes, false);
 }

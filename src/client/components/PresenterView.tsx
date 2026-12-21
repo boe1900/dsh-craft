@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CRAFT_SLIDES_WEB_PATH } from '../../shared/protocol.js';
 import type { SlidesPayload } from '../../shared/schema.js';
 import { renderBodyPortal } from '../utils/portal.js';
 import { IconChevronLeft, IconChevronRight, IconClose } from './CraftIcons.js';
@@ -21,7 +20,7 @@ export function openAudienceWindow(
   index: number,
   standalone = false,
 ): Window | null {
-  const url = new URL(standalone ? `${CRAFT_SLIDES_WEB_PATH}/${encodeURIComponent(artifact.id)}` : window.location.href, window.location.origin);
+  const url = new URL(window.location.href, window.location.origin);
   url.searchParams.set('craft-audience', artifact.id);
   url.searchParams.set('sessionId', artifact.sessionId);
   url.searchParams.set('slide', String(index));
@@ -32,7 +31,6 @@ interface PresenterViewProps {
   artifactId: string;
   title: string;
   payload: SlidesPayload;
-  autoWhiteboards?: Record<string, unknown>;
   role: 'presenter' | 'audience';
   inline?: boolean;
   mirror?: boolean;
@@ -43,7 +41,7 @@ interface PresenterViewProps {
 }
 
 export const PresenterView: React.FC<PresenterViewProps> = ({
-  artifactId, title, payload, autoWhiteboards, role, inline, mirror = false,
+  artifactId, title, payload, role, inline, mirror = false,
   initialSlideIndex = 0, onOpenAudience, onSelectSlide, onClose,
 }) => {
   const visibleSlides = useMemo(() => payload.slides.filter((slide) => !slide.hidden), [payload.slides]);
@@ -253,7 +251,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
         </div>
       ) : (
         <SlideStaticStage slide={currentSlide} payload={payload} stepIndex={stepIndex}
-          autoWhiteboards={autoWhiteboards} scale={scale} canvasRef={canvasRef}
+          scale={scale} canvasRef={canvasRef}
           pageNumber={payload.slides.indexOf(currentSlide) + 1}>
           <svg viewBox={`0 0 ${SLIDE_WIDTH} ${stageHeight}`} className="adk-slide-ink" aria-hidden="true">
             {[...(inks[currentSlide.slideId] ?? []), { points: draftInk, color: '#ef4444' }].map((stroke, index) =>
@@ -345,7 +343,7 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
             {nextSlide ? (
               <div className="adk-presenter-next" ref={nextHostRef} style={{ aspectRatio: `${SLIDE_WIDTH} / ${stageHeight}` }}>
                 <SlideStaticStage slide={nextSlide} payload={payload} stepIndex={1}
-                  autoWhiteboards={autoWhiteboards} scale={nextScale} pageNumber={payload.slides.indexOf(nextSlide) + 1} />
+                  scale={nextScale} pageNumber={payload.slides.indexOf(nextSlide) + 1} />
               </div>
             ) : <p>已到最后一页</p>}
           </section>
@@ -356,7 +354,6 @@ export const PresenterView: React.FC<PresenterViewProps> = ({
         </aside>
       </div>
       {currentSlide && <SlideFilmstrip slides={visibleSlides} payload={payload} currentId={currentSlide.slideId}
-        autoWhiteboards={autoWhiteboards}
         onSelect={(id) => navigate(visibleSlides.findIndex((slide) => slide.slideId === id), 1)} />}
     </div>
   );

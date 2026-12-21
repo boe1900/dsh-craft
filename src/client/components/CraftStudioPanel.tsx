@@ -29,7 +29,7 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
   {
     id: 'document',
     title: 'Document 文档',
-    subtitle: '方案、报告与原文批注',
+    subtitle: '方案、报告与 Markdown 预览',
     prompt: '请用 Craft Document 写一份文档。先发布简短大纲，再按需求补全正文并发布。',
   },
   {
@@ -43,12 +43,6 @@ export const CRAFT_RECIPES: readonly CraftRecipe[] = [
     title: 'HTML 交互页面',
     subtitle: '交互原型与参数调节',
     prompt: '请用 Craft HTML Bench 制作并发布一个可交互的 HTML 页面。需要调节的参数用 @tweak 暴露。',
-  },
-  {
-    id: 'whiteboard',
-    title: 'Whiteboard 白板',
-    subtitle: '架构、流程与关系图',
-    prompt: '请用 Craft Whiteboard 绘制可编辑白板。普通流程图用节点和连线直接发布，先呈现主流程和必要分支，按需求补充细节。',
   },
 ];
 
@@ -95,9 +89,7 @@ function getItemCountLabel(artifact: Artifact): string {
     case 'slides':
       return `${p.slides.length} 页`;
     case 'document':
-      return `${p.blocks.length} 块`;
-    case 'whiteboard':
-      return `${Math.max(1, p.pages.length)} 页画布`;
+      return `${Math.max(1, p.markdown.split(/\r?\n/).length)} 行`;
     case 'html':
       return `${Object.keys(p.tweakSchema ?? {}).length} 参数`;
     default:
@@ -304,30 +296,6 @@ const ArtifactMiniPreview: React.FC<{ artifact: Artifact }> = ({ artifact }) => 
         <div style={{ height: 4, width: '92%', borderRadius: 2, background: 'var(--adk-border-strong)' }} />
         <div style={{ height: 10, width: '82%', borderRadius: 3, background: 'var(--adk-warn-soft)' }} />
         <div style={{ height: 4, width: '76%', borderRadius: 2, background: 'var(--adk-border)' }} />
-      </div>
-    );
-  }
-
-  if (p.kind === 'whiteboard') {
-    return (
-      <div
-        style={{
-          width: '84%',
-          height: 86,
-          borderRadius: 6,
-          border: '1px solid var(--adk-border)',
-          background: '#fafaf9',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-around',
-          padding: '0 14px',
-        }}
-      >
-        <div style={{ width: 42, height: 26, borderRadius: 6, border: '1.5px solid #0f766e', background: '#ccfbf1' }} />
-        <div style={{ width: 18, height: 1.5, background: '#334155' }} />
-        <div style={{ width: 26, height: 26, transform: 'rotate(45deg)', border: '1.5px solid #b45309', background: '#fef3c7' }} />
-        <div style={{ width: 18, height: 1.5, background: '#334155' }} />
-        <div style={{ width: 38, height: 26, borderRadius: 13, border: '1.5px solid #0369a1', background: '#e0f2fe' }} />
       </div>
     );
   }
@@ -952,7 +920,6 @@ export const CraftRightSidebarTab: React.FC<CraftRightSidebarTabProps> = ({
             compact
             client={client}
             artifactId={activeArtifact.id}
-            onExpandModal={() => setOpenWorkspaceArt(activeArtifact)}
           />
         </div>
       ) : (

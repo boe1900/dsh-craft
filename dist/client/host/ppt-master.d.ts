@@ -40,11 +40,10 @@ export declare function stagePptMasterDeck(options: {
             hidden: boolean;
             notes: string;
             blocks: {
-                type: "code" | "quote" | "mermaid" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "math" | "image" | "html_embed" | "artifact_embed";
+                type: "code" | "quote" | "title" | "subtitle" | "label" | "bullets" | "text" | "magic_move" | "callout" | "metric" | "mermaid" | "math" | "image" | "html_embed" | "artifact_embed";
                 blockId: string;
                 content: string;
                 slot: "left" | "right" | "header" | "main" | "footer";
-                step?: number | "with" | undefined;
                 items?: string[] | undefined;
                 codeLang?: string | undefined;
                 codeHighlightLines?: string | undefined;
@@ -56,6 +55,7 @@ export declare function stagePptMasterDeck(options: {
                     frame?: string | undefined;
                     subId?: string | undefined;
                 } | undefined;
+                step?: number | "with" | undefined;
                 steps?: boolean | undefined;
                 morphKey?: string | undefined;
                 style?: {

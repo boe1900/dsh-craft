@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { parseXmlFragment, type XmlNode } from '../../shared/doc-xml.js';
+import { parseXmlFragment, type XmlNode } from '../../shared/xml-utils.js';
 import type { UserEditOperation } from '../../shared/protocol.js';
 import type {
   Artifact,
@@ -9,7 +9,7 @@ import type {
 } from '../../shared/schema.js';
 import { serializeVerifyToXml } from '../../shared/verify-xml.js';
 import { IconArrowUpRight, IconCheck, IconClose, IconDownload } from './CraftIcons.js';
-import { RichInlineXml } from './doc/RichInlineXml.js';
+import { RichInlineXml } from './RichInlineXml.js';
 
 interface VerifyViewProps {
   artifact: Artifact;

@@ -25,7 +25,7 @@ const PULSEWATCH_DECK_XML = `<deck title="PulseWatch 2.0 技术发布" lang="zh"
         <p>详情参见 <ref document="pulsewatch-arch">架构文档</ref>。</p>
       </col>
       <col>
-        <embed whiteboard="pulsewatch-topology" frame="f-pipeline" />
+        <embed document="pulsewatch-doc" frame="f-pipeline" />
       </col>
     </slide>
   </group>
@@ -65,13 +65,13 @@ describe('Artideck deck.xml and verify.xml codecs + store persistence', () => {
     }
   });
 
-  it('parses and serializes deck.xml with groups, metrics, and embedded whiteboards', async () => {
+  it('parses and serializes deck.xml with groups, metrics, and embedded artifacts', async () => {
     const parsed = parseDeckXml(PULSEWATCH_DECK_XML);
     expect(parsed.title).toBe('PulseWatch 2.0 技术发布');
     expect(parsed.accentColor).toBe('#0f766e');
     expect(parsed.groups).toHaveLength(1);
     expect(parsed.slides).toHaveLength(3);
-    expect(parsed.slides[2]!.blocks.some((b) => b.type === 'artifact_embed' && b.embedTarget?.artifactId === 'pulsewatch-topology')).toBe(true);
+    expect(parsed.slides[2]!.blocks.some((b) => b.type === 'artifact_embed' && b.embedTarget?.artifactId === 'pulsewatch-doc')).toBe(true);
 
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-craft-adk-xml-'));
     const store = new ArtifactStore(tmpDir);
@@ -88,7 +88,7 @@ describe('Artideck deck.xml and verify.xml codecs + store persistence', () => {
     if (reloaded.payload.kind !== 'slides') throw new Error('expected slides');
     expect(reloaded.payload.slides).toHaveLength(3);
     const reXml = serializeSlidesToXml(reloaded.payload, reloaded.title);
-    expect(reXml).toContain('pulsewatch-topology');
+    expect(reXml).toContain('pulsewatch-doc');
   });
 
   it('writes native slide overlays and notes while preserving neighboring markup', () => {

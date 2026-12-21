@@ -33,7 +33,6 @@ interface PresenterViewProps {
     artifactId: string;
     title: string;
     payload: SlidesPayload;
-    autoWhiteboards?: Record<string, unknown>;
     role: 'presenter' | 'audience';
     inline?: boolean;
     mirror?: boolean;

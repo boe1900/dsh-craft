@@ -13,22 +13,9 @@ export const ArtifactTypeSchema = z.enum([
   'artboard',
   'html',
   'document',
-  'whiteboard',
   'verify',
 ]);
 export type ArtifactType = z.infer<typeof ArtifactTypeSchema>;
-
-export const DocumentTextRangeSchema = z.object({
-  blockId: z.string(),
-  quote: z.string(),
-  start: z.number().int().nonnegative(),
-});
-
-export const DocumentDiagramAnchorSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('node'), id: z.string() }),
-  z.object({ kind: z.literal('edge'), from: z.string(), to: z.string(), index: z.number().int().nonnegative() }),
-]);
-export type DocumentDiagramAnchor = z.infer<typeof DocumentDiagramAnchorSchema>;
 
 // ============================================================================
 // Comment Anchors & Delivery Receipt State Machine
@@ -72,33 +59,6 @@ export const CommentAnchorSchema = z.discriminatedUnion('kind', [
     viewport: HtmlViewportSchema,
   }),
   z.object({
-    kind: z.literal('block'),
-    blockId: z.string(),
-    quote: z.string().max(240).optional(),
-    textOffset: z.number().int().nonnegative().optional(),
-    textRanges: z.array(DocumentTextRangeSchema).optional(),
-    diagram: DocumentDiagramAnchorSchema.optional(),
-    target: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('mermaid'), elementId: z.string() }),
-      z.object({
-        kind: z.literal('whiteboard'),
-        artifactId: z.string(),
-        frameId: z.string().optional(),
-        elementId: z.string(),
-      }),
-    ]).optional(),
-  }),
-  z.object({
-    kind: z.literal('whiteboard_node'),
-    pageId: z.string(),
-    elementId: z.string().optional(),
-    elements: z.array(z.string()).optional(),
-    revs: z.record(z.string(), z.number()).optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    quote: z.string().max(240).optional(),
-  }),
-  z.object({
     kind: z.literal('verify_item'),
     itemId: z.string(),
   }),
@@ -138,8 +98,6 @@ export const HumanChangeEntrySchema = z.object({
     'slide',
     'slide_block',
     'slide_order',
-    'doc_block',
-    'whiteboard_scene',
     'artboard_tweak',
     'html_tweak',
   ]),
@@ -468,23 +426,6 @@ export type HtmlBenchPayload = z.infer<typeof HtmlBenchPayloadSchema>;
 // 4. Document Payload
 // ============================================================================
 
-export const DocAskSchema = z.object({
-  askId: StableIdSchema,
-  prompt: z.string(),
-  options: z
-    .array(
-      z.object({
-        value: z.string(),
-        label: z.string(),
-      }),
-    )
-    .optional(),
-  recommend: z.string().optional(),
-  chosenValue: z.string().optional(),
-  submitted: z.boolean().default(false),
-});
-export type DocAsk = z.infer<typeof DocAskSchema>;
-
 export const DocRefSchema = z.object({
   targetKind: z.string(),
   artifactId: z.string(),
@@ -498,104 +439,11 @@ export const DocRefSchema = z.object({
   embed: z.boolean().optional(),
 });
 export type DocRef = z.infer<typeof DocRefSchema>;
-
-export const DocStepItemSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  bodyXml: z.string(),
-});
-export type DocStepItem = z.infer<typeof DocStepItemSchema>;
-
-export const DocTableCellSchema = z.object({
-  isHeader: z.boolean().default(false),
-  contentXml: z.string(),
-});
-export type DocTableCell = z.infer<typeof DocTableCellSchema>;
-
-export const DocFootnoteDefSchema = z.object({
-  ref: z.string(),
-  contentXml: z.string(),
-});
-export type DocFootnoteDef = z.infer<typeof DocFootnoteDefSchema>;
-
-export const DocBlockSchema = z.object({
-  blockId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Invalid document block identifier'),
-  type: z.enum([
-    'heading',
-    'paragraph',
-    'list',
-    'checklist',
-    'code',
-    'mermaid',
-    'math',
-    'chart',
-    'callout',
-    'details',
-    'steps',
-    'table',
-    'hr',
-    'image',
-    'footnote_section',
-    'quote',
-  ]),
-  level: z.number().int().min(1).max(4).optional(),
-  markdown: z.string().default(''),
-  rawXml: z.string().optional(),
-  rawOuterXml: z.string().optional(),
-  summary: z.string().optional(),
-  detailsOpen: z.boolean().optional(),
-  alertType: z.enum(['note', 'tip', 'important', 'warning', 'caution']).optional(),
-  codeLang: z.string().optional(),
-  ordered: z.boolean().optional(),
-  listStart: z.number().int().optional(),
-  listItems: z
-    .array(
-      z.object({
-        checked: z.boolean().optional(),
-        contentXml: z.string(),
-      }),
-    )
-    .optional(),
-  chartSpec: z.record(z.string(), z.unknown()).optional(),
-  steps: z.array(DocStepItemSchema).optional(),
-  tableRows: z.array(z.array(DocTableCellSchema)).optional(),
-  footnotes: z.array(DocFootnoteDefSchema).optional(),
-  imageSrc: z.string().optional(),
-  imageAlt: z.string().optional(),
-  imageWidth: z.union([z.number(), z.string()]).optional(),
-  imageHeight: z.union([z.number(), z.string()]).optional(),
-  imageCaption: z.string().optional(),
-  asks: z.array(DocAskSchema).optional(),
-  refs: z.array(DocRefSchema).optional(),
-});
-export type DocBlock = z.infer<typeof DocBlockSchema>;
-
 export const DocumentPayloadSchema = z.object({
   kind: z.literal('document'),
-  xml: z.string().min(1),
-  blocks: z.array(DocBlockSchema).default([]),
-  embeddedWhiteboards: z.record(z.string(), z.unknown()).optional(),
+  markdown: z.string(),
 });
 export type DocumentPayload = z.infer<typeof DocumentPayloadSchema>;
-
-// ============================================================================
-// 4b. Whiteboard Payload (Excalidraw Multi-Page Scene)
-// ============================================================================
-
-export const WhiteboardPageSchema = z.object({
-  id: StableIdSchema,
-  name: z.string(),
-  scene: z.record(z.string(), z.unknown()),
-});
-export type WhiteboardPage = z.infer<typeof WhiteboardPageSchema>;
-
-export const WhiteboardPayloadSchema = z.object({
-  kind: z.literal('whiteboard'),
-  activePageId: z.string().optional(),
-  pages: z.array(WhiteboardPageSchema).default([]),
-  scene: z.record(z.string(), z.unknown()).optional(),
-});
-export type WhiteboardPayload = z.infer<typeof WhiteboardPayloadSchema>;
 
 // ============================================================================
 // 5. Verify Payload
@@ -652,7 +500,6 @@ export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   ArtboardPayloadSchema,
   HtmlBenchPayloadSchema,
   DocumentPayloadSchema,
-  WhiteboardPayloadSchema,
   VerifyPayloadSchema,
 ]);
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
@@ -707,23 +554,6 @@ export const SlidePatchOpSchema = z.discriminatedUnion('op', [
   }),
 ]);
 export type SlidePatchOp = z.infer<typeof SlidePatchOpSchema>;
-
-export const DocPatchOpSchema = z.discriminatedUnion('op', [
-  z.object({
-    op: z.literal('replace'),
-    block: DocBlockSchema,
-  }),
-  z.object({
-    op: z.literal('insertAfter'),
-    afterBlockId: z.string().nullable(),
-    block: DocBlockSchema,
-  }),
-  z.object({
-    op: z.literal('delete'),
-    blockId: z.string(),
-  }),
-]);
-export type DocPatchOp = z.infer<typeof DocPatchOpSchema>;
 
 export const CommentReplyInputSchema = z.object({
   commentId: z.string(),

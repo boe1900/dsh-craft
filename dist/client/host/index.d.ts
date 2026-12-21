@@ -18,6 +18,7 @@ export interface CraftHostService {
     resolveStoreForSession(sessionId?: string, agent?: {
         id?: string;
     }): Promise<ArtifactStore>;
+    resolveStoreForArtifact(artifact: Artifact): Promise<ArtifactStore | undefined>;
     listAllArtifacts(): Promise<Artifact[]>;
     onArtifactUpdated(listener: (artifact: Artifact) => void): () => void;
 }

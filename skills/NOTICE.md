@@ -1,14 +1,17 @@
-# Third-Party Skills & Documentation Notices (Internal Use Only)
+# Third-party notices
 
-This directory (`skills/`) incorporates adapted authoring guidelines for internal use within DSH Craft (`dsh-craft`):
+## docu.md Viewer
 
-1. **Haklex LiteXML Authoring (`Innei/haklex` — `@haklex/rich-litexml`)**
-   - **License**: MIT License
-   - **Upstream**: https://github.com/Innei/haklex (`packages/rich-litexml/.claude/skills/litexml-authoring`)
-   - Covers Haklex LiteXML structural/extension tag specifications (`<doc>`, `<alert>`, `<banner>`, `<details>`, `<steps>`, `<chart>`, `<mermaid>`, `<math>`, `<codeblock>`, `<code-snippet>`, `<grid>`, `<footnote-section>`, etc.), CDATA escaping, and authoring recipes.
+- Package: `@markdown-viewer/documd@6.1.1`
+- Upstream: https://github.com/markdown-viewer/markdown-viewer-extension
+- License: GPL-3.0-only
+- Use in Craft: bundled Markdown renderer loaded inside the thin `docu.md` Viewer iframe
 
-2. **Artideck Artifacts Skill (`Innei/artideck`)**
-   - **License**: Artideck License 1.1 (Source-Available; material derived from `obra/superpowers` / pre-2026-11-04 contributions under MIT per Exhibit B)
-   - **Upstream**: https://github.com/Innei/artideck (`skills/artifacts/SKILL.md`)
-   - Adapted for internal engineering use under Section 2 / Section 3.1 of Artideck License 1.1: covers artifact type selection (`document` vs `whiteboard` vs `artboard` vs `html` vs `slides` vs `verify`), inline decisions (`<ask>`), cross-artifact references (`<ref>`), draft gaps (`<pending>`), human-edit preservation, and comment resolution workflow.
-   - **Restriction Reminder**: Under Artideck License 1.1 Section 3.1 / 3.2, materials governed by Artideck License 1.1 are restricted to internal work only and MUST NOT be republished to public marketplaces, bundled into external third-party products/services, or used to train third-party models/datasets.
+The corresponding source is available from the upstream repository. Keep this notice and the package license with distributions that include the renderer.
+
+## docu.md authoring skills
+
+- Upstream: https://github.com/markdown-viewer/skills
+- Vendored revision: `2672b6920f6c055caf72a916b414ede62ecbfc2e`
+- License: CC-BY-4.0
+- Use in Craft: the official `documd-visuals` skill is vendored in `skills/documd-visuals/`. Craft-specific storage and preview rules are in `skills/document-authoring/SKILL.md`.

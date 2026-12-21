@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getDocumentCommentBlockIds } from '../../shared/document-comments.js';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Artifact, CommentAnchor } from '../../shared/schema.js';
+import { CRAFT_DOCUMD_VIEWER_PATH } from '../../shared/protocol.js';
 import { resolveTweakValues } from '../../shared/tweaks.js';
 import type { CraftClientApi } from '../hooks/useArtifactSync.js';
 import { useArtifactSync } from '../hooks/useArtifactSync.js';
@@ -11,18 +11,15 @@ import {
   IconChevronLeft,
   IconClose,
   IconComment,
-  IconExpand,
   IconSliders,
   KindGlyph,
 } from './CraftIcons.js';
-import { DocumentView, type DocumentCommentPosition } from './DocumentView.js';
-import { DocumentCommentConnector } from './DocumentCommentConnector.js';
+import { DocumentView } from './DocumentView.js';
 import { HtmlBenchView } from './HtmlBenchView.js';
 import { PinOverlay } from './PinOverlay.js';
 import { SlidesView } from './SlidesView.js';
 import { HtmlTweaksPanel, SlideLookPanel } from './TweakPanel.js';
 import { PresenterView } from './PresenterView.js';
-import { WhiteboardView } from './WhiteboardView.js';
 
 export interface WorkspaceSurfaceProps {
   client: CraftClientApi;
@@ -30,9 +27,7 @@ export interface WorkspaceSurfaceProps {
   compact?: boolean;
   standalone?: boolean;
   audienceSlideIndex?: number;
-  whiteboardFrameId?: string;
   onClose?: () => void;
-  onExpandModal?: () => void;
 }
 
 export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
@@ -41,20 +36,10 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   compact = false,
   standalone = false,
   audienceSlideIndex,
-  whiteboardFrameId,
   onClose,
-  onExpandModal,
 }) => {
   const [activeArtifactId, setActiveArtifactId] = useState(initialArtifactId);
   const [history, setHistory] = useState<string[]>([]);
-  const [autoWhiteboards, setAutoWhiteboards] = useState<Record<string, unknown>>({});
-  const [linkedWhiteboard, setLinkedWhiteboard] = useState<{ id: string; frameId?: string }>();
-  const linkedWhiteboardDialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = linkedWhiteboardDialog.current;
-    if (linkedWhiteboard && dialog && !dialog.open) dialog.showModal();
-  }, [linkedWhiteboard]);
 
   useEffect(() => {
     setActiveArtifactId(initialArtifactId);
@@ -74,64 +59,10 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     reportDiagnostics,
   } = useArtifactSync(client, activeArtifactId);
 
-  useEffect(() => {
-    if (artifact?.payload.kind !== 'document' && artifact?.payload.kind !== 'slides') return;
-    let cancelled = false;
-    void client
-      .listArtifacts({ all: true })
-      .then((list) => {
-        if (cancelled) return;
-        const map: Record<string, unknown> = {};
-        for (const item of list) {
-          const wb = item.payload;
-          if (wb.kind === 'whiteboard') {
-            const activePg =
-              wb.pages.find((p) => p.id === wb.activePageId) ?? wb.pages[0];
-            const scene = activePg?.scene ?? wb.scene;
-            if (scene) map[item.id] = scene;
-          }
-        }
-        setAutoWhiteboards(map);
-      })
-      .catch(() => {
-        // Optional cross-artifact whiteboard lookup.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [artifact?.id, artifact?.payload.kind, client]);
-
   const navigateToArtifact = (nextId: string) => {
     if (nextId === activeArtifactId) return;
     setHistory((prev) => [...prev, activeArtifactId]);
     setActiveArtifactId(nextId);
-  };
-
-  const referenceRequest = useRef(0);
-  useEffect(() => {
-    setLinkedWhiteboard(undefined);
-    return () => { referenceRequest.current += 1; };
-  }, [activeArtifactId, client]);
-
-  const openDocumentReference = async (ids: string[], kind: Artifact['payload']['kind'], frameId?: string) => {
-    const request = ++referenceRequest.current;
-    for (const id of ids) {
-      try {
-        const target = await client.getArtifact(id);
-        if (request !== referenceRequest.current) return true;
-        if (target.payload.kind === kind) {
-          if (kind === 'whiteboard') {
-            setLinkedWhiteboard({ id: target.id, frameId });
-          } else {
-            navigateToArtifact(target.id);
-          }
-          return true;
-        }
-      } catch {
-        if (request !== referenceRequest.current) return true;
-      }
-    }
-    return false;
   };
 
   const [pinMode, setPinMode] = useState(false);
@@ -139,16 +70,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   const [sidebarTab, setSidebarTab] = useState<'comments' | 'tweaks'>('comments');
   const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(null);
   const [focusedCommentId, setFocusedCommentId] = useState<string>();
-  const [focusedCommentBlockId, setFocusedCommentBlockId] = useState<string>();
   const [revealComment, setRevealComment] = useState<{ id: string }>();
-  const scopedComments = useMemo(() => focusedCommentBlockId ? artifact?.comments.filter((comment) =>
-    !comment.orphan && getDocumentCommentBlockIds(comment.anchor).includes(focusedCommentBlockId)) : undefined,
-  [artifact?.comments, focusedCommentBlockId]);
-  const [commentPosition, setCommentPosition] = useState<DocumentCommentPosition>();
   const documentFrameRef = useRef<HTMLIFrameElement>(null);
-  const workspaceBodyRef = useRef<HTMLDivElement>(null);
   const htmlFrameRef = useRef<HTMLIFrameElement>(null);
-  const [whiteboardLocation, setWhiteboardLocation] = useState<{ pageId: string; commentId: string }>();
   const [selectedSlideId, setSelectedSlideId] = useState<string | null>(() => standalone ? new URLSearchParams(window.location.search).get('page') : null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -158,8 +82,8 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     urlParams.has('dsh-desktop-mode') ||
     (typeof document !== 'undefined' && document.body?.hasAttribute('data-dsh-desktop-mode'));
   const returnToWorkspace = standalone && urlParams.get('craft-back') === '1';
-  const artifactLink = artifact && !standalone && !isDesktop
-    ? `/${artifact.payload.kind}/${encodeURIComponent(artifact.id)}`
+  const artifactLink = artifact?.payload.kind === 'document' && !standalone && !isDesktop
+    ? `${CRAFT_DOCUMD_VIEWER_PATH}/viewer.html?artifactId=${encodeURIComponent(artifact.id)}`
     : undefined;
 
   useEffect(() => {
@@ -178,10 +102,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     setPinMode(false);
     setPendingAnchor(null);
     setFocusedCommentId(undefined);
-    setFocusedCommentBlockId(undefined);
     setRevealComment(undefined);
-    setCommentPosition(undefined);
-    setWhiteboardLocation(undefined);
     if (artifact?.payload.kind === 'html') {
       const hasTweaks = Object.keys(artifact.payload.tweakSchema ?? {}).length > 0;
       const openComments = artifact.comments.filter((c) => c.status === 'open').length;
@@ -195,10 +116,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   }, [artifact?.id, artifact?.payload.kind, compact]);
 
   const handleRequestComment = (anchor: CommentAnchor) => {
-    if (anchor.kind === 'whiteboard_node' || anchor.kind === 'slide_block') setPinMode(false);
+    if (anchor.kind === 'slide_block') setPinMode(false);
     setPendingAnchor(anchor);
     setFocusedCommentId(undefined);
-    setFocusedCommentBlockId(undefined);
     setRevealComment(undefined);
     setSidebarTab('comments');
     setDrawerOpen(true);
@@ -222,20 +142,10 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     }
   };
 
-  const openComment = (id: string, blockId?: string) => {
-    setFocusedCommentId(id);
-    setFocusedCommentBlockId(blockId);
-    setRevealComment({ id });
-    setSidebarTab('comments');
-    setDrawerOpen(true);
-  };
-
   const closeDrawer = () => {
     setDrawerOpen(false);
     setFocusedCommentId(undefined);
-    setFocusedCommentBlockId(undefined);
     setRevealComment(undefined);
-    setCommentPosition(undefined);
   };
 
   const selectSlide = (id: string) => {
@@ -267,7 +177,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
               setDrawerOpen(sidebarTab !== 'tweaks' || !drawerOpen);
               setSidebarTab('tweaks');
             }}
-            autoWhiteboards={autoWhiteboards}
             selectedSlideId={selectedSlideId ?? art.payload.slides[0]?.slideId ?? null}
             selectedBlockId={selectedBlockId}
             onSelectSlide={selectSlide}
@@ -298,39 +207,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       case 'document':
         return (
           <DocumentView
-            standalone={standalone}
-            commentPanelOpen={drawerOpen && sidebarTab === 'comments'}
-            focusedCommentId={focusedCommentId}
-            focusedCommentBlockId={focusedCommentBlockId}
             artifact={art}
             payload={art.payload}
             frameRef={documentFrameRef}
-            autoWhiteboards={autoWhiteboards}
-            onCommitEdit={commitEdit}
-            onRequestComment={handleRequestComment}
-            onOpenComment={openComment}
-            onCommentPosition={setCommentPosition}
-            onDismissComments={() => {
-              if (sidebarTab === 'comments') closeDrawer();
-            }}
-            onOpenReferencedArtifact={openDocumentReference}
-          />
-        );
-      case 'whiteboard':
-        return (
-          <WhiteboardView
-            key={art.id}
-            artifact={art}
-            location={whiteboardLocation}
-            focusFrameId={whiteboardFrameId}
-            onChangePage={() => setWhiteboardLocation(undefined)}
-            onToggleComments={toggleCommentList}
-            payload={art.payload}
-            pinMode={pinMode}
-            onCommitEdit={commitEdit}
-            onRequestComment={handleRequestComment}
-            onOpenComment={openComment}
-            onTogglePinMode={() => setPinMode((enabled) => !enabled)}
           />
         );
       default:
@@ -350,11 +229,10 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
     (artifact?.diagnostics.staticIssues.length ?? 0) +
     (artifact?.diagnostics.runtimeIssues.length ?? 0);
   const openCommentsCount = artifact?.comments.filter((c) => c.status === 'open').length ?? 0;
-  const isDocument = artifact?.payload.kind === 'document';
   const isHtml = artifact?.payload.kind === 'html';
-  const isWhiteboard = artifact?.payload.kind === 'whiteboard';
   const supportsTweaks =
     artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
+  const supportsComments = artifact?.payload.kind === 'slides' || artifact?.payload.kind === 'html';
   const submitButton = (
     <button
       type="button"
@@ -367,11 +245,21 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
       {submitting ? '提交中...' : '提交反馈'}
     </button>
   );
+  // In the embedded Craft library, the Artifact tab already identifies the
+  // active artifact. Keep a compact header only when it still has actions to
+  // expose, such as comments, tweaks, or slide submission.
+  const showWorkspaceHeader = !compact || Boolean(
+    history.length > 0 ||
+    returnToWorkspace ||
+    supportsComments ||
+    supportsTweaks ||
+    slidesPayload,
+  );
 
   if (audienceSlideIndex !== undefined) {
     if (artifact?.payload.kind === 'slides') {
       return <PresenterView artifactId={artifact.id} title={artifact.title} payload={artifact.payload}
-        autoWhiteboards={autoWhiteboards} role="audience" mirror initialSlideIndex={audienceSlideIndex}
+        role="audience" mirror initialSlideIndex={audienceSlideIndex}
         onClose={() => window.close()} />;
     }
     return renderBodyPortal(
@@ -388,7 +276,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
   return (
     <div
       className={compact ? 'adk-workspace-embedded' : 'adk-workspace-embedded adk-workspace-full'}
-      data-document={isDocument ? '' : undefined}
       data-artifact-kind={artifact?.payload.kind}
       style={
         standalone
@@ -396,7 +283,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           : undefined
       }
     >
-      <div className={compact ? 'adk-modal-header adk-modal-header-compact' : 'adk-modal-header'}>
+      {showWorkspaceHeader && <div className={compact ? 'adk-modal-header adk-modal-header-compact' : 'adk-modal-header'}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           {(history.length > 0 || returnToWorkspace) && (
             <button
@@ -418,26 +305,26 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
               返回
             </button>
           )}
-          {artifact && (
+          {!compact && artifact && (
             <span style={{ color: 'var(--adk-accent)', display: 'inline-flex', alignItems: 'center' }}>
               <KindGlyph kind={artifact.payload.kind} size={15} />
             </span>
           )}
-          <span className="adk-modal-title">{artifact?.title ?? activeArtifactId}</span>
-          {artifact && (
+          {!compact && <span className="adk-modal-title">{artifact?.title ?? activeArtifactId}</span>}
+          {!compact && artifact && (
             <span className="adk-badge adk-tabular">v{artifact.rev}</span>
           )}
-          {totalDiagnostics > 0 && (
+          {!compact && totalDiagnostics > 0 && (
             <span className="adk-badge adk-badge-warn">{totalDiagnostics} 提示</span>
           )}
-          {conflictNotice && (
+          {!compact && conflictNotice && (
             <span className="adk-badge adk-badge-warn">{conflictNotice}</span>
           )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
 
-          <button
+          {supportsComments || supportsTweaks ? <button
             type="button"
             className={`adk-btn adk-btn-sm ${drawerOpen ? 'adk-btn-primary' : ''}`}
             onClick={() => drawerOpen ? closeDrawer() : setDrawerOpen(true)}
@@ -447,11 +334,11 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             <span className="adk-tabular">
               {openCommentsCount > 0 ? openCommentsCount : supportsTweaks ? '面板' : '批注'}
             </span>
-          </button>
+          </button> : null}
 
-          {(slidesPayload || isDocument || isWhiteboard) && submitButton}
+          {slidesPayload && submitButton}
 
-          {artifactLink && (
+          {!compact && artifactLink && (
             <a
               href={artifactLink}
               target="_blank"
@@ -461,16 +348,6 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             >
               <IconArrowUpRight size={13} />
             </a>
-          )}
-          {onExpandModal && (
-            <button
-              type="button"
-              className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
-              onClick={onExpandModal}
-              title="全屏窗口"
-            >
-              <IconExpand size={13} />
-            </button>
           )}
           {onClose && (
             <button
@@ -483,9 +360,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
-      <div ref={workspaceBodyRef} className="adk-modal-body">
+      <div className="adk-modal-body">
         <div className="adk-modal-main">
           {loading && !artifact ? (
             <div style={{ padding: 32, color: 'var(--adk-muted)', fontSize: 13 }}>
@@ -500,7 +377,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
           ) : null}
         </div>
 
-        {artifact && (
+        {artifact && (supportsComments || supportsTweaks) && (
           <div hidden={!drawerOpen} className={compact ? 'adk-modal-sidebar adk-modal-sidebar-compact' : 'adk-modal-sidebar'}>
             <div
               style={{
@@ -536,7 +413,7 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
                   </button>
                 )}
               </div>
-              {(compact || isDocument || isHtml || isWhiteboard) && (
+              {(compact || isHtml) && (
                 <button
                   type="button"
                   className="adk-btn adk-btn-ghost adk-btn-icon adk-btn-sm"
@@ -552,29 +429,15 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
               {sidebarTab === 'comments' ? (
                 <PinOverlay
                   key={artifact.id}
-                  comments={isDocument && scopedComments && scopedComments.length > 1 ? scopedComments : artifact.comments}
-                  onShowAllComments={isDocument && scopedComments && scopedComments.length > 1 ? () => {
-                    setFocusedCommentBlockId(undefined);
-                    if (focusedCommentId) setRevealComment({ id: focusedCommentId });
-                  } : undefined}
+                  comments={artifact.comments}
+                  onShowAllComments={undefined}
                   pendingAnchor={pendingAnchor}
                   focusedCommentId={focusedCommentId}
                   revealComment={revealComment}
                   onLocateComment={({ id, anchor }) => {
-                    if (anchor.kind === 'block' && isDocument) {
-                      setFocusedCommentId(id);
-                      setRevealComment(undefined);
-                      if ((workspaceBodyRef.current?.clientWidth ?? 0) < 1100) setDrawerOpen(false);
-                      documentFrameRef.current?.contentWindow?.postMessage(
-                        { source: 'dsh-craft-parent', type: 'LOCATE_DOC_COMMENT', comment: { id, anchor, blockId: focusedCommentBlockId } },
-                        window.location.origin,
-                      );
-                    } else if (anchor.kind === 'slide_block') {
+                    if (anchor.kind === 'slide_block') {
                       selectSlide(anchor.slideId);
                       setSelectedBlockId(anchor.blockIds[0] ?? null);
-                      if (compact) setDrawerOpen(false);
-                    } else if (anchor.kind === 'whiteboard_node') {
-                      setWhiteboardLocation({ pageId: anchor.pageId, commentId: id });
                       if (compact) setDrawerOpen(false);
                     } else if (isHtml && (anchor.kind === 'element' || anchor.kind === 'html_page')) {
                       if (compact) setDrawerOpen(false);
@@ -621,33 +484,9 @@ export const WorkspaceSurface: React.FC<WorkspaceSurfaceProps> = ({
             </div>
           </div>
         )}
-        {isDocument && drawerOpen && commentPosition?.point && commentPosition.commentId === focusedCommentId
-          && artifact?.comments.some(({ id }) => id === focusedCommentId) && (
-          <DocumentCommentConnector frameRef={documentFrameRef} position={commentPosition} />
-        )}
       </div>
 
       {submitMessage && <div role="status" className="adk-slides-feedback-status">{submitMessage}</div>}
-
-      {linkedWhiteboard && (
-        <dialog
-          ref={linkedWhiteboardDialog}
-          className="adk-modal-window adk-linked-whiteboard"
-          aria-label="引用白板"
-          onClose={() => setLinkedWhiteboard(undefined)}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) event.currentTarget.close();
-          }}
-        >
-          <WorkspaceSurface
-            key={`${linkedWhiteboard.id}:${linkedWhiteboard.frameId ?? ''}`}
-            client={client}
-            artifactId={linkedWhiteboard.id}
-            whiteboardFrameId={linkedWhiteboard.frameId}
-            onClose={() => linkedWhiteboardDialog.current?.close()}
-          />
-        </dialog>
-      )}
 
     </div>
   );

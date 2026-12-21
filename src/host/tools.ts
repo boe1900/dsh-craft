@@ -7,20 +7,15 @@ import { randomUUID } from 'node:crypto';
 import {
   ArtifactPayloadSchema,
   CommentReplyInputSchema,
-  DocPatchOpSchema,
   SlidePatchOpSchema,
   type Artifact,
   type DiagnosticItem,
-  type HumanChangeEntry,
 } from '../shared/schema.js';
-import { escapeXmlAttr, escapeXmlText, serializeDocToXml } from '../shared/doc-xml.js';
 import { ACTIVE_ARTIFACT_KINDS, isActiveArtifactKind } from '../shared/protocol.js';
-import { getDocumentGuide, type DocGuideTopic } from './doc-guide.js';
-import { makeDocumentOutline, readArtifactSource, readDocumentXml, validateArtifactXml } from './document-file.js';
-import { getPendingDocumentAsks } from './feedback.js';
-import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
+import { readArtifactSource, validateArtifactXml } from './artifact-source.js';
+import { readMarkdownSource } from './markdown-file.js';
+import { artifactDirPath } from './artifact-fs.js';
 import type { ArtifactStore } from './store.js';
-import { layoutWhiteboardFlowchart, WhiteboardFlowchartSchema } from './whiteboard-flowchart.js';
 import { PPT_TEMPLATES, PPT_TEMPLATE_IDS } from '../shared/ppt-templates.js';
 import {
   getPptMasterRuntime,
@@ -53,36 +48,6 @@ const COMMENT_REPLIES = {
   },
 } as const;
 
-function getDocumentFeedback(artifact: Artifact, changes: HumanChangeEntry[]) {
-  if (artifact.payload.kind !== 'document') throw new Error('The feedback view is for Documents.');
-  const comments = artifact.comments.filter((c) => c.status === 'open' && c.waitingOn === 'agent');
-  const asks = getPendingDocumentAsks(artifact.payload.blocks);
-  const blockIds = new Set(asks.map(({ blockId }) => blockId));
-  for (const { anchor } of comments) {
-    if (anchor.kind === 'block') blockIds.add(anchor.blockId);
-  }
-  for (const change of changes) {
-    if (change.targetType !== 'doc_block') continue;
-    blockIds.add(change.targetId);
-    const delta = change.currentValue as { changedIds?: unknown } | undefined;
-    if (change.field === 'xml_summary' && Array.isArray(delta?.changedIds)) {
-      for (const id of delta.changedIds) {
-        if (typeof id === 'string') blockIds.add(id);
-      }
-    }
-  }
-  let contextBytes = 16_000;
-  const blocks = artifact.payload.blocks.filter((block) => blockIds.has(block.blockId)).map((block) => {
-    const xml = block.rawOuterXml ?? serializeDocToXml([block]);
-    const bytes = Buffer.byteLength(xml);
-    if (bytes > contextBytes) return { blockId: block.blockId, type: block.type, readFrom: 'xmlPath' };
-    contextBytes -= bytes;
-    return { blockId: block.blockId, type: block.type, xml };
-  });
-  const diagnostics = [...artifact.diagnostics.staticIssues, ...artifact.diagnostics.runtimeIssues];
-  return { comments, asks, blocks, diagnostics: diagnostics.filter((issue) => issue.location && blockIds.has(issue.location)) };
-}
-
 function summarizeArtifactMeta(
   artifact: Artifact,
   warnings: DiagnosticItem[] = [],
@@ -90,8 +55,7 @@ function summarizeArtifactMeta(
   const openComments = artifact.comments.filter((c) => c.status === 'open').length;
   let itemCount = 0;
   if (artifact.payload.kind === 'slides') itemCount = artifact.payload.slides.length;
-  else if (artifact.payload.kind === 'document') itemCount = artifact.payload.blocks.length;
-  else if (artifact.payload.kind === 'whiteboard') itemCount = artifact.payload.pages.length;
+  else if (artifact.payload.kind === 'document') itemCount = Math.max(1, artifact.payload.markdown.split(/\r?\n/).length);
   else itemCount = 1;
 
   return {
@@ -113,32 +77,9 @@ function formatWarningsText(warnings: DiagnosticItem[]): string {
   );
 }
 
-const WHITEBOARD_GUIDE = `Write one Excalidraw scene to draftPath as plain JSON. For a new board, adapt this complete skeleton example to the user's topic:
-
-\`\`\`json
-{
-  "type": "excalidraw",
-  "version": 2,
-  "elements": [
-    { "id": "f-overview", "type": "frame", "name": "Overview", "children": ["n-request", "n-worker", "a-request-worker"] },
-    { "id": "n-request", "type": "rectangle", "x": 0, "y": 0, "width": 180, "height": 80, "label": { "id": "t-request", "text": "Request" } },
-    { "id": "n-worker", "type": "rectangle", "x": 300, "y": 0, "width": 180, "height": 80, "label": { "id": "t-worker", "text": "Worker" } },
-    { "id": "a-request-worker", "type": "arrow", "x": 180, "y": 40, "width": 120, "height": 0, "start": { "id": "n-request" }, "end": { "id": "n-worker" } }
-  ]
-}
-\`\`\`
-
-- Publish the readable main path on page main first. Place successive nodes in columns or rows with space for arrows and keep labels short. Add notes and named frames with children (element IDs) in a later update if the requested diagram needs them.
-- For additional pages, write one scene per .excalidraw draft file. Publish each with artifact_patch_whiteboard, the same artifactId, a distinct pageId such as failover, and the rev from the previous publish as snapshotRev. Keep arrows and frame children on the same page.
-- Use label for text inside a shape or on an arrow. Use a separate type:"text" element with a text field for notes on the canvas. Haklex fills in generated element fields such as seed and version and binds the arrow endpoints by ID.
-- Read the diagnostics returned by publishing and use the page and element IDs to fix broken references or unintended layout problems. Publish the corrected page with the latest rev as snapshotRev.
-- For an existing board, use the page source path and snapshotRev from artifact_get with view:"feedback". Start the draft from that page's entire scene, change the intended elements only, then publish the draft with the target pageId. If the revision changed, reread the latest page and merge the change before publishing.`;
-
 const sourceKinds = {
   html: { name: 'index.html', draft: 'draft.html', extensions: ['.html', '.htm'], tool: 'artifact_update_html',
     guide: 'Write a self-contained HTML page with inline CSS/JS. Use stable IDs on controls and data-art-id on significant elements. Optional controls use data-craft-tweaks.' },
-  whiteboard: { name: 'scene.excalidraw', draft: 'draft.excalidraw', extensions: ['.excalidraw', '.json'], tool: 'artifact_patch_whiteboard',
-    guide: WHITEBOARD_GUIDE },
   slides: { name: 'deck.xml', draft: 'draft.deck.xml', extensions: ['.xml'], tool: 'artifact_patch_slides',
     guide: 'Write <deck> with stable <slide id="..." layout="..."> IDs and <notes> for speaker notes. Use cover, fact, two-cols, code, quote or end as needed. Keep each slide focused. Use <col> for two-cols and CDATA for Mermaid or code.' },
 } as const;
@@ -159,22 +100,13 @@ async function readSource(store: ArtifactStore, kind: SourceKind, filename: stri
   return kind === 'slides' ? validateArtifactXml(source, filename, 'deck') : source;
 }
 
-function sceneFromSource(source: string): Record<string, unknown> {
-  const scene = JSON.parse(source);
-  return z.object({
-    elements: z.array(z.object({ type: z.string().min(1) }).passthrough()),
-  }).passthrough().parse(scene);
-}
-
 const CreateArgsSchema = z.object({
   id: z.string().optional(),
   title: z.string().min(1),
   kind: z.enum(ACTIVE_ARTIFACT_KINDS).optional(),
   payload: z.unknown().optional(),
   sourceFile: z.string().min(1).optional(),
-  flowchart: WhiteboardFlowchartSchema.optional(),
-  outline: z.array(z.string().trim().min(1).max(160)).min(1).max(20).optional(),
-  xmlFile: z.string().min(1).optional(),
+  markdown: z.string().optional(),
 });
 const InlineCreatePayloadSchema = z.object({ kind: z.string().optional() }).passthrough();
 const ActivePayloadSchema = ArtifactPayloadSchema.refine(
@@ -203,38 +135,11 @@ const UpdateHtmlArgsSchema = z.object({
 
 const PatchDocArgsSchema = z.object({
   artifactId: z.string().min(1),
-  ops: z.array(DocPatchOpSchema).min(1).optional(),
-  xmlFile: z.string().min(1).optional(),
-  noteAsks: z
-    .array(z.object({ blockId: z.string(), askId: z.string() }))
-    .optional(),
-  replyToComments: z.array(CommentReplyInputSchema).optional(),
-  snapshotRev: z.number().int().optional(),
-  overwriteReason: z.string().optional(),
-}).refine((input) => Boolean(input.ops) !== Boolean(input.xmlFile), 'Provide either ops or xmlFile.')
-  .refine((input) => !input.xmlFile || input.snapshotRev !== undefined, 'xmlFile requires snapshotRev.');
-
-const PatchWhiteboardArgsSchema = z.object({
-  artifactId: z.string().min(1),
+  markdown: z.string().optional(),
   sourceFile: z.string().min(1).optional(),
-  pageId: z.string().min(1).optional(),
-  upsertPages: z
-    .array(
-      z.object({
-        id: z.string().min(1),
-        name: z.string().min(1),
-        scene: z.record(z.string(), z.unknown()),
-      }),
-    )
-    .optional(),
-  deletePageIds: z.array(z.string()).optional(),
-  activePageId: z.string().optional(),
-  replyToComments: z.array(CommentReplyInputSchema).optional(),
   snapshotRev: z.number().int().optional(),
-  overwriteReason: z.string().optional(),
-}).refine((input) => !input.sourceFile || input.snapshotRev !== undefined, 'sourceFile requires snapshotRev.')
-  .refine((input) => !input.sourceFile || !input.upsertPages, 'Provide either sourceFile or upsertPages.')
-  .refine((input) => !input.pageId || input.sourceFile, 'pageId requires sourceFile.');
+}).refine((input) => (input.markdown !== undefined) !== Boolean(input.sourceFile), 'Provide either markdown or sourceFile.')
+  .refine((input) => !input.sourceFile || input.snapshotRev !== undefined, 'sourceFile requires snapshotRev.');
 
 const ResolveCommentsArgsSchema = z.object({
   artifactId: z.string().min(1),
@@ -254,7 +159,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_create',
       description:
-        'Create an interactive Craft artifact and render its card. For a whiteboard flowchart, pass kind:"whiteboard" and flowchart to lay out and publish it in one call. For a custom whiteboard layout, pass kind and title to get the draft path and scene guide.',
+        'Create a Craft artifact and render its card. Documents are native Markdown previews. Pass markdown directly for a document, or omit it to create a starter document.',
       parameters: {
         id: { type: 'string', description: 'Optional lowercase kebab-case slug id' },
         title: { type: 'string', required: true, description: 'Human-readable artifact title' },
@@ -263,47 +168,18 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           oneOf: [{ type: 'object', additionalProperties: true }, { type: 'string' }],
           description: 'Optional legacy inline content as an object or a JSON-encoded object. Omit for drafts and file-based creation.',
         },
-        sourceFile: { type: 'string', description: 'A saved index.html, scene.excalidraw, or deck.xml inside the workspace. Supply this when the native source already exists.' },
-        flowchart: {
-          type: 'object',
-          additionalProperties: false,
-          description: 'Auto-layout an editable whiteboard flowchart. Supply up to 40 nodes and 80 edges with short labels. Use either flowchart, sourceFile, or inline scene/pages.',
-          properties: {
-            nodes: {
-              type: 'array', required: true, items: {
-                type: 'object', additionalProperties: false, properties: {
-                  id: { type: 'string', required: true, description: 'Unique ID using letters, digits, underscores, or hyphens (1–40 characters).' },
-                  text: { type: 'string', required: true, description: 'Node label (1–80 characters).' },
-                  shape: { type: 'string', enum: ['rectangle', 'diamond', 'ellipse'], description: 'Defaults to rectangle. Use diamond for a decision.' },
-                },
-              },
-            },
-            edges: {
-              type: 'array', required: true, items: {
-                type: 'object', additionalProperties: false, properties: {
-                  from: { type: 'string', required: true, description: 'Source node ID.' },
-                  to: { type: 'string', required: true, description: 'Destination node ID.' },
-                  label: { type: 'string', description: 'Optional branch label (1–32 characters).' },
-                },
-              },
-            },
-          },
-        },
-        outline: { type: 'array', items: { type: 'string' }, description: 'Document section headings to publish immediately as a draft with pending sections.' },
-        xmlFile: { type: 'string', description: 'Local .xml source for a document, relative to the workspace or an absolute path within it. Use this for existing full text.' },
+        sourceFile: { type: 'string', description: 'A saved Markdown, index.html, or deck.xml file inside the workspace. Supply this when the native source already exists.' },
+        markdown: { type: 'string', description: 'Native Markdown content for a document. The document is preview-only.' },
       },
       output: {
         schema: { type: 'object', additionalProperties: true },
         render: (args, value) => {
           const v = value as {
             artifactId: string; kind: string; title: string; rev: number; warnings?: DiagnosticItem[];
-            xmlPath?: string; draftXmlPath?: string; sourcePath?: string; draftPath?: string; guide?: string;
+            markdownPath?: string; sourcePath?: string; draftPath?: string; guide?: string;
           };
-          const documentSteps = args.outline?.length
-            ? `\nCopy the published outline to ${v.draftXmlPath}. Edit one section's <pending> at a time, keeping future placeholders. Publish each completed section with artifact_patch_doc using xmlFile and snapshotRev ${v.rev} for the first publish. Use the returned rev for the next section.`
-            : `\nWrite or edit a draft at: ${v.draftXmlPath}\nPublish with artifact_patch_doc using xmlFile and snapshotRev ${v.rev}.`;
-          const paths = v.xmlPath
-            ? `\nPublished XML: ${v.xmlPath}${documentSteps}`
+          const paths = v.markdownPath
+            ? `\nPublished Markdown: ${v.markdownPath}`
             : v.sourcePath ? `\nPublished source: ${v.sourcePath}` : '';
           const draftSteps = v.guide && v.draftPath && isSourceKind(v.kind)
             ? `\nUse DSH write with file_path=${JSON.stringify(v.draftPath)} and the draft source as content.\nThen call ${sourceKinds[v.kind].tool}(${JSON.stringify({ artifactId: v.artifactId, sourceFile: v.draftPath, snapshotRev: v.rev })}).`
@@ -332,44 +208,29 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
           throw new Error('kind and payload.kind must match when both are provided.');
         }
         const artifactKind = parsed.kind ?? inline.kind;
-        if (!artifactKind) throw new Error('Set kind to whiteboard, html, slides, or document.');
+        if (!artifactKind) throw new Error('Set kind to html, slides, or document.');
         const input: Record<string, unknown> = { ...inline, kind: artifactKind };
         if (input.pptMaster !== undefined) throw new Error('Use artifact_ppt_master to publish ppt-master slides.');
-        if (parsed.flowchart) {
-          if (artifactKind !== 'whiteboard') throw new Error('flowchart requires kind: "whiteboard".');
-          if (parsed.sourceFile || input.scene !== undefined || input.pages !== undefined) {
-            throw new Error('Provide either flowchart, sourceFile, or inline whiteboard content.');
-          }
-          input.scene = layoutWhiteboardFlowchart(parsed.flowchart);
-        }
         const store = await resolveStore(exec);
-        if (parsed.outline || parsed.xmlFile) {
-          if (input.kind !== 'document' || input.xml !== undefined || (parsed.outline && parsed.xmlFile)) {
-            throw new Error('Provide a Document payload with exactly one of outline, xmlFile, or payload.xml.');
-          }
-          input.xml = parsed.xmlFile
-            ? await readDocumentXml(parsed.xmlFile, store.workspaceDir, store.baseDir)
-            : makeDocumentOutline(parsed.title, parsed.outline ?? []);
+        if (artifactKind === 'document') {
+          input.markdown = parsed.sourceFile
+            ? await readMarkdownSource(parsed.sourceFile, store.workspaceDir, store.baseDir)
+            : parsed.markdown ?? (typeof input.markdown === 'string' ? input.markdown : `# ${parsed.title}\n`);
         }
         const kind = typeof input.kind === 'string' && isSourceKind(input.kind) ? input.kind : undefined;
-        if (parsed.sourceFile && !kind) throw new Error('Use xmlFile for documents. sourceFile is for HTML, whiteboard, and slides.');
+        if (parsed.sourceFile && artifactKind !== 'document' && !kind) throw new Error('sourceFile is for Markdown, HTML, or slides.');
         let starter = false;
         if (kind) {
-          const content = kind === 'slides' ? input.xml ?? input.slides : kind === 'html' ? input.html : input.scene ?? input.pages;
+          const content = kind === 'slides' ? input.xml ?? input.slides : input.html;
           if (parsed.sourceFile && content !== undefined) throw new Error('Provide either sourceFile or inline content.');
           if (parsed.sourceFile) {
             const source = await readSource(store, kind, parsed.sourceFile);
             if (kind === 'slides') input.xml = source;
             else if (kind === 'html') input.html = source;
-            else input.scene = sceneFromSource(source);
           } else if (content === undefined) {
             starter = true;
-            if (kind === 'slides') {
-              input.xml = `<deck title="${escapeXmlAttr(parsed.title)}"><slide id="cover" layout="cover"><h1>${escapeXmlText(parsed.title)}</h1></slide></deck>`;
-            } else if (kind === 'html') {
-              const title = escapeXmlText(parsed.title);
-              input.html = `<!doctype html><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1></main>`;
-            }
+            if (kind === 'slides') input.xml = `<deck title="${parsed.title.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"><slide id="cover" layout="cover"><h1>${parsed.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</h1></slide></deck>`;
+            else if (kind === 'html') input.html = `<!doctype html><meta charset="utf-8"><title>${parsed.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</title><main><h1>${parsed.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</h1></main>`;
           }
         }
         const sessionId = exec.agent?.id ?? 'default';
@@ -381,7 +242,7 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
         });
         return {
           ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
-          ...(artifact.payload.kind === 'document' ? store.documentPaths(artifact.id) : {}),
+          ...(artifact.payload.kind === 'document' ? { markdownPath: store.documentPaths(artifact.id).markdownPath } : {}),
           ...(kind ? sourcePaths(store, kind, artifact.id) : {}),
           ...(kind && starter ? { guide: sourceKinds[kind].guide } : {}),
           warnings,
@@ -441,15 +302,8 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
             snapshotRev: res.snapshotRev,
             unconsumedHumanChanges: res.unconsumedHumanChanges,
             ...paths,
-            ...(kind === 'document' ? getDocumentFeedback(res.artifact, res.unconsumedHumanChanges) : {
-              comments: res.artifact.comments.filter((c) => c.status === 'open' && c.waitingOn === 'agent'),
-              diagnostics: [...res.artifact.diagnostics.staticIssues, ...res.artifact.diagnostics.runtimeIssues],
-              ...(res.artifact.payload.kind === 'whiteboard'
-                ? { pages: res.artifact.payload.pages.map(({ id, name }) => ({
-                  id, name, sourcePath: id === 'main' ? sourcePaths(store, 'whiteboard', artifactId).sourcePath
-                    : path.join(artifactDirPath(store.baseDir, 'whiteboard', artifactId), 'pages', `${assertSafeSegment(id, 'pageId')}.excalidraw`),
-                })) } : {}),
-            }),
+            comments: res.artifact.comments.filter((c) => c.status === 'open' && c.waitingOn === 'agent'),
+            diagnostics: [...res.artifact.diagnostics.staticIssues, ...res.artifact.diagnostics.runtimeIssues],
           })) as Record<string, JsonValue>;
         }
         return JSON.parse(JSON.stringify({ ...res, ...paths })) as Record<string, JsonValue>;
@@ -640,93 +494,32 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
     defineTool({
       name: 'artifact_patch_doc',
       description:
-        'Patch Document blocks by blockId, or publish the current saved LiteXML draft by workspace path and snapshotRev. Use xmlFile to publish each completed section or related batch while writing a long document.',
+        "Replace a Document's complete Markdown source. Use markdown for inline content or sourceFile for a saved .md file. Documents are preview-only.",
       parameters: {
         artifactId: { type: 'string', required: true },
-        ops: { type: 'array', items: { type: 'json' }, description: 'Use for small edits. Replace: {op:"replace",block:{blockId,type,rawOuterXml}}. Keep the original ID in the block and its XML. Insert: {op:"insertAfter",afterBlockId,block}. Delete: {op:"delete",blockId}.' },
-        xmlFile: { type: 'string', description: 'Saved draft .xml file inside the workspace or its Craft artifact directory. Requires snapshotRev.' },
-        noteAsks: {
-          type: 'array',
-          description: 'Mark choices applied in this change using blockId and askId from the feedback view.',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-              blockId: { type: 'string', required: true },
-              askId: { type: 'string', required: true },
-            },
-          },
-        },
-        replyToComments: COMMENT_REPLIES,
+        markdown: { type: 'string', description: 'Complete Markdown document content.' },
+        sourceFile: { type: 'string', description: 'Saved .md file inside the workspace or Craft artifact directory. Requires snapshotRev.' },
         snapshotRev: { type: 'integer' },
-        overwriteReason: { type: 'string' },
       },
       output: {
         schema: { type: 'object', additionalProperties: true },
         render: (_args, value) => {
           const v = value as { artifactId: string; title: string; rev: number; warnings?: DiagnosticItem[] };
-          return [
-            {
-              type: 'text',
-              text: `Patched document "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`,
-            },
-          ];
+          return [{ type: 'text', text: `Updated Markdown document "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}` }];
         },
         presentationMeta: (_args, value) => value,
       },
       async execute(args, exec) {
         const parsed = PatchDocArgsSchema.parse(args);
+        const hasInline = parsed.markdown !== undefined;
+        if (hasInline === Boolean(parsed.sourceFile)) throw new Error('Provide either markdown or sourceFile.');
+        if (parsed.sourceFile && parsed.snapshotRev === undefined) throw new Error('sourceFile requires snapshotRev.');
         const store = await resolveStore(exec);
-        const { xmlFile, ...patch } = parsed;
-        const xml = xmlFile ? await readDocumentXml(xmlFile, store.workspaceDir, store.baseDir) : undefined;
-        const { artifact, warnings } = await store.patchDoc({ ...patch, xml });
-        return {
-          ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
-          warnings,
-        };
-      },
-    }),
-
-    defineTool({
-      name: 'artifact_patch_whiteboard',
-      description:
-        'Publish a saved Excalidraw scene to the whiteboard card. For a new whiteboard use the draftPath and rev returned by artifact_create as sourceFile and snapshotRev. For existing pages read the latest page source and snapshotRev using artifact_get with view:"feedback". Use upsertPages for inline page updates.',
-      parameters: {
-        artifactId: { type: 'string', required: true },
-        sourceFile: { type: 'string', description: 'Saved .excalidraw or .json scene. Requires snapshotRev.' },
-        pageId: { type: 'string', description: 'Target page for sourceFile. Defaults to main.' },
-        upsertPages: { type: 'array', items: { type: 'json' } },
-        deletePageIds: { type: 'array', items: { type: 'string' } },
-        activePageId: { type: 'string' },
-        replyToComments: COMMENT_REPLIES,
-        snapshotRev: { type: 'integer' },
-        overwriteReason: { type: 'string' },
-      },
-      output: {
-        schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => {
-          const v = value as { artifactId: string; title: string; rev: number; warnings?: DiagnosticItem[] };
-          return [
-            {
-              type: 'text',
-              text: `Patched whiteboard "${v.title}" (id: ${v.artifactId}, rev: ${v.rev}).${formatWarningsText(v.warnings ?? [])}`,
-            },
-          ];
-        },
-        presentationMeta: (_args, value) => value,
-      },
-      async execute(args, exec) {
-        const parsed = PatchWhiteboardArgsSchema.parse(args);
-        const store = await resolveStore(exec);
-        const { sourceFile, pageId, ...patch } = parsed;
-        const sceneFromFile = sourceFile
-          ? { id: assertSafeSegment(pageId ?? 'main', 'pageId'), scene: sceneFromSource(await readSource(store, 'whiteboard', sourceFile)) }
-          : undefined;
-        const { artifact, warnings } = await store.patchWhiteboard({ ...patch, sceneFromFile });
-        return {
-          ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>),
-          warnings,
-        };
+        const markdown = parsed.sourceFile
+          ? await readMarkdownSource(parsed.sourceFile, store.workspaceDir, store.baseDir)
+          : parsed.markdown!;
+        const { artifact, warnings } = await store.patchDoc({ artifactId: parsed.artifactId, markdown, snapshotRev: parsed.snapshotRev });
+        return { ...(summarizeArtifactMeta(artifact, warnings) as Record<string, unknown>), markdownPath: store.documentPaths(artifact.id).markdownPath, warnings };
       },
     }),
 
@@ -761,36 +554,6 @@ export function registerCraftTools(ctx: Context, resolveStore: StoreResolver): v
       },
     }),
 
-    defineTool({
-      name: 'artifact_doc_guide',
-      description:
-        'Return the complete DSH Craft Document LiteXML authoring skill, node catalog, ChartSpec rules, and incremental editing workflow.',
-      parameters: {
-        topic: {
-          type: 'string',
-          description: 'Optional section: "overview" | "nodes" | "charts" | "workflow" | "all" (default "all")',
-        },
-      },
-      output: {
-        schema: { type: 'object', additionalProperties: true },
-        render: (_args, value) => [
-          {
-            type: 'text',
-            text: String((value as { guide?: string }).guide ?? ''),
-          },
-        ],
-      },
-      async execute(args) {
-        const topic = z
-          .enum(['overview', 'nodes', 'charts', 'workflow', 'all'])
-          .catch('all')
-          .parse(args.topic);
-        return {
-          topic: topic as DocGuideTopic,
-          guide: getDocumentGuide(topic),
-        };
-      },
-    }),
   ];
 
   for (const toolDef of toolDefs) {

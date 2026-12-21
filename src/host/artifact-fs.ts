@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { parseDeckXml, serializeSlidesToXml } from '../shared/deck-xml.js';
-import { parseDocXml } from '../shared/doc-xml.js';
+import { extractMarkdownTitle } from './markdown-file.js';
 import {
   ArtifactSchema,
   type Artifact,
@@ -19,14 +19,13 @@ export type ArtifactKind = ArtifactPayload['kind'];
 
 export const ARTIFACT_KINDS: readonly ArtifactKind[] = [
   'document',
-  'whiteboard',
   'html',
   'slides',
   'artboard',
   'verify',
 ] as const;
 
-const NATIVE_FILES = { document: 'doc.xml', slides: 'deck.xml', html: 'index.html', whiteboard: 'scene.excalidraw' } as const;
+const NATIVE_FILES = { document: 'document.md', slides: 'deck.xml', html: 'index.html' } as const;
 
 function isNativeKind(kind: ArtifactKind): kind is keyof typeof NATIVE_FILES {
   return Object.hasOwn(NATIVE_FILES, kind);
@@ -102,20 +101,6 @@ function assembleArtifact(
   comments: CommentPin[],
   payload: ArtifactPayload,
 ): Artifact {
-  if (payload.kind === 'document') {
-    const ids = new Set(payload.blocks.map((block) => block.blockId));
-    const aliases = new Map<string, string | null>();
-    for (const id of ids) {
-      const legacy = id.replace(/^[-_]+/, '');
-      if (legacy !== id) aliases.set(legacy, aliases.has(legacy) ? null : id);
-    }
-    comments = comments.map((comment) => {
-      const { anchor } = comment;
-      if (anchor.kind !== 'block' || ids.has(anchor.blockId)) return comment;
-      const blockId = aliases.get(anchor.blockId);
-      return blockId ? { ...comment, anchor: { ...anchor, blockId } } : comment;
-    });
-  }
   return ArtifactSchema.parse({
     id: meta.id,
     sessionId: meta.sessionId,
@@ -153,15 +138,10 @@ function readPayloadFromFiles(
 
   switch (meta.kind) {
     case 'document': {
-      const xml = requireText(path.join(dir, 'doc.xml'));
-      const { blocks } = parseDocXml(xml);
+      const markdown = requireText(path.join(dir, 'document.md'));
       return {
         kind: 'document',
-        xml,
-        blocks,
-        ...(pm.embeddedWhiteboards
-          ? { embeddedWhiteboards: pm.embeddedWhiteboards as Record<string, unknown> }
-          : {}),
+        markdown,
       };
     }
     case 'html': {
@@ -174,25 +154,6 @@ function readPayloadFromFiles(
         tweakSchema,
         tweakValues: resolveTweakValues(tweakSchema, previous.tweakValues),
       } as ArtifactPayload;
-    }
-    case 'whiteboard': {
-      const pagesMeta = JSON.parse(readText(path.join(dir, 'pages.json')) ?? '{}') as {
-        activePageId?: string;
-        pages?: Array<{ id: string; name: string }>;
-      };
-      const main = readText(path.join(dir, 'scene.excalidraw'));
-      const pages = [...(pagesMeta.pages ?? [])];
-      if (!pages.some((page) => page.id === 'main')) pages.unshift({ id: 'main', name: '主画布' });
-      const loaded = pages.map(({ id, name }) => {
-        const file = path.join(dir, 'pages', `${assertSafeSegment(id, 'pageId')}.excalidraw`);
-        // Older Craft saved the active page in scene.excalidraw and kept the actual main page here.
-        const legacyMain = id === 'main' && pagesMeta.activePageId !== undefined ? readText(file) : undefined;
-        const raw = id === 'main' ? legacyMain ?? main ?? readText(file) : readText(file);
-        const scene = raw === undefined ? { type: 'excalidraw', version: 2, elements: [] } : JSON.parse(raw);
-        return { id, name, scene };
-      });
-      const activePageId = (pm.activePageId as string | undefined) ?? pagesMeta.activePageId;
-      return { kind: 'whiteboard', activePageId, pages: loaded, scene: loaded.find((page) => page.id === 'main')?.scene };
     }
     case 'slides': {
       if (pm.pptMaster !== undefined) {
@@ -286,7 +247,7 @@ function readOptionalSync(filePath: string): string | undefined {
 }
 
 function nativeArtifactMeta(kind: keyof typeof NATIVE_FILES, artifactId: string, raw: string, updatedAt: string): StoredArtifactMeta {
-  const title = kind === 'document' ? parseDocXml(raw).blocks.find((block) => block.type === 'heading')?.markdown
+  const title = kind === 'document' ? extractMarkdownTitle(raw)
     : kind === 'slides' ? parseDeckXml(raw).title
     : kind === 'html' ? raw.match(/<title\b[^>]*>([^<]*)<\/title\s*>/i)?.[1]?.trim()
     : (JSON.parse(raw) as { appState?: { name?: unknown } }).appState?.name;
@@ -307,7 +268,10 @@ function nativeArtifactMeta(kind: keyof typeof NATIVE_FILES, artifactId: string,
 }
 
 function readStoredComments(meta: StoredArtifactMeta, raw: string | undefined): CommentPin[] {
-  return isNativeKind(meta.kind) ? readArtifactComments(meta.kind, raw, meta.commentState ?? meta.documentCommentState) : parseCommentsRaw(raw);
+  if (meta.kind === 'document') return [];
+  return meta.kind === 'html' || meta.kind === 'slides'
+    ? readArtifactComments(meta.kind, raw, meta.commentState)
+    : parseCommentsRaw(raw);
 }
 
 export function readArtifactSync(rootDir: string, artifactId: string): Artifact | undefined {
@@ -390,18 +354,6 @@ export async function readArtifactAsync(
       } catch (err) {
         if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
       }
-    } else if (meta.kind === 'whiteboard') {
-      await loadOpt(path.join(dir, 'pages.json'));
-      if (metaRaw !== undefined) await loadOpt(path.join(dir, 'scene.excalidraw'));
-      const pagesMetaRaw = fileMap.get(path.join(dir, 'pages.json'));
-      if (pagesMetaRaw) {
-        const pm = JSON.parse(pagesMetaRaw) as { pages?: Array<{ id: string }> };
-        await Promise.all(
-          (pm.pages ?? []).map((pg) =>
-            loadOpt(path.join(dir, 'pages', `${assertSafeSegment(pg.id, 'pageId')}.excalidraw`)),
-          ),
-        );
-      }
     } else if (meta.kind === 'artboard') {
       await loadOpt(path.join(dir, 'canvas.json'));
       await loadOpt(path.join(dir, 'pages', 'tokens.css'));
@@ -462,7 +414,7 @@ export async function writeArtifactSplitAtomic(
   const dir = artifactDirPath(rootDir, normalized.payload.kind, normalized.id);
   await fsp.mkdir(dir, { recursive: true });
   const commentsPath = path.join(dir, 'comments.json');
-  const nativeComments = isNativeKind(normalized.payload.kind)
+  const nativeComments = normalized.payload.kind === 'html' || normalized.payload.kind === 'slides'
     ? writeArtifactComments(normalized.payload.kind, normalized.comments, readOptionalSync(commentsPath), deletedCommentId)
     : undefined;
 
@@ -470,39 +422,13 @@ export async function writeArtifactSplitAtomic(
 
   switch (normalized.payload.kind) {
     case 'document': {
-      await writeFileAtomic(path.join(dir, 'doc.xml'), normalized.payload.xml);
-      if (normalized.payload.embeddedWhiteboards) {
-        payloadMeta = { embeddedWhiteboards: normalized.payload.embeddedWhiteboards };
-      }
+      await writeFileAtomic(path.join(dir, 'document.md'), normalized.payload.markdown);
       break;
     }
     case 'html': {
       const { kind: _k, html, ...rest } = normalized.payload;
       await writeFileAtomic(path.join(dir, 'index.html'), html);
       payloadMeta = rest;
-      break;
-    }
-    case 'whiteboard': {
-      const wb = normalized.payload;
-      const pagesDir = path.join(dir, 'pages');
-      const keepPages = new Set<string>();
-      const pages = [...wb.pages];
-      if (!pages.some((page) => page.id === 'main')) {
-        pages.unshift({ id: 'main', name: '主画布', scene: wb.scene ?? { type: 'excalidraw', version: 2, elements: [] } });
-      }
-      for (const pg of pages) {
-        const id = assertSafeSegment(pg.id, 'pageId');
-        if (id !== 'main') keepPages.add(`${id}.excalidraw`);
-        await writeFileAtomic(
-          id === 'main' ? path.join(dir, 'scene.excalidraw') : path.join(pagesDir, `${id}.excalidraw`),
-          `${JSON.stringify(pg.scene, null, 2)}\n`,
-        );
-      }
-      await writeFileAtomic(path.join(dir, 'pages.json'), `${JSON.stringify({
-        pages: pages.map(({ id, name }) => ({ id, name })),
-      }, null, 2)}\n`);
-      await pruneStaleFiles(pagesDir, keepPages, '.excalidraw');
-      payloadMeta = { activePageId: wb.activePageId };
       break;
     }
     case 'slides': {
@@ -587,9 +513,12 @@ export async function writeArtifactSplitAtomic(
     }
   }
 
+  const persistedComments = normalized.payload.kind === 'document'
+    ? []
+    : nativeComments?.comments ?? normalized.comments;
   await writeFileAtomic(
     commentsPath,
-    `${JSON.stringify({ version: 1, threads: nativeComments?.comments ?? normalized.comments }, null, 2)}\n`,
+    `${JSON.stringify({ version: 1, threads: persistedComments }, null, 2)}\n`,
   );
 
   const meta: StoredArtifactMeta = {

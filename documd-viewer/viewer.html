@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN" class="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data:; script-src 'self'; font-src 'self' data:; connect-src 'self' data: blob:; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
+    <base id="document-base" href="/" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/dsh-craft-documd/styles.css" />
+    <style>
+      html, body { margin: 0; min-height: 100%; background: var(--color-bg-body, #fff); }
+      body { min-height: 100vh; overflow: auto; }
+      #markdown-page { min-height: 100vh; }
+      #markdown-content { max-width: 100%; margin: 0 auto; padding: 28px 42px 72px; }
+      #markdown-source {
+        display: none;
+        box-sizing: border-box;
+        min-height: 100vh;
+        margin: 0;
+        padding: 28px 42px 72px;
+        overflow: auto;
+        color: #24292f;
+        background: #fff;
+        font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .async-placeholder[data-async-timeout='true'] {
+        border: 1px dashed #d9cdb8;
+        border-radius: 8px;
+        padding: 10px 14px;
+        color: #7b6d5d;
+        background: #fffaf3;
+      }
+      .async-placeholder[data-async-timeout='true'] .async-spinner { display: none; }
+      html[data-full-layout='true'] #markdown-content { max-width: none; padding-left: 24px; padding-right: 24px; }
+      html[data-source-mode='true'] #markdown-page { display: none; }
+      html[data-source-mode='true'] #markdown-source { display: block; }
+    </style>
+  </head>
+  <body>
+    <main id="markdown-page"><div id="markdown-content"></div></main>
+    <pre id="markdown-source" aria-label="Markdown source"></pre>
+    <script src="/dsh-craft-documd/browser-renderer.js"></script>
+    <script src="/dsh-craft-documd/viewer.js"></script>
+  </body>
+</html>

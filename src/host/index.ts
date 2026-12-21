@@ -2,12 +2,12 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session';
 import z from '@deepseek-ai/schemastery';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CRAFT_ARTIFACT_WEB_PATHS,
-  CRAFT_EMBED_API_ROUTE,
-  CRAFT_EMBED_WEB_PATH,
+  CRAFT_DOCUMD_VIEWER_PATH,
+  CRAFT_DOCUMENT_ASSET_PATH,
   CRAFT_PPT_MASTER_ASSET_PATH,
   CRAFT_RPC_CHANNEL,
   isActiveArtifactKind,
@@ -17,6 +17,7 @@ import type { Artifact } from '../shared/schema.js';
 import { deliverFeedbackWake } from './feedback.js';
 import { registerCraftPrompt } from './prompt.js';
 import { ArtifactStore, ConflictError } from './store.js';
+import { artifactDirPath, assertSafeSegment } from './artifact-fs.js';
 import { registerCraftTools, type StoreResolver } from './tools.js';
 import { preparePptMasterExport, readPptMasterAsset } from './ppt-master.js';
 
@@ -33,6 +34,7 @@ export interface CraftHostService {
   readonly artifactsDir: string;
   getStoreForWorkspace(workspaceRoot: string): ArtifactStore;
   resolveStoreForSession(sessionId?: string, agent?: { id?: string }): Promise<ArtifactStore>;
+  resolveStoreForArtifact(artifact: Artifact): Promise<ArtifactStore | undefined>;
   listAllArtifacts(): Promise<Artifact[]>;
   onArtifactUpdated(listener: (artifact: Artifact) => void): () => void;
 }
@@ -111,6 +113,17 @@ export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'
       const ws = await resolveWorkspaceForSession(sessionId, agent);
       return getStoreForWorkspace(ws);
     },
+    async resolveStoreForArtifact(artifact) {
+      const candidates = new Set<ArtifactStore>(stores.values());
+      candidates.add(getStoreForWorkspace(process.cwd()));
+      for (const store of candidates) {
+        const current = await store.read(artifact.id);
+        if (current?.sessionId === artifact.sessionId && current.updatedAt === artifact.updatedAt) {
+          return store;
+        }
+      }
+      return undefined;
+    },
     async listAllArtifacts() {
       const seenStores = new Set<ArtifactStore>(stores.values());
       seenStores.add(getStoreForWorkspace(process.cwd()));
@@ -142,28 +155,54 @@ export function createCraftService(ctx: Context, artifactsDir = '.dsh-artifacts'
   };
 }
 
-let cachedEmbedHtml: string | null = null;
-
-async function loadEmbedBundleHtml(): Promise<string> {
-  if (cachedEmbedHtml) return cachedEmbedHtml;
+async function readDocumdViewerAsset(relativePath: string): Promise<Buffer> {
   const here = path.dirname(fileURLToPath(import.meta.url));
+  const packageRoot = (() => {
+    try {
+      return path.dirname(createRequire(import.meta.url).resolve('@markdown-viewer/documd/package.json'));
+    } catch {
+      return undefined;
+    }
+  })();
   const candidates = [
-    path.resolve(here, '../embed/index.html'),
-    path.resolve(here, '../../dist/embed/index.html'),
-    path.resolve(process.cwd(), 'dist/embed/index.html'),
+    path.resolve(here, '../../documd-viewer', relativePath),
+    path.resolve(here, '../documd-viewer', relativePath),
+    path.resolve(process.cwd(), 'documd-viewer', relativePath),
+    ...(packageRoot ? [path.resolve(packageRoot, relativePath)] : []),
+    path.resolve(here, '../../node_modules/@markdown-viewer/documd', relativePath),
+    path.resolve(here, '../../../node_modules/@markdown-viewer/documd', relativePath),
+    path.resolve(process.cwd(), 'node_modules/@markdown-viewer/documd', relativePath),
   ];
   for (const filePath of candidates) {
     try {
-      const html = await fs.readFile(filePath, 'utf8');
-      if (html) {
-        cachedEmbedHtml = html;
-        return html;
-      }
+      return await fs.readFile(filePath);
     } catch {
-      // Try next candidate path.
+      // Try the next source location.
     }
   }
-  return '<!doctype html><html><body><p style="font-family:sans-serif;padding:20px;color:#71717a">dsh-craft embed bundle (dist/embed/index.html) not found. Please run npm run build.</p></body></html>';
+  throw new Error(`docu.md asset not found: ${relativePath}`);
+}
+
+function documdContentType(relativePath: string): string {
+  const ext = path.extname(relativePath).toLowerCase();
+  return ({
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+  } as Record<string, string>)[ext] ?? 'application/octet-stream';
+}
+
+function isWithinDirectory(root: string, target: string): boolean {
+  const relative = path.relative(path.resolve(root), path.resolve(target));
+  return relative === '' || (!relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
 function makeRpcHandler(ctx: Context, service: CraftHostService) {
@@ -177,10 +216,6 @@ function makeRpcHandler(ctx: Context, service: CraftHostService) {
       : undefined;
 
     try {
-      if (endpoint === 'embedHtml') {
-        const html = await loadEmbedBundleHtml();
-        return { status: 'ok', data: { html } };
-      }
       if (endpoint === 'list' && (payload.all === true || !sessionId)) {
         const artifacts = (await service.listAllArtifacts()).filter((item) => isActiveArtifactKind(item.payload.kind));
         return { status: 'ok', data: { artifacts } };
@@ -396,47 +431,97 @@ function registerHttpFallback(webCtx: Context, rpcHandler: ReturnType<typeof mak
     }),
   );
 
-  const serveEmbedRoute = async (
+  const serveDocumdAssetRoute = async (
     req: import('node:http').IncomingMessage,
     res: import('node:http').ServerResponse,
   ): Promise<void> => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('Allow', 'GET, HEAD');
-      res.writeHead(405);
-      res.end();
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
-    const connection = getOptionalService<{
-      requestRejection?(r: unknown): number | undefined;
-    }>(webCtx, 'connection');
+    const connection = getOptionalService<{ requestRejection?(r: unknown): number | undefined }>(webCtx, 'connection');
     const rejection = connection?.requestRejection?.(req);
     if (rejection !== undefined) {
-      res.writeHead(rejection);
-      res.end(rejection === 401 ? 'unauthorized' : 'forbidden');
+      res.writeHead(rejection).end();
       return;
     }
-    const html = await loadEmbedBundleHtml();
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-cache',
-    });
-    if (req.method === 'HEAD') {
-      res.end();
-      return;
+    try {
+      const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+      const relativePath = decodeURIComponent(pathname.slice(CRAFT_DOCUMD_VIEWER_PATH.length + 1));
+      if (!relativePath || relativePath.includes('..') || relativePath.startsWith('/')) throw new Error('Invalid viewer asset.');
+      const bytes = await readDocumdViewerAsset(relativePath);
+      res.writeHead(200, {
+        'Content-Type': documdContentType(relativePath),
+        'Content-Length': bytes.length,
+        'Cache-Control': relativePath === 'viewer.html' || relativePath === 'viewer.js' ? 'no-cache' : 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(req.method === 'HEAD' ? undefined : bytes);
+    } catch {
+      res.writeHead(404).end();
     }
-    res.end(html);
   };
 
-  // Serve the React 19 bundle for active artifact routes and the in-app Haklex frame.
-  for (const routePrefix of [CRAFT_EMBED_WEB_PATH, ...CRAFT_ARTIFACT_WEB_PATHS]) {
-    webCtx.effect(() =>
-      webServer.register({
-        kind: 'prefix',
-        path: routePrefix,
-        handler: serveEmbedRoute,
-      }),
-    );
-  }
+  const serveDocumentAssetRoute = async (
+    req: import('node:http').IncomingMessage,
+    res: import('node:http').ServerResponse,
+  ): Promise<void> => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    const connection = getOptionalService<{ requestRejection?(r: unknown): number | undefined }>(webCtx, 'connection');
+    const rejection = connection?.requestRejection?.(req);
+    if (rejection !== undefined) {
+      res.writeHead(rejection).end();
+      return;
+    }
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const pathname = decodeURIComponent(url.pathname);
+      const parts = pathname.slice(CRAFT_DOCUMENT_ASSET_PATH.length + 1).split('/').filter(Boolean);
+      const artifactId = assertSafeSegment(parts.shift() ?? '', 'artifactId');
+      const artifact = (await service.listAllArtifacts()).find((item) => item.id === artifactId && item.payload.kind === 'document');
+      if (!artifact) throw new Error('Document not found.');
+      const store = await service.resolveStoreForArtifact(artifact);
+      if (!store) throw new Error('Document store not found.');
+      const documentDir = artifactDirPath(store.baseDir, 'document', artifactId);
+      const requested = parts.length > 0 ? parts.join('/') : 'document.md';
+      const queryPath = url.searchParams.get('path');
+      const candidate = queryPath && queryPath.trim() ? queryPath : requested;
+      const localPath = path.isAbsolute(candidate) ? path.resolve(candidate) : path.resolve(documentDir, candidate);
+      if (!isWithinDirectory(documentDir, localPath)) throw new Error('Asset outside document directory.');
+      const resolvedPath = await fs.realpath(localPath);
+      if (!isWithinDirectory(await fs.realpath(documentDir), resolvedPath)) throw new Error('Asset resolves outside document directory.');
+      const relativeResolvedPath = path.relative(await fs.realpath(documentDir), resolvedPath);
+      if (relativeResolvedPath === 'meta.json' || relativeResolvedPath === 'comments.json') {
+        throw new Error('Internal artifact state is not a document asset.');
+      }
+      const bytes = await fs.readFile(resolvedPath);
+      const contentType = candidate.endsWith('.md') ? 'text/markdown; charset=utf-8' : documdContentType(candidate);
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': bytes.length,
+        'Cache-Control': 'private, no-cache',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(req.method === 'HEAD' ? undefined : bytes);
+    } catch {
+      res.writeHead(404).end();
+    }
+  };
+
+  webCtx.effect(() => webServer.register({
+    kind: 'prefix',
+    path: CRAFT_DOCUMD_VIEWER_PATH,
+    handler: serveDocumdAssetRoute,
+  }));
+  webCtx.effect(() => webServer.register({
+    kind: 'prefix',
+    path: CRAFT_DOCUMENT_ASSET_PATH,
+    handler: serveDocumentAssetRoute,
+  }));
+
 }
 
 export function apply(
@@ -450,42 +535,6 @@ export function apply(
   );
 
   const rpcHandler = makeRpcHandler(ctx, service);
-
-  // Register exact authenticated Fetch route `/api/dsh-craft/embed` when connection.fetch is available.
-  try {
-    const conn = getOptionalService<{
-      fetch?: {
-        register?(route: {
-          path: string;
-          methods: readonly ('GET' | 'HEAD' | 'POST')[];
-          requestBody: 'buffered' | 'streaming';
-          fetch: (request: Request) => Promise<Response>;
-        }): () => Promise<void> | void;
-      };
-    }>(ctx, 'connection');
-    const disposeFetch = conn?.fetch?.register?.({
-      path: CRAFT_EMBED_API_ROUTE,
-      methods: ['GET', 'HEAD'],
-      requestBody: 'buffered',
-      fetch: async (request) => {
-        const html = await loadEmbedBundleHtml();
-        return new Response(request.method === 'HEAD' ? null : html, {
-          status: 200,
-          headers: {
-            'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'no-cache',
-          },
-        });
-      },
-    });
-    if (typeof disposeFetch === 'function') {
-      ctx.effect(() => () => {
-        void disposeFetch();
-      });
-    }
-  } catch {
-    // Optional connection.fetch bridge.
-  }
 
   ctx.inject(['webServer'], (webCtx) => {
     registerHttpFallback(webCtx, rpcHandler, service);

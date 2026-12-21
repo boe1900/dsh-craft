@@ -5,7 +5,6 @@ interface SlideFilmstripProps {
     payload: SlidesPayload;
     currentId: string;
     onSelect: (id: string) => void;
-    autoWhiteboards?: Record<string, unknown>;
     overflowSlides?: ReadonlySet<string>;
 }
 export declare const SlideFilmstrip: React.FC<SlideFilmstripProps>;

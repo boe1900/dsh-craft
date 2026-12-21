@@ -5,7 +5,7 @@ import {
   parseRefAttrs,
   parseXmlFragment,
   type XmlNode,
-} from './doc-xml.js';
+} from './xml-utils.js';
 import type { DocRef, VerifyClaim, VerifyGap, VerifyPayload } from './schema.js';
 
 export function parseVerifyXml(

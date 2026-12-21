@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { SaxesParser } from 'saxes';
 import { z } from 'zod';
 import bundledAssets from '../../vendor/ppt-master/manifest.json';
-import { escapeXmlAttr, escapeXmlText } from '../shared/doc-xml.js';
+import { escapeXmlAttr, escapeXmlText } from '../shared/xml-utils.js';
 import { PPT_TEMPLATES, PPT_TEMPLATE_IDS, type PptTemplateId } from '../shared/ppt-templates.js';
 import { CRAFT_PPT_MASTER_ASSET_PATH } from '../shared/protocol.js';
 import { SlidesPayloadSchema, StableIdSchema, type SlidesPayload } from '../shared/schema.js';

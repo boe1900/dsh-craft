@@ -6,7 +6,6 @@ interface SlidesViewProps {
     payload: SlidesPayload;
     onEnterPlayback: () => void;
     onToggleAdjustments: () => void;
-    autoWhiteboards?: Record<string, unknown>;
     standalone?: boolean;
     selectedSlideId: string | null;
     selectedBlockId: string | null;

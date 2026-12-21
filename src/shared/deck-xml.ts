@@ -6,7 +6,7 @@ import {
   parseRefAttrs,
   parseXmlFragment,
   type XmlNode,
-} from './doc-xml.js';
+} from './xml-utils.js';
 import { SlideBlockStyleSchema, SlideTransitionSchema, type Slide, type SlideBlock, type SlideGroup, type SlidesPayload } from './schema.js';
 
 function mapDeckLayout(raw?: string): Slide['layout'] {
@@ -410,7 +410,7 @@ function serializeSlideBlocksToXml(slide: Slide): string {
       }
       case 'artifact_embed':
         if (b.embedTarget) {
-          const kind = b.embedTarget.kind || 'whiteboard';
+          const kind = b.embedTarget.kind || 'document';
           const frameAttr = b.embedTarget.frame
             ? ` frame="${escapeXmlAttr(b.embedTarget.frame)}"`
             : '';

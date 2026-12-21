@@ -2,6 +2,8 @@
 
 本文档面向 AI 编程助手与开发者，定义了基于 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 的交互式 Artifact 插件 `dsh-craft` 的完整架构、数据契约、宿主插件接口、协同防冲突协议、前端渲染规范与实施步骤。
 
+> 本文档保留为历史设计记录。当前实现已移除旧的 Document 编辑器、Whiteboard 和 standalone Artifact 页面。Document 现在只使用 Markdown 原生存储和 docu.md Viewer 只读预览，当前约束以 [`README.md`](./README.md)、[`skills/document-authoring/SKILL.md`](./skills/document-authoring/SKILL.md) 与源码为准。
+
 > 本文档在初版基础上，结合对原版 [Innei/craft](https://github.com/Innei/artideck) 核心运行时（`adeck-daemon`、`document-engine`、`dist/viewer`、`dist/runtime` 及 `.dsh` 接入层）的架构逆向分析，吸收了其**人类编辑防覆盖保护、批注快照回执状态机、静态+浏览器双阶段校验、Slides 受控排版与自由降级/演讲者同步、Artboard `props` 复用与流程连线、HTML 声明式参数面板、Verify 证据锚定校验**等核心设计精髓，并将其全部重构为 **100% Pure TypeScript + DSH Cordis 原生内嵌架构**。
 
 ---

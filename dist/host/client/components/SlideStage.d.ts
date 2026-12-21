@@ -7,7 +7,6 @@ type SlideStageProps = {
     slide: Slide;
     payload: SlidesPayload;
     stepIndex: number;
-    autoWhiteboards?: Record<string, unknown>;
     pageNumber?: number;
     canvasRef?: React.Ref<HTMLDivElement>;
     scale?: number;

@@ -35,7 +35,6 @@ interface SlidesViewProps {
   payload: SlidesPayload;
   onEnterPlayback: () => void;
   onToggleAdjustments: () => void;
-  autoWhiteboards?: Record<string, unknown>;
   standalone?: boolean;
   selectedSlideId: string | null;
   selectedBlockId: string | null;
@@ -54,7 +53,6 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
   payload,
   onEnterPlayback,
   onToggleAdjustments,
-  autoWhiteboards,
   standalone,
   selectedSlideId,
   selectedBlockId,
@@ -202,7 +200,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         link.download = (artifact.title || 'slides') + '.pptx';
         link.click();
       } else if (format === 'pptx') await exportSlidesToPptx(artifact.title, payload);
-      else await exportSlidePages(artifact.title, payload, format, autoWhiteboards);
+      else await exportSlidePages(artifact.title, payload, format);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -359,7 +357,6 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
         artifactId={artifact.id}
         title={artifact.title}
         payload={payload}
-        autoWhiteboards={autoWhiteboards}
         role={presenterMode}
         inline
         initialSlideIndex={initialVisibleIndex}
@@ -643,7 +640,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
                   }}
                 >
                   <div style={{ transform: 'scale(0.165)', transformOrigin: 'center center' }}>
-                    <SlideStaticStage slide={s} payload={payload} stepIndex={getSlideMaxSteps(s)} autoWhiteboards={autoWhiteboards} />
+                    <SlideStaticStage slide={s} payload={payload} stepIndex={getSlideMaxSteps(s)} />
                   </div>
                 </div>
                 <div
@@ -738,7 +735,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
               )}
               <SlideStaticStage slide={activeSlide} payload={payload}
                 stepIndex={getSlideMaxSteps(activeSlide)} pageNumber={activeIndex + 1}
-                autoWhiteboards={autoWhiteboards} canvasRef={canvasRef} scale={scale}
+                canvasRef={canvasRef} scale={scale}
                 onOpenReferencedArtifact={onOpenReferencedArtifact}
                 blockProps={blockProps} renderBlock={renderEditableContent}
                 cursor={placePin ? 'crosshair' : undefined}
@@ -802,7 +799,7 @@ export const SlidesView: React.FC<SlidesViewProps> = ({
             )}
 
             <SlideFilmstrip slides={payload.slides} payload={payload} currentId={activeSlide.slideId}
-              onSelect={onSelectSlide} autoWhiteboards={autoWhiteboards} overflowSlides={overflowSlides} />
+              onSelect={onSelectSlide} overflowSlides={overflowSlides} />
           </div>
         </div>
       )}

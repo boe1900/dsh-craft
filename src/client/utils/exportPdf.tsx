@@ -8,7 +8,6 @@ export async function exportSlidePages(
   title: string,
   payload: SlidesPayload,
   format: 'pdf' | 'step-pdf' | 'png',
-  autoWhiteboards?: Record<string, unknown>,
 ): Promise<void> {
   if (document.getElementById('adk-print-root')) return;
   const slides = payload.slides.filter((slide) => !slide.hidden);
@@ -36,7 +35,7 @@ export async function exportSlidePages(
           return steps.map((stepIndex) => (
             <section className="adk-print-slide" key={`${slide.slideId}:${stepIndex}`}>
               <SlideStaticStage slide={slide} payload={payload} stepIndex={stepIndex}
-                autoWhiteboards={autoWhiteboards} pageNumber={payload.slides.indexOf(slide) + 1} />
+                pageNumber={payload.slides.indexOf(slide) + 1} />
             </section>
           ));
         })}

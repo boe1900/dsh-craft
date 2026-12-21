@@ -7,12 +7,11 @@ interface SlideFilmstripProps {
   payload: SlidesPayload;
   currentId: string;
   onSelect: (id: string) => void;
-  autoWhiteboards?: Record<string, unknown>;
   overflowSlides?: ReadonlySet<string>;
 }
 
 export const SlideFilmstrip: React.FC<SlideFilmstripProps> = ({
-  slides, payload, currentId, onSelect, autoWhiteboards, overflowSlides,
+  slides, payload, currentId, onSelect, overflowSlides,
 }) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -41,7 +40,7 @@ export const SlideFilmstrip: React.FC<SlideFilmstripProps> = ({
             <span className="adk-film-group-divider" title={group}>{group}</span>
             <div className="adk-film-frame" style={{ height: getSlideHeight(payload) * 0.1 }}>
               <SlideStaticStage slide={slide} payload={payload} stepIndex={getSlideMaxSteps(slide)}
-                autoWhiteboards={autoWhiteboards} scale={0.098} />
+                scale={0.098} />
             </div>
             <span className="adk-film-label adk-tabular">
               {page}

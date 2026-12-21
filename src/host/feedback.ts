@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type { SessionId } from '@deepseek-ai/dsh-session';
-import type { Artifact, CommentAnchor, DocBlock } from '../shared/schema.js';
+import type { Artifact, CommentAnchor } from '../shared/schema.js';
 
 interface WakeableAgent {
   id?: string;
@@ -25,29 +25,9 @@ function formatAnchor(anchor: CommentAnchor): string {
     case 'element':
       if (anchor.html) return `HTML page ${anchor.html.route}, selector ${anchor.selector}${anchor.quote ? `, text ${JSON.stringify(anchor.quote)}` : ''}`;
       return `variant ${anchor.variantId}, selector ${anchor.selector}${anchor.reactComponent ? ` (${anchor.reactComponent})` : ''}`;
-    case 'block': {
-      const target = anchor.target;
-      if (target?.kind === 'whiteboard') {
-        return `doc block ${anchor.blockId}, whiteboard ${target.artifactId}, element ${target.elementId}`;
-      }
-      const quote = anchor.quote ? `, quote ${JSON.stringify(anchor.quote)}` : '';
-      return `doc block ${anchor.blockId}${target ? `, Mermaid element ${target.elementId}` : ''}${quote}`;
-    }
-    case 'whiteboard_node':
-      return anchor.elementId
-        ? `whiteboard page ${anchor.pageId}, element ${anchor.elementId}`
-        : `whiteboard page ${anchor.pageId} (${anchor.x ?? 0}, ${anchor.y ?? 0})`;
     case 'verify_item':
       return `verify item ${anchor.itemId}`;
   }
-}
-
-export function getPendingDocumentAsks(blocks: DocBlock[]) {
-  return blocks.flatMap(({ blockId, asks }) =>
-    (asks ?? []).flatMap(({ askId, chosenValue, submitted }) =>
-      chosenValue !== undefined && !submitted ? [{ blockId, askId, chosenValue }] : [],
-    ),
-  );
 }
 
 /**
@@ -94,14 +74,6 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
         lines.push(`  * ${rm.variantId} ${rm.selector}`);
       }
     }
-  } else if (artifact.payload.kind === 'document') {
-    const answered = getPendingDocumentAsks(artifact.payload.blocks);
-    if (answered.length > 0) {
-      lines.push(`- 文档内联问题选择 (${answered.length}项):`);
-      for (const { blockId, askId, chosenValue } of answered) {
-        lines.push(`  * block ${blockId} / ask ${askId}: ${chosenValue}`);
-      }
-    }
   } else if (artifact.payload.kind === 'verify') {
     const p = artifact.payload;
     lines.push(`- 验收总结论: ${p.overallVerdict}`);
@@ -134,11 +106,7 @@ export function buildFeedbackNoticeText(artifact: Artifact): string {
     }
   }
 
-  if (artifact.payload.kind === 'document') {
-    lines.push(
-      `调用 artifact_get({"artifactId":${JSON.stringify(artifact.id)},"view":"feedback"}) 读取待处理批注、原文块、已选项和 snapshotRev。明确的局部修改直接用 artifact_patch_doc 的 ops，修改并用 replyToComments 一次提交。需要额外上下文时，按块 ID 从 xmlPath 读取相关原文。仅需答复时用 artifact_resolve_comments。`,
-    );
-  } else if (artifact.payload.kind === 'slides' && artifact.payload.pptMaster) {
+  if (artifact.payload.kind === 'slides' && artifact.payload.pptMaster) {
     lines.push('调用 artifact_get 的 feedback 视图，按 slideId 找到对应 sourcePath，修改源 SVG，再用 artifact_ppt_master 传最新 snapshotRev 发布并回复批注。');
   } else {
     lines.push(

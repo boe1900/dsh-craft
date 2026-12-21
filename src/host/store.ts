@@ -8,7 +8,6 @@ import {
   writeArtifactSplitAtomic,
 } from './artifact-fs.js';
 import { parseDeckXml, patchDeckSlideXml, serializeSlidesToXml } from '../shared/deck-xml.js';
-import { parseDocXml, serializeDocToXml, updateAskInXml } from '../shared/doc-xml.js';
 import { parseVerifyXml, serializeVerifyToXml } from '../shared/verify-xml.js';
 import { parseTweaksFromHtml, resolveTweakValues } from '../shared/tweaks.js';
 import {
@@ -21,7 +20,6 @@ import {
   type CommentPin,
   type CommentReplyInput,
   type DiagnosticItem,
-  type DocPatchOp,
   type HumanChangeEntry,
   type SlidePatchOp,
   type SlidesPayload,
@@ -89,9 +87,9 @@ export class ArtifactStore {
     return this.rootDir;
   }
 
-  documentPaths(artifactId: string): { xmlPath: string; draftXmlPath: string } {
+  documentPaths(artifactId: string): { markdownPath: string } {
     const dir = artifactDirPath(this.rootDir, 'document', artifactId);
-    return { xmlPath: path.join(dir, 'doc.xml'), draftXmlPath: path.join(dir, 'draft.xml') };
+    return { markdownPath: path.join(dir, 'document.md') };
   }
 
   onUpdate(listener: StoreListener): () => void {
@@ -237,36 +235,7 @@ export class ArtifactStore {
       };
     }
     if (next.payload.kind === 'document') {
-      const xml = next.payload.xml;
-      const blocks = parseDocXml(xml).blocks;
-      next = {
-        ...next,
-        payload: {
-          ...next.payload,
-          blocks,
-          xml,
-        },
-      };
-    }
-    if (next.payload.kind === 'whiteboard') {
-      const pages =
-        next.payload.pages.length > 0
-          ? next.payload.pages
-          : [
-              {
-                id: 'main',
-                name: '主画布',
-                scene: next.payload.scene ?? { type: 'excalidraw', version: 2, elements: [] },
-              },
-            ];
-      next = {
-        ...next,
-        payload: {
-          ...next.payload,
-          pages,
-          activePageId: next.payload.activePageId ?? pages[0]!.id,
-        },
-      };
+      next = { ...next, payload: { kind: 'document', markdown: next.payload.markdown } };
     }
 
     const staticIssues = runStaticDiagnostics(next, this.lookupSync);
@@ -563,191 +532,31 @@ export class ArtifactStore {
 
   async patchDoc(input: {
     artifactId: string;
-    ops?: DocPatchOp[];
-    xml?: string;
-    noteAsks?: Array<{ blockId: string; askId: string }>;
-    replyToComments?: CommentReplyInput[];
+    markdown: string;
     snapshotRev?: number;
-    overwriteReason?: string;
   }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
     const current = await this.require(input.artifactId);
     if (current.payload.kind !== 'document') {
       throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not document.`);
     }
-    if (input.xml !== undefined && input.snapshotRev !== current.rev) {
+    if (input.snapshotRev !== undefined && input.snapshotRev !== current.rev) {
       throw new ConflictError(
-        `Document "${input.artifactId}" changed. Review revision ${current.rev} and merge it into the draft before publishing.`,
+        `Document "${input.artifactId}" changed. Review revision ${current.rev} before publishing.`,
         current,
       );
     }
 
-    const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
-    if (unconsumed.length > 0 && !input.overwriteReason) {
-      throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
-    }
-
-    const blocks = input.xml === undefined ? [...current.payload.blocks] : parseDocXml(input.xml).blocks;
-    if (input.xml !== undefined && new Set(blocks.map((block) => block.blockId)).size !== blocks.length) {
-      throw new Error('Document XML contains duplicate block IDs.');
-    }
-    const overwriteWarnings: DiagnosticItem[] = [];
-
-    for (const op of input.ops ?? []) {
-      if (op.op === 'replace') {
-        const idx = blocks.findIndex((b) => b.blockId === op.block.blockId);
-        if (idx === -1) throw new Error(`Document block "${op.block.blockId}" not found.`);
-        const humanChange = current.pendingHumanChanges.find(
-          (c) => c.targetType === 'doc_block' && c.targetId === op.block.blockId,
-        );
-        if (humanChange && humanChange.currentValue !== op.block.markdown) {
-          overwriteWarnings.push({
-            code: 'W_HUMAN_EDIT_OVERWRITTEN',
-            severity: 'warning',
-            source: 'static',
-            location: op.block.blockId,
-            message: `Document block "${op.block.blockId}" had user edit "${String(humanChange.currentValue).slice(0, 80)}" modified by agent patch.`,
-          });
-        }
-        blocks[idx] = op.block;
-      } else if (op.op === 'insertAfter') {
-        if (blocks.some((b) => b.blockId === op.block.blockId)) {
-          throw new Error(`Document block "${op.block.blockId}" already exists.`);
-        }
-        if (op.afterBlockId === null) {
-          blocks.unshift(op.block);
-        } else {
-          const idx = blocks.findIndex((b) => b.blockId === op.afterBlockId);
-          if (idx === -1) throw new Error(`afterBlockId "${op.afterBlockId}" not found.`);
-          blocks.splice(idx + 1, 0, op.block);
-        }
-      } else if (op.op === 'delete') {
-        const idx = blocks.findIndex((b) => b.blockId === op.blockId);
-        if (idx === -1) throw new Error(`Document block "${op.blockId}" not found.`);
-        const humanChange = current.pendingHumanChanges.find(
-          (c) => c.targetType === 'doc_block' && c.targetId === op.blockId,
-        );
-        if (humanChange) {
-          overwriteWarnings.push({
-            code: 'W_HUMAN_EDIT_OVERWRITTEN',
-            severity: 'warning',
-            source: 'static',
-            location: op.blockId,
-            message: `Document block "${op.blockId}" was edited by the user and deleted by agent patch.`,
-          });
-        }
-        blocks.splice(idx, 1);
-      }
-    }
-
-    let xml = input.xml ?? serializeDocToXml(blocks);
-    if (input.noteAsks?.length) {
-      const notedBlocks = input.xml === undefined ? parseDocXml(xml).blocks : blocks;
-      for (const block of notedBlocks) {
-        const source = block.rawOuterXml;
-        if (!source) continue;
-        const notes = input.noteAsks.filter((note) => note.blockId === block.blockId);
-        const updated = notes.reduce((partial, { askId }) => updateAskInXml(partial, askId, { submitted: true }), source);
-        if (updated !== source) xml = xml.replace(source, () => updated);
-      }
-    }
-
-    const updatedComments = input.replyToComments
-      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
-      : current.comments;
-
     const next = this.finalizeAgentArtifact({
       ...current,
       rev: current.rev + 1,
       lastEditedBy: 'agent',
       updatedAt: new Date().toISOString(),
       payload: {
-        ...current.payload,
         kind: 'document',
-        blocks,
-        xml,
+        markdown: input.markdown,
       },
-      comments: updatedComments,
+      comments: [],
     });
-    if (overwriteWarnings.length > 0) {
-      next.diagnostics.staticIssues.push(...overwriteWarnings);
-    }
-
-    const saved = await this.writeAtomic(next, current.rev);
-    return { artifact: saved, warnings: saved.diagnostics.staticIssues };
-  }
-
-  async patchWhiteboard(input: {
-    artifactId: string;
-    sceneFromFile?: { id: string; scene: Record<string, unknown> };
-    upsertPages?: Array<{ id: string; name: string; scene: Record<string, unknown> }>;
-    deletePageIds?: string[];
-    activePageId?: string;
-    replyToComments?: CommentReplyInput[];
-    snapshotRev?: number;
-    overwriteReason?: string;
-  }): Promise<{ artifact: Artifact; warnings: DiagnosticItem[] }> {
-    const current = await this.require(input.artifactId);
-    if (current.payload.kind !== 'whiteboard') {
-      throw new Error(`Artifact "${input.artifactId}" is ${current.payload.kind}, not whiteboard.`);
-    }
-
-    if (input.sceneFromFile) this.assertSourceRevision(current, input.snapshotRev);
-
-    const unconsumed = current.pendingHumanChanges.filter((c) => c.seq > current.agentAckedSeq);
-    if (unconsumed.length > 0 && !input.overwriteReason) {
-      throw new UnconsumedHumanEditsError(input.artifactId, unconsumed);
-    }
-
-    const pagesMap = new Map(current.payload.pages.map((p) => [p.id, p]));
-    const overwriteWarnings: DiagnosticItem[] = [];
-
-    for (const delId of input.deletePageIds ?? []) {
-      pagesMap.delete(delId);
-    }
-    const upserts = [...(input.upsertPages ?? [])];
-    if (input.sceneFromFile) {
-      const { id, scene } = input.sceneFromFile;
-      const name = pagesMap.get(id)?.name ?? id;
-      upserts.push({ id, scene, name });
-    }
-    for (const pg of upserts) {
-      const humanEdited = current.pendingHumanChanges.find(
-        (c) => c.targetType === 'whiteboard_scene' && c.targetId === pg.id,
-      );
-      if (humanEdited) {
-        overwriteWarnings.push({
-          code: 'W_HUMAN_EDIT_OVERWRITTEN',
-          severity: 'warning',
-          source: 'static',
-          location: pg.id,
-          message: `Whiteboard page "${pg.id}" had human canvas edits updated by agent patch.`,
-        });
-      }
-      pagesMap.set(pg.id, pg);
-    }
-
-    const pages = [...pagesMap.values()];
-    const activePageId = input.activePageId ?? current.payload.activePageId ?? pages[0]?.id;
-    const updatedComments = input.replyToComments
-      ? applyAgentReplies(current, input.replyToComments, input.snapshotRev)
-      : current.comments;
-
-    const next = this.finalizeAgentArtifact({
-      ...current,
-      rev: current.rev + 1,
-      lastEditedBy: 'agent',
-      updatedAt: new Date().toISOString(),
-      payload: {
-        ...current.payload,
-        kind: 'whiteboard',
-        pages,
-        activePageId,
-      },
-      comments: updatedComments,
-    });
-    if (overwriteWarnings.length > 0) {
-      next.diagnostics.staticIssues.push(...overwriteWarnings);
-    }
 
     const saved = await this.writeAtomic(next, current.rev);
     return { artifact: saved, warnings: saved.diagnostics.staticIssues };
@@ -981,100 +790,6 @@ export class ArtifactStore {
         groups: parsed.groups,
         slides: parsed.slides,
       };
-    } else if (m.kind === 'doc_block_edit' && current.payload.kind === 'document') {
-      const nextBlocks = current.payload.blocks.map((b) => {
-        if (b.blockId !== m.blockId) return b;
-        recordChange('doc_block', b.blockId, 'markdown', b.markdown, m.markdown);
-        return { ...b, markdown: m.markdown, rawXml: undefined, rawOuterXml: undefined };
-      });
-      nextPayload = {
-        ...current.payload,
-        blocks: nextBlocks,
-        xml: serializeDocToXml(nextBlocks),
-      };
-    } else if (m.kind === 'doc_ask_select' && current.payload.kind === 'document') {
-      const choice = { chosenValue: m.chosenValue, submitted: false };
-      const nextBlocks = current.payload.blocks.map((b) =>
-        b.blockId === m.blockId && b.asks
-          ? {
-              ...b,
-              ...(b.rawXml ? { rawXml: updateAskInXml(b.rawXml, m.askId, choice) } : {}),
-              ...(b.rawOuterXml
-                ? { rawOuterXml: updateAskInXml(b.rawOuterXml, m.askId, choice) }
-                : {}),
-              asks: b.asks.map((a) =>
-                a.askId === m.askId ? { ...a, ...choice } : a,
-              ),
-            }
-          : b,
-      );
-      nextPayload = {
-        ...current.payload,
-        blocks: nextBlocks,
-        xml: updateAskInXml(current.payload.xml, m.askId, choice),
-      };
-    } else if (m.kind === 'doc_xml_replace' && current.payload.kind === 'document') {
-      const { blocks: parsedBlocks } = parseDocXml(m.xml);
-      const prevMap = new Map(current.payload.blocks.map((b) => [b.blockId, b.rawOuterXml ?? b.markdown]));
-      const nextMap = new Map(parsedBlocks.map((b) => [b.blockId, b.rawOuterXml ?? b.markdown]));
-      const changedIds: string[] = [];
-      for (const [id, content] of nextMap) {
-        if (prevMap.get(id) !== content) changedIds.push(id);
-      }
-      for (const id of prevMap.keys()) {
-        if (!nextMap.has(id)) changedIds.push(`-${id}`);
-      }
-      const previousOrder = [...prevMap.keys()];
-      const nextOrder = [...nextMap.keys()];
-      if (previousOrder.length === nextOrder.length && previousOrder.every((id) => nextMap.has(id)) &&
-        previousOrder.some((id, index) => id !== nextOrder[index])) {
-        recordChange('doc_block', current.id, 'order', previousOrder, nextOrder);
-      }
-      recordChange(
-        'doc_block',
-        current.id,
-        'xml_summary',
-        { blocks: current.payload.blocks.length },
-        { blocks: parsedBlocks.length, changedIds: changedIds.slice(0, 20) },
-      );
-      nextPayload = {
-        ...current.payload,
-        xml: m.xml,
-        blocks: parsedBlocks,
-      };
-    } else if (m.kind === 'doc_attach_whiteboard' && current.payload.kind === 'document') {
-      nextPayload = {
-        ...current.payload,
-        embeddedWhiteboards: {
-          ...(current.payload.embeddedWhiteboards ?? {}),
-          [m.whiteboardId]: m.scene,
-        },
-      };
-    } else if (m.kind === 'whiteboard_select_page' && current.payload.kind === 'whiteboard') {
-      nextPayload = {
-        ...current.payload,
-        activePageId: m.pageId,
-      };
-    } else if (m.kind === 'whiteboard_add_page' && current.payload.kind === 'whiteboard') {
-      if (current.payload.pages.some((p) => p.id === m.pageId)) {
-        throw new Error(`Whiteboard page "${m.pageId}" already exists.`);
-      }
-      nextPayload = {
-        ...current.payload,
-        activePageId: m.pageId,
-        pages: [
-          ...current.payload.pages,
-          { id: m.pageId, name: m.name, scene: { type: 'excalidraw', version: 2, elements: [] } },
-        ],
-      };
-    } else if (m.kind === 'whiteboard_scene_update' && current.payload.kind === 'whiteboard') {
-      recordChange('whiteboard_scene', m.pageId, 'scene', undefined, true);
-      nextPayload = {
-        ...current.payload,
-        pages: current.payload.pages.map((p) =>
-          p.id === m.pageId ? { ...p, scene: m.scene } : p,
-        ),
-      };
     } else if (m.kind === 'html_control_state' && current.payload.kind === 'html') {
       nextPayload = {
         ...current.payload,
@@ -1177,6 +892,9 @@ export class ArtifactStore {
     body: string;
   }): Promise<Artifact> {
     const current = await this.require(input.artifactId);
+    if (current.payload.kind === 'document') {
+      throw new Error('Markdown Documents do not support comments.');
+    }
     if (current.rev !== input.expectedRev) {
       throw new ConflictError(
         `Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`,
@@ -1213,6 +931,9 @@ export class ArtifactStore {
     body: string;
   }): Promise<Artifact> {
     const current = await this.require(input.artifactId);
+    if (current.payload.kind === 'document') {
+      throw new Error('Markdown Documents do not support comments.');
+    }
     if (current.rev !== input.expectedRev) {
       throw new ConflictError(
         `Revision conflict on "${input.artifactId}": expected ${input.expectedRev}, disk has ${current.rev}.`,
@@ -1245,6 +966,9 @@ export class ArtifactStore {
 
   async deleteComment(input: { artifactId: string; expectedRev: number; commentId: string }): Promise<Artifact> {
     const current = await this.require(input.artifactId);
+    if (current.payload.kind === 'document') {
+      throw new Error('Markdown Documents do not support comments.');
+    }
     const comments = current.comments.filter((comment) => comment.id !== input.commentId);
     if (comments.length === current.comments.length) return current;
     if (current.rev !== input.expectedRev) {
@@ -1424,20 +1148,8 @@ function markOrphanedComments(artifact: Artifact): CommentPin[] {
       } else if (a.blockIds.length > 0) {
         alive = a.blockIds.some((id) => slide.blocks.some((b) => b.blockId === id));
       }
-    } else if (a.kind === 'block' && artifact.payload.kind === 'document') {
-      alive = artifact.payload.blocks.some((b) => b.blockId === a.blockId);
     } else if (a.kind === 'element' && artifact.payload.kind === 'artboard') {
       alive = artifact.payload.variants.some((v) => v.id === a.variantId);
-    } else if (a.kind === 'whiteboard_node' && artifact.payload.kind === 'whiteboard') {
-      const pg = artifact.payload.pages.find((p) => p.id === a.pageId);
-      if (!pg) {
-        alive = false;
-      } else if (a.elementId) {
-        const els = Array.isArray((pg.scene as { elements?: unknown[] }).elements)
-          ? (pg.scene as { elements: Array<{ id?: string; isDeleted?: boolean }> }).elements
-          : [];
-        alive = els.some((e) => e.id === a.elementId && !e.isDeleted);
-      }
     } else if (a.kind === 'verify_item' && artifact.payload.kind === 'verify') {
       alive =
         artifact.payload.claims.some((c) => c.id === a.itemId) ||

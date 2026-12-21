@@ -6,9 +6,7 @@ export interface WorkspaceSurfaceProps {
     compact?: boolean;
     standalone?: boolean;
     audienceSlideIndex?: number;
-    whiteboardFrameId?: string;
     onClose?: () => void;
-    onExpandModal?: () => void;
 }
 export declare const WorkspaceSurface: React.FC<WorkspaceSurfaceProps>;
 interface WorkspaceModalProps {

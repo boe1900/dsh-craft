@@ -1,9 +1,8 @@
 import React from 'react';
 import type { Slide, SlideBlock, SlidesPayload } from '../../shared/schema.js';
-import { sanitizeSafeImageSrc } from '../../shared/doc-xml.js';
-import { ExcalidrawRenderer } from './doc/ExcalidrawRenderer.js';
-import { MathExpr } from './doc/MathExpr.js';
-import { MermaidRenderer } from './doc/MermaidRenderer.js';
+import { sanitizeSafeImageSrc } from '../../shared/xml-utils.js';
+import { MathExpr } from './MathExpr.js';
+import { MermaidRenderer } from './MermaidRenderer.js';
 
 export const SLIDE_WIDTH = 1280;
 
@@ -36,7 +35,6 @@ type SlideStageProps = {
   slide: Slide;
   payload: SlidesPayload;
   stepIndex: number;
-  autoWhiteboards?: Record<string, unknown>;
   pageNumber?: number;
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
@@ -49,7 +47,7 @@ type SlideStageProps = {
 };
 
 export const SlideStaticStage: React.FC<SlideStageProps> = ({
-  slide, payload, stepIndex, autoWhiteboards, canvasRef, scale = 1, cursor,
+  slide, payload, stepIndex, canvasRef, scale = 1, cursor,
   pageNumber, onClick, blockProps, renderBlock, children, onOpenReferencedArtifact,
 }) => {
   const isDark = payload.theme === 'dark' || (payload.theme === 'auto'
@@ -85,18 +83,6 @@ export const SlideStaticStage: React.FC<SlideStageProps> = ({
       }
       case 'artifact_embed': {
         const target = block.embedTarget;
-        const scene = target && autoWhiteboards?.[target.artifactId] as Record<string, unknown> | undefined;
-        if (scene && target) {
-          return (
-            <ExcalidrawRenderer
-              scene={scene}
-              frameId={target.frame}
-              title={block.content}
-              controls={Boolean(blockProps)}
-              onOpenFull={onOpenReferencedArtifact && (() => onOpenReferencedArtifact(target.artifactId))}
-            />
-          );
-        }
         if (target && onOpenReferencedArtifact) {
           return <button type="button" className="adk-ref-chip" onClick={(e) => {
             e.stopPropagation();

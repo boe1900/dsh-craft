@@ -1,9 +1,6 @@
 import { type CommentAnchor, type CommentPin } from '../shared/schema.js';
-type NativeKind = 'document' | 'whiteboard' | 'html' | 'slides';
+type NativeKind = 'html' | 'slides';
 export type ArtifactCommentState = Record<string, Pick<CommentPin, 'waitingOn' | 'unreadByAgent' | 'orphan'> & {
-    target?: Extract<CommentAnchor, {
-        kind: 'block';
-    }>['target'];
     anchor?: CommentAnchor;
 }>;
 export declare function readArtifactComments(kind: NativeKind, raw: string | undefined, state?: ArtifactCommentState): CommentPin[];

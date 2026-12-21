@@ -25,12 +25,6 @@ function describeAnchor(anchor: CommentAnchor): string {
       return anchor.html ? anchor.quote || anchor.selector : `${anchor.variantId} · ${anchor.selector}`;
     case 'html_page':
       return '整页';
-    case 'block':
-      return anchor.quote ? `“${anchor.quote}”` : `块 #${anchor.blockId}`;
-    case 'whiteboard_node':
-      return anchor.elementId
-        ? `白板 ${anchor.pageId} · ${anchor.elementId}`
-        : `白板 ${anchor.pageId}`;
     case 'verify_item':
       return `验收项 ${anchor.itemId}`;
   }
